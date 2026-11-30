@@ -19,6 +19,7 @@ const PATHS = [
   'configs',
   'scripts',
   'nginx',
+  'apache',
   'mysql',
   'postgres',
   'server/manager',

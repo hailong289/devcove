@@ -1,5 +1,7 @@
 /nginx/templates
 /nginx/logs
+/apache/sites
+/apache/logs
 /nginx/ssl/*
 !/nginx/ssl/.gitkeep
 /logs/

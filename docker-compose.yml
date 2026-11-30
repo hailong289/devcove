@@ -27,6 +27,8 @@ include:
     project_directory: .
   - path: compose/minio.yml
     project_directory: .
+  - path: compose/apache.yml
+    project_directory: .
 
 services:
   env-init:
