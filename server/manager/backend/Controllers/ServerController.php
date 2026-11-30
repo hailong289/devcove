@@ -7,15 +7,18 @@ namespace Manager\Controllers;
 use Manager\Http\HttpException;
 use Manager\Http\Request;
 use Manager\Http\Response;
+use Manager\Models\ApacheConfig;
 use Manager\Models\DnsConfig;
 use Manager\Models\EnvConfig;
 use Manager\Models\InfraRuntime;
 use Manager\Models\NginxReload;
 use Manager\Models\PhpVersionId;
+use Manager\Models\SiteReadiness;
 use Manager\Models\SslCertificates;
 use Manager\Models\StackPreset;
 use Manager\Models\SupervisorConfigs;
 use Manager\Support\Config;
+use Manager\Support\DockerLiveState;
 use Manager\Support\LocalCertTrust;
 
 final class ServerController extends Controller
@@ -42,6 +45,7 @@ final class ServerController extends Controller
         $servers[$key] = $validation['server'];
         $env->save($servers);
         DnsConfig::sync();
+        $this->applyWebServers();
 
         return Response::json([
             'key' => $key,
@@ -81,6 +85,7 @@ final class ServerController extends Controller
         $servers[$key] = $server;
         $env->save($servers);
         DnsConfig::sync();
+        $this->applyWebServers();
 
         $started = [];
         $infra = new InfraRuntime();
@@ -146,14 +151,10 @@ final class ServerController extends Controller
         );
         LocalCertTrust::refresh();
 
-        $remoteChanged = self::remoteSettings($servers[$key]) !== self::remoteSettings($validation['server']);
         $servers[$key] = $validation['server'];
         $env->save($servers);
         DnsConfig::sync();
-        if ($remoteChanged) {
-            // Switching Local/Dev/Staging is expected to apply right away, unlike other edits.
-            (new NginxReload())->request();
-        }
+        $this->applyWebServers();
 
         return Response::json([
             'key' => $key,
@@ -163,10 +164,31 @@ final class ServerController extends Controller
         ]);
     }
 
-    /** @return array<string, mixed> */
-    private static function remoteSettings(array $server): array
+    /** Steps left before a saved site answers (see SiteReadiness); polled by the readiness dialog. */
+    public function readiness(Request $request, array $params = []): Response
     {
-        return array_intersect_key($server, array_flip(['TARGET', 'REMOTES']));
+        $servers = (new EnvConfig())->all();
+        $key = (string) ($params['key'] ?? '');
+        if (!isset($servers[$key]) || !is_array($servers[$key])) {
+            throw new HttpException('error.server_missing', 404);
+        }
+
+        return Response::json(['key' => $key, 'steps' => (new SiteReadiness())->steps($servers[$key])]);
+    }
+
+    /**
+     * A saved site applies right away: Nginx regenerates its templates (edited ones are kept unless the
+     * domain/path/PHP/SSL changed) and Apache its vhosts. Failing to queue it must not fail the save.
+     */
+    private function applyWebServers(): void
+    {
+        try {
+            (new NginxReload())->request();
+            if (DockerLiveState::stateFor('apache_container') === 'running') {
+                (new ApacheConfig())->requestReload();
+            }
+        } catch (HttpException) {
+        }
     }
 
     public function destroy(Request $request, array $params = []): Response

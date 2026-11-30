@@ -4901,10 +4901,6 @@ select:focus:not([class*='p-']) {
   gap: 0.6rem;
 }
 
-.apache-vhost + .apache-vhost {
-  margin-top: 1rem;
-}
-
 .apache-ports {
   display: flex;
   flex-wrap: wrap;
@@ -4921,3 +4917,34 @@ select:focus:not([class*='p-']) {
 .apache-port-input {
   width: 7rem;
 }
+
+.readiness-steps {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.readiness-steps li {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.readiness-steps li div {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.readiness-steps li span {
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
+.readiness-steps .is-ok .pi { color: var(--p-green-500, #22c55e); }
+.readiness-steps .is-error .pi { color: var(--p-red-500, #ef4444); }
+.readiness-steps .is-warn .pi { color: var(--p-amber-500, #f59e0b); }
+.readiness-steps .is-wait .pi,
+.readiness-steps .is-skip .pi { color: var(--muted); }

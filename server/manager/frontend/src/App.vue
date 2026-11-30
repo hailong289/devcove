@@ -7,6 +7,7 @@ import Message from 'primevue/message'
 import SelectButton from 'primevue/selectbutton'
 import Tag from 'primevue/tag'
 import ToastHost from './components/ToastHost.vue'
+import SiteReadinessDialog from './components/SiteReadinessDialog.vue'
 import PullProgressPanel from './components/PullProgressPanel.vue'
 import AppearanceMenu from './components/AppearanceMenu.vue'
 import RouteTabs from './components/RouteTabs.vue'
@@ -278,6 +279,7 @@ watch(() => route.fullPath, updateTitle)
       </template>
     </div>
     <ToastHost />
+    <SiteReadinessDialog />
     <ConfirmDialog class="manager-confirm-dialog" />
     <PullProgressPanel />
   </main>

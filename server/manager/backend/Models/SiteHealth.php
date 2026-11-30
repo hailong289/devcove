@@ -95,7 +95,8 @@ final class SiteHealth
     }
 
     /** @return array{status: int|null, ms: int|null, state: string} */
-    public function probe(string $domain): array
+    /** @param string|null $address host to connect to instead of the domain (sent as Host), e.g. apache_container */
+    public function probe(string $domain, ?string $address = null): array
     {
         if (preg_match('/^[a-z0-9][a-z0-9.-]*$/i', $domain) !== 1) {
             return $this->classifyHttp(0, 0, 'unreachable');
@@ -105,11 +106,13 @@ final class SiteHealth
                 'method' => 'GET',
                 'timeout' => 3,
                 'ignore_errors' => true,
+                'follow_location' => 0,
+                'header' => 'Host: ' . $domain,
             ],
         ]);
         $start = hrtime(true);
         // By domain, not nginx_container: goes through the same DNS (dns_container) PHP containers use.
-        $body = @file_get_contents('http://' . $domain . '/', false, $context);
+        $body = @file_get_contents('http://' . ($address ?? $domain) . '/', false, $context);
         $ms = (int) ((hrtime(true) - $start) / 1_000_000);
         if ($body === false) {
             return $this->classifyHttp(0, $ms, 'unreachable');

@@ -3,7 +3,10 @@ import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import Button from 'primevue/button'
+import Column from 'primevue/column'
+import DataTable from 'primevue/datatable'
 import InputNumber from 'primevue/inputnumber'
+import Message from 'primevue/message'
 import Tab from 'primevue/tab'
 import TabList from 'primevue/tablist'
 import TabPanel from 'primevue/tabpanel'
@@ -12,8 +15,10 @@ import Tabs from 'primevue/tabs'
 import Tag from 'primevue/tag'
 import PinButton from '../components/PinButton.vue'
 import WebServerSwitch from '../components/WebServerSwitch.vue'
+import DomainLogsPanel from '../components/DomainLogsPanel.vue'
 import { apiGet, apiSend } from '../api'
 import { useManager } from '../composables/useManager'
+import { confirmDialog } from '../lib/confirm'
 
 const MonacoEditor = defineAsyncComponent(() => import('../components/MonacoEditor.vue'))
 
@@ -36,10 +41,12 @@ const {
 const tab = ref('control')
 const loading = ref(true)
 const pending = ref('')
-const apache = ref({ config: '', vhosts: [], reload_log: '' })
-const configDraft = ref('')
-const configOriginal = ref('')
-const configDirty = computed(() => configDraft.value !== configOriginal.value)
+const apache = ref({ vhosts: [], reload_log: '' })
+const vhostName = ref('')
+const vhostDraft = ref('')
+const vhostOriginal = ref('')
+const vhostDirty = computed(() => vhostDraft.value !== vhostOriginal.value)
+const vhostMeta = computed(() => apache.value.vhosts.find((vhost) => vhost.name === vhostName.value) || null)
 const httpPort = ref(8081)
 const httpsPort = ref(8443)
 const nginxPorts = computed(() => ({
@@ -84,10 +91,54 @@ function apply(result) {
   httpPort.value = result.apache.http_port
   httpsPort.value = result.apache.https_port
   data.apache_ports = { http_port: result.apache.http_port, https_port: result.apache.https_port }
-  if (!configDirty.value) {
-    configDraft.value = result.apache.config
-    configOriginal.value = result.apache.config
+  if (vhostName.value && !vhostMeta.value) vhostName.value = ''
+  if (!vhostDirty.value) {
+    vhostDraft.value = vhostMeta.value?.content || ''
+    vhostOriginal.value = vhostDraft.value
   }
+}
+
+async function openVhost(name) {
+  if (name === vhostName.value) return
+  if (vhostDirty.value && !(await confirmDialog(t('nginx.template_discard_confirm'), { acceptLabel: t('action.ok'), rejectLabel: t('action.cancel'), acceptSeverity: 'primary' }))) return
+  vhostName.value = name
+  vhostDraft.value = vhostMeta.value?.content || ''
+  vhostOriginal.value = vhostDraft.value
+}
+
+async function saveVhost() {
+  pending.value = 'vhost-save'
+  try {
+    const result = await apiSend('PUT', `/api/apache/vhosts/${encodeURIComponent(vhostName.value)}`, { content: vhostDraft.value })
+    vhostOriginal.value = vhostDraft.value
+    apply(result)
+    showToast('success', t(result.message_key || 'apache.vhost_saved'))
+    setTimeout(load, 2500)
+  } catch (error) {
+    showToast('failure', translateApiError(error))
+  } finally {
+    pending.value = ''
+  }
+}
+
+async function resetVhost() {
+  if (!(await confirmDialog(t('apache.vhost_reset_confirm', { name: vhostName.value }), { acceptLabel: t('apache.vhost_reset_button'), rejectLabel: t('action.cancel'), acceptSeverity: 'danger' }))) return
+  pending.value = 'vhost-reset'
+  try {
+    const result = await apiSend('POST', `/api/apache/vhosts/${encodeURIComponent(vhostName.value)}/reset`, {})
+    showToast('success', t(result.message_key || 'apache.vhost_reset'))
+    // Drop local edits so the next load shows the file entrypoint.sh regenerates (it polls every second).
+    vhostOriginal.value = vhostDraft.value
+    setTimeout(load, 2500)
+  } catch (error) {
+    showToast('failure', translateApiError(error))
+  } finally {
+    pending.value = ''
+  }
+}
+
+function formatSize(bytes) {
+  return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`
 }
 
 async function load() {
@@ -98,20 +149,6 @@ async function load() {
     showToast('failure', translateApiError(error))
   } finally {
     loading.value = false
-  }
-}
-
-async function saveConfig() {
-  pending.value = 'save'
-  try {
-    const result = await apiSend('PUT', '/api/apache/config', { content: configDraft.value })
-    configOriginal.value = configDraft.value
-    apply(result)
-    showToast('success', t(result.message_key || 'apache.config_saved'))
-  } catch (error) {
-    showToast('failure', translateApiError(error))
-  } finally {
-    pending.value = ''
   }
 }
 
@@ -169,8 +206,8 @@ onMounted(load)
       <Tabs v-model:value="tab">
         <TabList>
           <Tab value="control">{{ t('nginx.tab_control') }}</Tab>
-          <Tab value="config">{{ t('apache.tab_config') }}</Tab>
           <Tab value="vhosts">{{ t('apache.tab_vhosts') }}</Tab>
+          <Tab value="domain-logs">{{ t('apache.tab_domain_logs') }}</Tab>
         </TabList>
         <TabPanels>
           <TabPanel value="control">
@@ -288,46 +325,69 @@ onMounted(load)
             </div>
           </TabPanel>
 
-          <TabPanel value="config">
-            <div class="panel-body nginx-template-editor">
-              <div class="nginx-template-editor-head">
-                <div>
-                  <strong><code>apache/httpd.conf</code></strong>
-                  <Tag v-if="configDirty" class="home-inline-tag" :value="t('nginx.template_dirty')" severity="secondary" rounded />
-                </div>
-                <div class="actions">
-                  <Button
-                    type="button"
-                    :label="pending === 'save' ? t('action.working') : t('supervisor.conf_save')"
-                    :loading="pending === 'save'"
-                    :disabled="!!pending || loading || !configDirty"
-                    @click="saveConfig"
-                  />
-                  <Button
-                    type="button"
-                    severity="secondary"
-                    outlined
-                    :label="pending === 'reload' ? t('action.working') : t('apache.reload')"
-                    :loading="pending === 'reload'"
-                    :disabled="state !== 'running' || !!pending"
-                    @click="reload"
-                  />
+          <TabPanel value="vhosts">
+            <div class="nginx-templates">
+              <div class="nginx-tab-pad nginx-templates-hints">
+                <Message severity="info" :closable="false">{{ t('apache.vhosts_hint') }}</Message>
+                <Message severity="warn" :closable="false">{{ t('apache.vhosts_warn') }}</Message>
+              </div>
+              <div v-if="!apache.vhosts.length" class="nginx-tab-pad empty">{{ t('apache.no_sites') }}</div>
+              <div v-else class="nginx-templates-layout">
+                <DataTable
+                  :value="apache.vhosts"
+                  data-key="name"
+                  selection-mode="single"
+                  striped-rows
+                  :row-class="(row) => (row.name === vhostName ? 'is-selected' : '')"
+                  class="nginx-templates-list"
+                  @row-click="(e) => openVhost(e.data.name)"
+                >
+                  <Column :header="t('nginx.template_name')">
+                    <template #body="{ data: row }"><code>{{ row.name }}</code></template>
+                  </Column>
+                  <Column :header="t('nginx.template_size')">
+                    <template #body="{ data: row }">{{ formatSize(row.size) }}</template>
+                  </Column>
+                  <Column :header="t('nginx.template_updated')">
+                    <template #body="{ data: row }">{{ new Date(row.updated_at).toLocaleString() }}</template>
+                  </Column>
+                </DataTable>
+                <div class="nginx-template-editor">
+                  <div v-if="!vhostName" class="nginx-pane-empty">{{ t('apache.vhost_pick') }}</div>
+                  <template v-else>
+                    <div class="nginx-template-editor-head">
+                      <div class="nginx-template-title">
+                        <strong><code>{{ vhostName }}</code></strong>
+                        <Tag v-if="vhostDirty" class="home-inline-tag" :value="t('nginx.template_dirty')" severity="warn" rounded />
+                      </div>
+                      <div class="actions">
+                        <Button
+                          type="button"
+                          severity="danger"
+                          outlined
+                          :label="pending === 'vhost-reset' ? t('action.working') : t('apache.vhost_reset_button')"
+                          :loading="pending === 'vhost-reset'"
+                          :disabled="!!pending || loading"
+                          @click="resetVhost"
+                        />
+                        <Button
+                          type="button"
+                          :label="pending === 'vhost-save' ? t('action.working') : t('nginx.template_save')"
+                          :loading="pending === 'vhost-save'"
+                          :disabled="!vhostDirty || !!pending || loading"
+                          @click="saveVhost"
+                        />
+                      </div>
+                    </div>
+                    <MonacoEditor v-model="vhostDraft" language="plaintext" min-height="420px" :read-only="loading || pending === 'vhost-save'" />
+                  </template>
                 </div>
               </div>
-              <p class="nginx-template-meta">{{ t('apache.config_hint') }}</p>
-              <MonacoEditor v-model="configDraft" language="ini" min-height="420px" :read-only="loading || pending === 'save'" />
             </div>
           </TabPanel>
 
-          <TabPanel value="vhosts">
-            <div class="nginx-tab-pad">
-              <p class="create-hint">{{ t('apache.vhosts_hint') }}</p>
-              <p v-if="!apache.vhosts.length" class="empty">{{ t('apache.no_sites') }}</p>
-              <div v-for="vhost in apache.vhosts" :key="vhost.name" class="apache-vhost">
-                <strong><code>{{ vhost.name }}</code></strong>
-                <pre class="service-logs-pre">{{ vhost.content }}</pre>
-              </div>
-            </div>
+          <TabPanel value="domain-logs">
+            <DomainLogsPanel api="/api/apache" :hint="t('apache.domain_logs_hint')" :active="tab === 'domain-logs'" />
           </TabPanel>
         </TabPanels>
       </Tabs>

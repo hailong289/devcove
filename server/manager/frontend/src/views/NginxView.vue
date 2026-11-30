@@ -19,6 +19,7 @@ import { confirmPublishedPorts } from '../lib/healthPorts'
 import { useTabActive } from '../lib/routeTabs'
 import PinButton from '../components/PinButton.vue'
 import WebServerSwitch from '../components/WebServerSwitch.vue'
+import DomainLogsPanel from '../components/DomainLogsPanel.vue'
 
 const MonacoEditor = defineAsyncComponent(() => import('../components/MonacoEditor.vue'))
 
@@ -49,11 +50,7 @@ const portsDirty = computed(
     portDraft.value.https !== (nginx.value.https_port ?? 443),
 )
 
-const domainLogList = ref([])
-const domainLogsLoading = ref(false)
-const selectedDomain = ref('')
-const domainLogs = ref(null)
-const domainLogsDetailLoading = ref(false)
+const domainLogsPanel = ref(null)
 let statusPollTimer = null
 
 const STATUS_POLL_IDLE_MS = 5000
@@ -134,17 +131,11 @@ function stopStatusPoll() {
 function startStatusPoll() {
   stopStatusPoll()
   // Control tab is fed by /api/status/stream (full nginx_management). Poll only
-  // for templates / domain-logs which are not in that stream.
-  if (tab.value === 'control') return
+  // for templates, which are not in that stream (DomainLogsPanel polls its own tab).
+  if (tab.value !== 'templates') return
   const ms = dockerStatusBusy.value || nginx.value.state === 'busy' ? STATUS_POLL_BUSY_MS : STATUS_POLL_IDLE_MS
   statusPollTimer = setInterval(() => {
     if (document.visibilityState !== 'visible' || !tabActive.value) return
-    if (tab.value === 'domain-logs') {
-      if (pending.value) return
-      loadDomainLogList({ silent: true })
-      if (selectedDomain.value) openDomainLogs(selectedDomain.value, { silent: true })
-      return
-    }
     if (tab.value === 'templates' && !pending.value) {
       loadTemplates({ silent: true })
     }
@@ -214,59 +205,6 @@ async function loadTemplates({ silent = false } = {}) {
     if (!silent) showToast('failure', translateApiError(error))
   } finally {
     if (!silent) templatesLoading.value = false
-  }
-}
-
-async function loadDomainLogList({ silent = false } = {}) {
-  if (!silent) domainLogsLoading.value = true
-  try {
-    const result = await apiGet('/api/nginx/domain-logs')
-    domainLogList.value = result.domains || []
-    if (selectedDomain.value && !domainLogList.value.some((item) => item.domain === selectedDomain.value)) {
-      selectedDomain.value = ''
-      domainLogs.value = null
-    }
-  } catch (error) {
-    if (!silent) showToast('failure', translateApiError(error))
-  } finally {
-    if (!silent) domainLogsLoading.value = false
-  }
-}
-
-async function openDomainLogs(domain, { silent = false } = {}) {
-  selectedDomain.value = domain
-  if (!silent) domainLogsDetailLoading.value = true
-  try {
-    const result = await apiGet(`/api/nginx/domain-logs/${encodeURIComponent(domain)}`)
-    domainLogs.value = result.domain_logs
-  } catch (error) {
-    if (!silent) showToast('failure', translateApiError(error))
-    if (!silent) {
-      selectedDomain.value = ''
-      domainLogs.value = null
-    }
-  } finally {
-    if (!silent) domainLogsDetailLoading.value = false
-  }
-}
-
-async function clearDomainLogs() {
-  if (!selectedDomain.value) return
-  if (!(await confirmDialog(t('nginx.domain_logs_clear_confirm', { domain: selectedDomain.value }), { acceptLabel: t('action.delete'), rejectLabel: t('action.cancel'), acceptSeverity: 'danger' }))) return
-  pending.value = 'domain-clear'
-  try {
-    const result = await apiSend(
-      'POST',
-      `/api/nginx/domain-logs/${encodeURIComponent(selectedDomain.value)}/clear`,
-      { which: 'both' },
-    )
-    domainLogs.value = result.domain_logs
-    showToast('success', t(result.message_key || 'nginx.domain_logs_cleared'))
-    await loadDomainLogList({ silent: true })
-  } catch (error) {
-    showToast('failure', translateApiError(error))
-  } finally {
-    pending.value = ''
   }
 }
 
@@ -440,17 +378,12 @@ function resultSeverity(status) {
 
 function refreshCurrentTab() {
   if (tab.value === 'templates') return loadTemplates()
-  if (tab.value === 'domain-logs') {
-    return loadDomainLogList().then(() => {
-      if (selectedDomain.value) return openDomainLogs(selectedDomain.value, { silent: true })
-    })
-  }
+  if (tab.value === 'domain-logs') return domainLogsPanel.value?.refresh()
   return load()
 }
 
 watch(tab, (next) => {
   if (next === 'templates') loadTemplates()
-  if (next === 'domain-logs') loadDomainLogList()
   startStatusPoll()
 })
 
@@ -493,7 +426,7 @@ onUnmounted(() => {
         <Button
           type="button"
           :label="t('nginx.refresh')"
-          :disabled="loading || templatesLoading || domainLogsLoading || !!pending"
+          :disabled="loading || templatesLoading || domainLogsPanel?.loading || !!pending"
           @click="refreshCurrentTab"
         />
       </div>
@@ -740,117 +673,13 @@ onUnmounted(() => {
           </TabPanel>
 
           <TabPanel value="domain-logs">
-            <div class="nginx-domain-logs" data-tour="nginx-domain-logs">
-              <div class="nginx-tab-pad">
-                <p class="status-line">{{ t('nginx.domain_logs_hint') }}</p>
-              </div>
-              <div v-if="domainLogsLoading && domainLogList.length === 0" class="nginx-tab-pad">
-                {{ t('loading') }}
-              </div>
-              <div v-else-if="domainLogList.length === 0" class="nginx-tab-pad empty">
-                {{ t('nginx.domain_logs_empty') }}
-              </div>
-              <div v-else class="nginx-templates-layout">
-                <DataTable
-                  :value="domainLogList"
-                  data-key="domain"
-                  striped-rows
-                  :row-class="(row) => (row.domain === selectedDomain ? 'is-selected' : '')"
-                  class="nginx-templates-list"
-                  @row-click="(e) => openDomainLogs(e.data.domain)"
-                >
-                  <Column :header="t('nginx.domain_logs_domain')">
-                    <template #body="{ data: item }"><code>{{ item.domain }}</code></template>
-                  </Column>
-                  <Column :header="t('nginx.log_access')">
-                    <template #body="{ data: item }">
-                      {{ item.access?.available ? formatSize(item.access.size) : '—' }}
-                    </template>
-                  </Column>
-                  <Column :header="t('nginx.log_error')">
-                    <template #body="{ data: item }">
-                      {{ item.error?.available ? formatSize(item.error.size) : '—' }}
-                    </template>
-                  </Column>
-                </DataTable>
-                <div class="nginx-domain-log-viewer">
-                  <div v-if="!selectedDomain" class="nginx-pane-empty">
-                    {{ t('nginx.domain_logs_pick') }}
-                  </div>
-                  <div v-else-if="domainLogsDetailLoading && !domainLogs" class="nginx-pane-empty">
-                    {{ t('loading') }}
-                  </div>
-                  <template v-else-if="domainLogs">
-                    <div class="nginx-template-editor-head">
-                      <strong><code>{{ domainLogs.domain }}</code></strong>
-                      <div class="actions">
-                        <Button
-                          type="button"
-                          size="small"
-                          :label="t('nginx.refresh')"
-                          :disabled="domainLogsDetailLoading || !!pending"
-                          @click="openDomainLogs(selectedDomain)"
-                        />
-                        <Button
-                          type="button"
-                          size="small"
-                          severity="danger"
-                          outlined
-                          :label="
-                            pending === 'domain-clear'
-                              ? t('action.working')
-                              : t('nginx.domain_logs_clear')
-                          "
-                          :loading="pending === 'domain-clear'"
-                          :disabled="domainLogsDetailLoading || !!pending"
-                          @click="clearDomainLogs"
-                        />
-                      </div>
-                    </div>
-                    <div class="nginx-domain-log-grid">
-                      <article class="nginx-log-card">
-                        <div class="nginx-log-card-head">
-                          <h3>
-                            {{ t('nginx.log_error') }}
-                            <span
-                              v-if="domainLogs.error?.updated_at"
-                              class="nginx-template-meta"
-                            >
-                              · {{ formatTime(domainLogs.error.updated_at) }} ·
-                              {{ formatSize(domainLogs.error.size) }}
-                            </span>
-                          </h3>
-                        </div>
-                        <pre class="nginx-log-pre">{{
-                          domainLogs.error?.available
-                            ? domainLogs.error.content || t('nginx.log_empty')
-                            : t('nginx.log_empty')
-                        }}</pre>
-                      </article>
-                      <article class="nginx-log-card">
-                        <div class="nginx-log-card-head">
-                          <h3>
-                            {{ t('nginx.log_access') }}
-                            <span
-                              v-if="domainLogs.access?.updated_at"
-                              class="nginx-template-meta"
-                            >
-                              · {{ formatTime(domainLogs.access.updated_at) }} ·
-                              {{ formatSize(domainLogs.access.size) }}
-                            </span>
-                          </h3>
-                        </div>
-                        <pre class="nginx-log-pre">{{
-                          domainLogs.access?.available
-                            ? domainLogs.access.content || t('nginx.log_empty')
-                            : t('nginx.log_empty')
-                        }}</pre>
-                      </article>
-                    </div>
-                  </template>
-                </div>
-              </div>
-            </div>
+            <DomainLogsPanel
+              ref="domainLogsPanel"
+              data-tour="nginx-domain-logs"
+              api="/api/nginx"
+              :hint="t('nginx.domain_logs_hint')"
+              :active="tab === 'domain-logs'"
+            />
           </TabPanel>
         </TabPanels>
       </Tabs>

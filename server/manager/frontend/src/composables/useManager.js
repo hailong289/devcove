@@ -33,6 +33,8 @@ const reloadMessageKeys = {
 const loading = ref(true)
 const fatalError = ref('')
 const editingKey = ref(null)
+// Site just saved: SiteReadinessDialog (App.vue) follows it until it answers.
+const readinessKey = ref('')
 const fieldErrors = ref({})
 const busy = ref(false)
 const pendingAction = ref(null)
@@ -589,6 +591,7 @@ export function useManager() {
       if (result.bootstrap) applyBootstrap(result.bootstrap)
       toastFromResult(result)
       closeModal()
+      if (result.key) readinessKey.value = result.key
     } catch (error) {
       const fields = error.payload?.error?.fields || {}
       fieldErrors.value = Object.fromEntries(
@@ -625,6 +628,7 @@ export function useManager() {
         toastFromResult(result)
       }
       closeModal()
+      if (result.key) readinessKey.value = result.key
     } catch (error) {
       const fields = error.payload?.error?.fields || {}
       fieldErrors.value = Object.fromEntries(
@@ -1688,6 +1692,7 @@ export function useManager() {
     loading,
     fatalError,
     editingKey,
+    readinessKey,
     fieldErrors,
     busy,
     pendingAction,

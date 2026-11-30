@@ -868,6 +868,29 @@ assert_true(!isset($envSsl->validate($webBase + ['web_server' => 'nginx'], ['SER
 assert_true(isset($envSsl->validate($webBase + ['web_server' => 'iis'], [])['errors']['web_server']), 'unknown web server rejected');
 assert_true(in_array('apache', $envSsl->requiredProfiles([$vApache['server']]), true), 'apache site needs apache profile');
 
+// Apache vhost save: existing apache/sites/*.conf only, then a reload trigger.
+$apacheTmp = sys_get_temp_dir() . '/mgr-apache-' . bin2hex(random_bytes(4));
+mkdir($apacheTmp . '/apache/sites', 0775, true);
+file_put_contents($apacheTmp . '/apache/sites/app-one.conf', "old");
+$apacheCfg = new Manager\Models\ApacheConfig($apacheTmp, $apacheTmp . '/runtime');
+$apacheCfg->saveVhost('app-one.conf', "new");
+assert_true(file_get_contents($apacheTmp . '/apache/sites/app-one.conf') === 'new', 'apache vhost saved');
+assert_true(is_file($apacheTmp . '/runtime/apache.reload'), 'apache vhost save requests reload');
+assert_true($composerError(fn () => $apacheCfg->saveVhost('../httpd.conf', 'x')) === 'apache.vhost_invalid_name', 'apache vhost path rejected');
+assert_true($composerError(fn () => $apacheCfg->saveVhost('missing.conf', 'x')) === 'apache.vhost_missing', 'apache vhost must exist');
+unlink($apacheTmp . '/runtime/apache.reload');
+$apacheCfg->resetVhost('app-one.conf');
+assert_true(!is_file($apacheTmp . '/apache/sites/app-one.conf') && is_file($apacheTmp . '/runtime/apache.reload'), 'apache vhost reset deletes and reloads');
+
+// Site readiness: how an HTTP probe maps to the dialog step.
+$ready = new Manager\Models\SiteReadiness();
+assert_true($ready->httpStep(['status' => 200, 'state' => 'up'], 'ok')['state'] === 'ok', 'readiness http 200 ok');
+assert_true($ready->httpStep(['status' => null, 'state' => 'error'], 'ok')['state'] === 'wait', 'readiness unreachable waits');
+assert_true($ready->httpStep(['status' => 502, 'state' => 'down'], 'error')['state'] === 'wait', 'readiness 502 waits for php');
+assert_true($ready->httpStep(['status' => 502, 'state' => 'down'], 'ok')['message_key'] === 'readiness.http_gateway', 'readiness 502 with php up');
+assert_true($ready->httpStep(['status' => 500, 'state' => 'down'], 'ok')['message_key'] === 'readiness.http_app_error', 'readiness 500 is app error');
+assert_true($ready->httpStep(['status' => 404, 'state' => 'down'], 'ok')['state'] === 'warn', 'readiness 404 warns only');
+
 // Remote environments (user-defined names): URL shape, names, target, omitted fields keep previous values.
 $remoteBase = [
     'app_name' => 'app-one',
