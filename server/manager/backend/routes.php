@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Manager\Controllers\AccessController;
 use Manager\Controllers\ApacheController;
 use Manager\Controllers\BootstrapController;
 use Manager\Controllers\DockerConnectionController;
@@ -44,6 +45,8 @@ return [
     ['POST', '/nginx/actions/(?P<action>start|stop|restart|create)', [NginxController::class, 'action']],
     ['PUT', '/nginx/ports', [NginxController::class, 'ports']],
     ['POST', '/nginx/reload', [NginxController::class, 'reload']],
+    ['GET', '/web-access', [AccessController::class, 'show']],
+    ['PUT', '/web-access', [AccessController::class, 'update']],
     ['GET', '/apache', [ApacheController::class, 'show']],
     ['PUT', '/apache/vhosts/(?P<name>[A-Za-z0-9][A-Za-z0-9._-]{0,120}\\.conf)', [ApacheController::class, 'saveVhost']],
     ['POST', '/apache/vhosts/(?P<name>[A-Za-z0-9][A-Za-z0-9._-]{0,120}\\.conf)/reset', [ApacheController::class, 'resetVhost']],

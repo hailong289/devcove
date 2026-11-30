@@ -97,3 +97,5 @@ for existing in "$OUT"/*.conf; do
         echo "Xóa vhost: $existing"
     fi
 done
+
+sh "$(dirname "$0")/access.sh"

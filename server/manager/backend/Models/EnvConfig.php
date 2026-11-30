@@ -240,7 +240,7 @@ final class EnvConfig
         } else {
             $rawLogPath = (string) ($previous['LOG_PATH'] ?? '');
         }
-        // nginx serves PHP itself; apache: nginx proxies the site to apache_container (.htaccess). Omitted input keeps the previous value.
+        // nginx or apache (apache_container, its own ports). Omitted input keeps the previous value.
         $webServerProvided = array_key_exists('web_server', $input) || array_key_exists('WEB_SERVER', $input);
         $webServer = strtolower(trim((string) ($webServerProvided
             ? ($input['web_server'] ?? $input['WEB_SERVER'] ?? '')
@@ -250,6 +250,23 @@ final class EnvConfig
         }
         if (!in_array($webServer, ['nginx', 'apache'], true)) {
             $errors['web_server'] = ['key' => 'validation.web_server'];
+        }
+
+        // Request limit (Nginx only; Apache uses access.json) and blocked IPs. Omitted input keeps the previous value.
+        $rateLimit = AccessConfig::normalizeRate(array_key_exists('rate_limit', $input) || array_key_exists('RATE_LIMIT', $input)
+            ? ($input['rate_limit'] ?? $input['RATE_LIMIT'] ?? 0)
+            : ($previous['RATE_LIMIT'] ?? 0));
+        if ($rateLimit === null) {
+            $errors['rate_limit'] = ['key' => 'validation.rate_limit', 'parameters' => ['max' => AccessConfig::MAX_RATE]];
+            $rateLimit = 0;
+        }
+        [$blockedIps, $invalidIps] = AccessConfig::normalizeIps(array_key_exists('blocked_ips', $input) || array_key_exists('BLOCKED_IPS', $input)
+            ? ($input['blocked_ips'] ?? $input['BLOCKED_IPS'] ?? [])
+            : ($previous['BLOCKED_IPS'] ?? []));
+        if ($invalidIps !== []) {
+            $errors['blocked_ips'] = ['key' => 'validation.blocked_ips', 'parameters' => ['ips' => implode(', ', array_slice($invalidIps, 0, 5))]];
+        } elseif (count($blockedIps) > AccessConfig::MAX_IPS) {
+            $errors['blocked_ips'] = ['key' => 'validation.blocked_ips_too_many', 'parameters' => ['max' => AccessConfig::MAX_IPS]];
         }
 
         $logPath = SourceLogs::normalizeRelative($rawLogPath);
@@ -329,6 +346,12 @@ final class EnvConfig
         }
         if ($webServer === 'apache') {
             $server['WEB_SERVER'] = 'apache';
+        }
+        if ($rateLimit > 0) {
+            $server['RATE_LIMIT'] = $rateLimit;
+        }
+        if ($blockedIps !== [] && !isset($errors['blocked_ips'])) {
+            $server['BLOCKED_IPS'] = $blockedIps;
         }
 
         return [

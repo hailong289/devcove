@@ -81,7 +81,7 @@ const navItems = computed(() => [
     label: t('nav.web_server'),
     route: '/nginx',
     tour: 'nav-nginx',
-    active: route.name === 'nginx' || route.name === 'apache',
+    active: ['nginx', 'apache', 'web-access'].includes(route.name),
   },
   {
     label: t('nav.php_controller'),

@@ -2,12 +2,13 @@
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 
-// Nginx and Apache share one "Web server" menu entry; this switches between their pages.
+// Nginx, Apache and their shared access rules sit under one "Web server" menu entry.
 const { t } = useI18n()
 const route = useRoute()
 const items = [
   { name: 'nginx', label: 'Nginx' },
   { name: 'apache', label: 'Apache' },
+  { name: 'web-access', labelKey: 'access.tab' },
 ]
 </script>
 
@@ -21,7 +22,7 @@ const items = [
       :class="{ 'is-active': route.name === item.name }"
       :aria-current="route.name === item.name ? 'page' : undefined"
     >
-      {{ item.label }}
+      {{ item.labelKey ? t(item.labelKey) : item.label }}
     </RouterLink>
   </nav>
 </template>

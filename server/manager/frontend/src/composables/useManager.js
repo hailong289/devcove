@@ -69,6 +69,8 @@ const form = reactive({
   server_path: `${SOURCE_PREFIX}/`,
   php_version: 'php-8.5',
   web_server: 'nginx',
+  rate_limit: 0,
+  blocked_ips: [],
   enabled: true,
   ssl_enabled: false,
   ssl_certificate: '',
@@ -453,6 +455,8 @@ export function useManager() {
     form.server_path = `${SOURCE_PREFIX}/`
     form.php_version = 'php-8.5'
     form.web_server = 'nginx'
+    form.rate_limit = 0
+    form.blocked_ips = []
     form.enabled = true
     form.ssl_enabled = false
     form.ssl_certificate = ''
@@ -479,6 +483,8 @@ export function useManager() {
     form.server_path = server.SERVER_PATH || ''
     form.php_version = versionFromContainer(server.CONTAINER_PHP_VERSION || '')
     form.web_server = server.WEB_SERVER === 'apache' ? 'apache' : 'nginx'
+    form.rate_limit = Number(server.RATE_LIMIT) || 0
+    form.blocked_ips = [...(server.BLOCKED_IPS || [])]
     form.enabled = isServerEnabled(server)
     form.ssl_enabled = server.ssl_enabled === true || server.SSL_ENABLED === true
     form.ssl_certificate = ''
@@ -577,6 +583,8 @@ export function useManager() {
         server_path: form.server_path,
         php_version: form.php_version,
         web_server: form.web_server,
+        rate_limit: form.rate_limit || 0,
+        blocked_ips: form.blocked_ips,
         enabled: form.enabled,
         ssl_enabled: !!form.ssl_enabled,
       }
@@ -615,6 +623,8 @@ export function useManager() {
         server_path: form.server_path,
         php_version: form.php_version,
         web_server: form.web_server,
+        rate_limit: form.rate_limit || 0,
+        blocked_ips: form.blocked_ips,
         enabled: form.enabled,
         ssl_enabled: !!form.ssl_enabled,
         framework: preset,

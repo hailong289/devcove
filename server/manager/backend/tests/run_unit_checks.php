@@ -891,6 +891,20 @@ assert_true($ready->httpStep(['status' => 502, 'state' => 'down'], 'ok')['messag
 assert_true($ready->httpStep(['status' => 500, 'state' => 'down'], 'ok')['message_key'] === 'readiness.http_app_error', 'readiness 500 is app error');
 assert_true($ready->httpStep(['status' => 404, 'state' => 'down'], 'ok')['state'] === 'warn', 'readiness 404 warns only');
 
+// Access rules: IPs/CIDR validated before they reach Nginx/Apache config; per-site fields in env.json.
+[$accIps, $accBad] = Manager\Models\AccessConfig::normalizeIps("203.0.113.7\n198.51.100.0/24, 2001:DB8::/32\n203.0.113.7");
+assert_true($accIps === ['203.0.113.7', '198.51.100.0/24', '2001:db8::/32'] && $accBad === [], 'access ips normalized');
+[, $accBad] = Manager\Models\AccessConfig::normalizeIps(['1.2.3.4/33', 'bad;ip', '999.1.1.1', '::1/129']);
+assert_true(count($accBad) === 4, 'access invalid ips rejected');
+assert_true(Manager\Models\AccessConfig::normalizeRate('') === 0 && Manager\Models\AccessConfig::normalizeRate('2.5') === null && Manager\Models\AccessConfig::normalizeRate(10001) === null, 'access rate validated');
+$vAcc = $envSsl->validate($webBase + ['rate_limit' => 5, 'blocked_ips' => "10.0.0.1\n10.1.0.0/16"], []);
+assert_true($vAcc['errors'] === [] && $vAcc['server']['RATE_LIMIT'] === 5 && $vAcc['server']['BLOCKED_IPS'] === ['10.0.0.1', '10.1.0.0/16'], 'site access rules stored');
+$vAccKeep = $envSsl->validate($webBase, ['SERVER_NAME1' => $vAcc['server']], 'SERVER_NAME1');
+assert_true(($vAccKeep['server']['RATE_LIMIT'] ?? 0) === 5 && ($vAccKeep['server']['BLOCKED_IPS'] ?? []) === ['10.0.0.1', '10.1.0.0/16'], 'omitted access rules kept');
+$vAccOff = $envSsl->validate($webBase + ['rate_limit' => 0, 'blocked_ips' => ''], ['SERVER_NAME1' => $vAcc['server']], 'SERVER_NAME1');
+assert_true(!isset($vAccOff['server']['RATE_LIMIT']) && !isset($vAccOff['server']['BLOCKED_IPS']), 'access rules cleared');
+assert_true(isset($envSsl->validate($webBase + ['blocked_ips' => 'x$(id)'], [])['errors']['blocked_ips']), 'site blocked ip injection rejected');
+
 // Remote environments (user-defined names): URL shape, names, target, omitted fields keep previous values.
 $remoteBase = [
     'app_name' => 'app-one',

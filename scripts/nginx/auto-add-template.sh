@@ -7,6 +7,7 @@
 # - Thêm listen 443 khi SSL_ENABLED và đủ cert/key trong $SSL_DIR.
 # - TARGET=<tên>: proxy cả site tới REMOTES[<tên>] (dev, staging, ...) thay vì PHP local.
 # - WEB_SERVER=apache: site do container Apache phục vụ (scripts/apache), nginx bỏ qua.
+# - RATE_LIMIT / BLOCKED_IPS và access.json: scripts/nginx/access.sh.
 
 JSON_FILE="${ENV_JSON_FILE:-/var/environment/env.json}"
 
@@ -343,3 +344,6 @@ server {
 EOF
     echo "Không có máy chủ; phục vụ trang giới thiệu: $WELCOME_TEMPLATE"
 fi
+
+# Giới hạn request và IP bị chặn (access.json + RATE_LIMIT/BLOCKED_IPS trong env.json).
+sh "$(dirname "$0")/access.sh"

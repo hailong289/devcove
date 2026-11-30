@@ -5,20 +5,24 @@
 TRIGGER="/var/runtime/apache.reload"
 LOG="/var/runtime/apache.reload.log"
 SITES="${APACHE_SITES_DIR:-/etc/apache-sites}"
+ACCESS="${APACHE_ACCESS_DIR:-/etc/apache-access}"
 
-mkdir -p /var/runtime /var/log/apache "$SITES"
+mkdir -p /var/runtime /var/log/apache "$SITES" "$ACCESS"
 
 apply() {
     backup=$(mktemp -d)
-    cp "$SITES"/*.conf "$backup"/ 2>/dev/null
+    mkdir -p "$backup/sites" "$backup/access"
+    cp "$SITES"/*.conf "$backup/sites"/ 2>/dev/null
+    cp "$ACCESS"/*.conf "$backup/access"/ 2>/dev/null
     if sh /var/scripts/apache/generate-vhosts.sh > "$LOG" 2>&1 && httpd -t >> "$LOG" 2>&1; then
         if [ "$1" = "reload" ]; then
             httpd -k graceful >> "$LOG" 2>&1
         fi
         echo "OK $(date -u '+%Y-%m-%dT%H:%M:%SZ')" >> "$LOG"
     else
-        find "$SITES" -maxdepth 1 -type f -name '*.conf' -delete
-        cp "$backup"/*.conf "$SITES"/ 2>/dev/null
+        find "$SITES" "$ACCESS" -maxdepth 1 -type f -name '*.conf' -delete
+        cp "$backup/sites"/*.conf "$SITES"/ 2>/dev/null
+        cp "$backup/access"/*.conf "$ACCESS"/ 2>/dev/null
         echo "Cấu hình lỗi; giữ cấu hình cũ $(date -u '+%Y-%m-%dT%H:%M:%SZ')" >> "$LOG"
     fi
     rm -rf "$backup"

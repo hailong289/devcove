@@ -4948,3 +4948,44 @@ select:focus:not([class*='p-']) {
 .readiness-steps .is-warn .pi { color: var(--p-amber-500, #f59e0b); }
 .readiness-steps .is-wait .pi,
 .readiness-steps .is-skip .pi { color: var(--muted); }
+
+.access-body {
+  display: grid;
+  gap: 0.5rem;
+  max-width: 720px;
+}
+
+.access-body h3 {
+  margin-top: 1rem;
+}
+
+.ip-list-input {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.ip-list-input-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.ip-list-input-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--p-content-border-color, var(--line));
+  border-radius: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.ip-list-input-items li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.15rem 0.25rem 0.15rem 0.75rem;
+}
+
+.ip-list-input-items li + li {
+  border-top: 1px solid var(--p-content-border-color, var(--line));
+}

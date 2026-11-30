@@ -7,12 +7,14 @@ import Checkbox from 'primevue/checkbox'
 import Column from 'primevue/column'
 import DataTable from 'primevue/datatable'
 import Dialog from 'primevue/dialog'
+import InputNumber from 'primevue/inputnumber'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import Tag from 'primevue/tag'
 import ActionMenu from '../components/ActionMenu.vue'
+import IpListInput from '../components/IpListInput.vue'
 import { useManager } from '../composables/useManager'
 import HomePinnedSection from '../components/HomePinnedSection.vue'
 import DomainNameCombobox from '../components/DomainNameCombobox.vue'
@@ -700,6 +702,24 @@ onUnmounted(() => window.clearInterval(healthTimer))
         />
         <p class="form-path-hint">{{ t(form.web_server === 'apache' ? 'form.web_server_apache_hint' : 'form.web_server_nginx_hint') }}</p>
         <small v-if="fieldErrors.web_server" class="p-error">{{ fieldErrors.web_server }}</small>
+
+        <label>{{ t('form.rate_limit') }}</label>
+        <InputNumber
+          v-model="form.rate_limit"
+          :min="0"
+          :max="10000"
+          :use-grouping="false"
+          :disabled="form.web_server === 'apache'"
+          :suffix="` ${t('form.rate_limit_unit')}`"
+          fluid
+        />
+        <p class="form-path-hint">{{ t(form.web_server === 'apache' ? 'form.rate_limit_apache_hint' : 'form.rate_limit_hint') }}</p>
+        <small v-if="fieldErrors.rate_limit" class="p-error">{{ fieldErrors.rate_limit }}</small>
+
+        <label>{{ t('form.blocked_ips') }}</label>
+        <IpListInput v-model="form.blocked_ips" />
+        <p class="form-path-hint">{{ t('form.blocked_ips_hint') }}</p>
+        <small v-if="fieldErrors.blocked_ips" class="p-error">{{ fieldErrors.blocked_ips }}</small>
 
         <label>{{ t('form.framework') }}</label>
         <Select
