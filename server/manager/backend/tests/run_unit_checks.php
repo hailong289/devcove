@@ -905,6 +905,10 @@ $vAccOff = $envSsl->validate($webBase + ['rate_limit' => 0, 'blocked_ips' => '']
 assert_true(!isset($vAccOff['server']['RATE_LIMIT']) && !isset($vAccOff['server']['BLOCKED_IPS']), 'access rules cleared');
 assert_true(isset($envSsl->validate($webBase + ['blocked_ips' => 'x$(id)'], [])['errors']['blocked_ips']), 'site blocked ip injection rejected');
 
+// Tunnel: the public URL is the last trycloudflare link cloudflared logs.
+assert_true(Manager\Models\SiteTunnel::urlFromLogs("INF Requesting new quick Tunnel\nINF |  https://calm-river-12ab.trycloudflare.com  |\n") === 'https://calm-river-12ab.trycloudflare.com', 'tunnel url parsed');
+assert_true(Manager\Models\SiteTunnel::urlFromLogs("ERR failed to request quick Tunnel: https://api.trycloudflare.com/tunnel") === '', 'tunnel api url ignored');
+
 // Remote environments (user-defined names): URL shape, names, target, omitted fields keep previous values.
 $remoteBase = [
     'app_name' => 'app-one',

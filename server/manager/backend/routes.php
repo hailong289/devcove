@@ -21,6 +21,7 @@ use Manager\Controllers\SessionController;
 use Manager\Controllers\StatusController;
 use Manager\Controllers\SupervisorController;
 use Manager\Controllers\TerminalController;
+use Manager\Controllers\TunnelController;
 
 return [
     ['GET', '/session', [SessionController::class, 'show']],
@@ -144,6 +145,9 @@ return [
     ['PUT', '/servers/(?P<key>SERVER_NAME\d+)', [ServerController::class, 'update']],
     ['DELETE', '/servers/(?P<key>SERVER_NAME\d+)', [ServerController::class, 'destroy']],
     ['GET', '/servers/(?P<key>SERVER_NAME\d+)/readiness', [ServerController::class, 'readiness']],
+    ['GET', '/tunnels', [TunnelController::class, 'index']],
+    ['POST', '/servers/(?P<key>SERVER_NAME\d+)/tunnel', [TunnelController::class, 'start']],
+    ['DELETE', '/servers/(?P<key>SERVER_NAME\d+)/tunnel', [TunnelController::class, 'stop']],
     ['POST', '/terminal/sessions', [TerminalController::class, 'create']],
     ['GET', '/terminal/sessions/(?P<id>[a-f0-9]{16,64})/stream', [TerminalController::class, 'stream']],
     ['GET', '/terminal/sessions/(?P<id>[a-f0-9]{16,64})/output', [TerminalController::class, 'output']],

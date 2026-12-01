@@ -14,6 +14,7 @@ use Manager\Models\InfraRuntime;
 use Manager\Models\NginxReload;
 use Manager\Models\PhpVersionId;
 use Manager\Models\SiteReadiness;
+use Manager\Models\SiteTunnel;
 use Manager\Models\SslCertificates;
 use Manager\Models\StackPreset;
 use Manager\Models\SupervisorConfigs;
@@ -201,6 +202,13 @@ final class ServerController extends Controller
         }
 
         $appName = (string) ($servers[$key]['APP_NAME'] ?? '');
+        if ($appName !== '') {
+            // A deleted site must not stay public.
+            try {
+                (new SiteTunnel())->stop($servers[$key]);
+            } catch (HttpException) {
+            }
+        }
         unset($servers[$key]);
         $env->save($servers);
         DnsConfig::sync();

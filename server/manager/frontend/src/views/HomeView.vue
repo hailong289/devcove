@@ -15,6 +15,7 @@ import SelectButton from 'primevue/selectbutton'
 import Tag from 'primevue/tag'
 import ActionMenu from '../components/ActionMenu.vue'
 import IpListInput from '../components/IpListInput.vue'
+import SiteTunnelDialog from '../components/SiteTunnelDialog.vue'
 import { useManager } from '../composables/useManager'
 import HomePinnedSection from '../components/HomePinnedSection.vue'
 import DomainNameCombobox from '../components/DomainNameCombobox.vue'
@@ -271,7 +272,19 @@ function onSubmit() {
 // null = Docker unreachable or not checked yet: no DNS warning then.
 const dnsState = ref(null)
 
+const tunnels = ref({})
+const tunnelKey = ref('')
+
+async function loadTunnels() {
+  try {
+    tunnels.value = (await apiGet('/api/tunnels')).tunnels || {}
+  } catch {
+    tunnels.value = {}
+  }
+}
+
 async function loadHealth() {
+  loadTunnels()
   try {
     const payload = await apiGet('/api/health/sites')
     const next = {}
@@ -650,11 +663,29 @@ onUnmounted(() => window.clearInterval(healthTimer))
               :disabled="busy"
               @click="openEdit(item.key)"
             />
+            <Button
+              v-if="item.server.DOMAIN_NAME"
+              type="button"
+              text
+              size="small"
+              icon="pi pi-globe"
+              :severity="tunnels[item.key]?.state === 'on' ? 'warn' : undefined"
+              :label="tunnels[item.key]?.state === 'on' ? t('tunnel.button_on') : t('tunnel.button')"
+              :disabled="busy"
+              @click="tunnelKey = item.key"
+            />
             <ActionMenu compact :label="t('action.more')" :items="serverMenuItems(item)" />
           </div>
         </li>
       </ul>
       <p v-if="!visibleEntries.length" class="home-site-empty">{{ t('servers.no_match') }}</p>
+      <SiteTunnelDialog
+        :server-key="tunnelKey"
+        :domain="data.servers?.[tunnelKey]?.DOMAIN_NAME || ''"
+        :tunnel="tunnels[tunnelKey]"
+        @close="tunnelKey = ''"
+        @refresh="loadTunnels"
+      />
     </div>
   </section>
 
