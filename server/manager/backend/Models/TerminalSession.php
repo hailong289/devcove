@@ -95,7 +95,8 @@ final class TerminalSession
         $cwd = self::projectDirFromServerPath((string) ($server['SERVER_PATH'] ?? ''));
         $shell = 'command -v bash >/dev/null 2>&1 && exec bash -l || exec sh -l';
         if ($cwd !== '') {
-            $shell = 'cd ' . escapeshellarg($cwd) . ' 2>/dev/null || true; ' . $shell;
+            // A new site's folder may not exist yet (e.g. before a git clone); a missing WorkingDir fails the exec.
+            $shell = 'mkdir -p ' . escapeshellarg($cwd) . ' 2>/dev/null; cd ' . escapeshellarg($cwd) . ' 2>/dev/null || true; ' . $shell;
         }
 
         $execId = DockerExec::createExec(
@@ -103,7 +104,7 @@ final class TerminalSession
             ['sh', '-c', $shell],
             $cols,
             $rows,
-            $cwd,
+            '',
         );
 
         $sessionId = bin2hex(random_bytes(16));

@@ -5,6 +5,7 @@ import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
+import Select from 'primevue/select'
 import { apiSend } from '../api'
 import { useManager } from '../composables/useManager'
 import { confirmDialog } from '../lib/confirm'
@@ -21,6 +22,22 @@ const { t } = useI18n()
 const { showToast, translateApiError } = useManager()
 const pending = ref('')
 const copied = ref(false)
+// Same choices as SiteTunnel::DURATIONS; 0 = until stopped by hand.
+const minutes = ref(60)
+const durationOptions = computed(() =>
+  [30, 60, 120, 240, 480, 0].map((value) => ({
+    value,
+    label: !value
+      ? t('tunnel.duration_never')
+      : value < 60
+        ? t('tunnel.duration_minutes', { n: value })
+        : t('tunnel.duration_hours', { n: value / 60 }),
+  })),
+)
+const expiresText = computed(() => {
+  const at = Number(props.tunnel?.expires_at) || 0
+  return at ? new Date(at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''
+})
 let timer = null
 
 const state = computed(() => props.tunnel?.state || 'off')
@@ -45,7 +62,7 @@ async function run(method) {
   if (method === 'POST' && !(await confirmDialog(t('tunnel.start_confirm', { domain: props.domain }), { acceptLabel: t('tunnel.start'), rejectLabel: t('action.cancel') }))) return
   pending.value = method
   try {
-    const result = await apiSend(method, `/api/servers/${encodeURIComponent(props.serverKey)}/tunnel`, {})
+    const result = await apiSend(method, `/api/servers/${encodeURIComponent(props.serverKey)}/tunnel`, method === 'POST' ? { minutes: minutes.value } : {})
     showToast('success', t(result.message_key))
     emit('refresh')
   } catch (error) {
@@ -89,9 +106,23 @@ async function copy() {
         </div>
         <Message severity="warn" :closable="false">{{ t('tunnel.public_warning') }}</Message>
       </template>
+      <p v-if="expiresText && state !== 'off'"><i class="pi pi-clock" aria-hidden="true" /> {{ t('tunnel.expires_at', { time: expiresText }) }}</p>
       <p v-else-if="state === 'starting'"><i class="pi pi-spin pi-spinner" aria-hidden="true" /> {{ t('tunnel.starting') }}</p>
       <Message v-else-if="state === 'error'" severity="error" :closable="false">{{ t('tunnel.error') }}</Message>
       <p v-else>{{ t('tunnel.off') }}</p>
+
+      <template v-if="state === 'off' || state === 'error'">
+        <label for="tunnel-duration"><strong>{{ t('tunnel.duration') }}</strong></label>
+        <Select
+          v-model="minutes"
+          input-id="tunnel-duration"
+          :options="durationOptions"
+          option-label="label"
+          option-value="value"
+          :disabled="!!pending"
+          fluid
+        />
+      </template>
 
       <p class="create-hint">{{ t('tunnel.limits') }}</p>
     </div>

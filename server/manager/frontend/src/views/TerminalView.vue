@@ -12,6 +12,17 @@ const router = useRouter()
 const { data, loading, loadBootstrap, bootstrapped, showToast } = useManager()
 
 const serverKey = computed(() => String(route.params.serverKey || ''))
+// ?run= is consumed once so a reload or a later visit does not run it again.
+const initialCommand = ref('')
+watch(
+  () => route.query.run,
+  (run) => {
+    if (!run) return
+    initialCommand.value = String(run)
+    router.replace({ query: {} })
+  },
+  { immediate: true },
+)
 const expanded = ref(false)
 
 function toggleExpanded() {
@@ -115,6 +126,7 @@ watch(
         v-if="serverEntry"
         :key="serverKey"
         :server-key="serverKey"
+        :initial-command="initialCommand"
         page
         @close="goHome"
       />

@@ -71,4 +71,15 @@ final class HealthController extends Controller
 
         return Response::json(['containers' => (new ContainerStats())->forNames($names)]);
     }
+
+    /** CPU/RAM over the last hour for the Dashboard (sampled by bin/ticker.php). */
+    public function history(Request $request, array $params = []): Response
+    {
+        return Response::json([
+            'history' => (new ContainerStats())->history(),
+            'step' => ContainerStats::HISTORY_STEP,
+            'window' => ContainerStats::HISTORY_WINDOW,
+            'now' => time(),
+        ]);
+    }
 }

@@ -13,6 +13,9 @@ use Manager\Support\JsonFile;
 final class ContainerStats
 {
     public const MAX_NAMES = 40;
+    /** History: one point per container every STEP seconds, kept for WINDOW seconds (sampled by bin/ticker.php). */
+    public const HISTORY_STEP = 15;
+    public const HISTORY_WINDOW = 3600;
 
     /**
      * CPU/RAM for the named running containers. CPU is the delta against the previous
@@ -41,8 +44,88 @@ final class ContainerStats
             $result[$name] = $row['stats'];
         }
         AtomicFile::write($this->samplesPath(), (string) json_encode($samples + $previous));
+        $this->record($result, time());
 
         return $result;
+    }
+
+    /**
+     * Last hour per container as [unix time, cpu percent, mem bytes] points, oldest first (Dashboard).
+     *
+     * @return array<string, list<array{0: int, 1: float, 2: int}>>
+     */
+    public function history(): array
+    {
+        $history = $this->readHistory();
+        ksort($history);
+
+        return $history;
+    }
+
+    /** @return list<string> Running containers on the stack network (sites, PHP, infra, tunnels), not the rest of the host. */
+    public function stackNames(): array
+    {
+        $network = SiteTunnel::stackNetwork();
+        if ($network === '') {
+            return [];
+        }
+        $filters = rawurlencode((string) json_encode(['network' => [$network], 'status' => ['running']]));
+        $rows = json_decode((string) DockerEndpoint::request('GET', '/containers/json?filters=' . $filters, timeout: 5.0), true);
+        $names = [];
+        foreach (is_array($rows) ? $rows : [] as $row) {
+            $name = ltrim((string) ($row['Names'][0] ?? ''), '/');
+            if ($name !== '') {
+                $names[] = $name;
+            }
+        }
+
+        return $names;
+    }
+
+    /** @param array<string, array{cpu_percent: float|null, mem_bytes: int, mem_limit: int}> $result */
+    public function record(array $result, int $now): void
+    {
+        $history = self::appendHistory($this->readHistory(), $result, $now);
+        AtomicFile::write($this->historyPath(), (string) json_encode($history));
+    }
+
+    /**
+     * @param array<string, list<array{0: int, 1: float, 2: int}>> $history
+     * @param array<string, array{cpu_percent: float|null, mem_bytes: int, mem_limit: int}> $result
+     * @return array<string, list<array{0: int, 1: float, 2: int}>>
+     */
+    public static function appendHistory(array $history, array $result, int $now): array
+    {
+        foreach ($result as $name => $row) {
+            $points = $history[$name] ?? [];
+            $last = end($points);
+            if ($row['cpu_percent'] !== null && (!is_array($last) || $now - (int) $last[0] >= self::HISTORY_STEP - 1)) {
+                $points[] = [$now, $row['cpu_percent'], $row['mem_bytes']];
+            }
+            $history[$name] = $points;
+        }
+        // Old points expire; a name with none left (container gone for an hour) stops being watched.
+        foreach ($history as $name => $points) {
+            $points = array_values(array_filter($points, static fn ($p): bool => is_array($p) && $now - (int) $p[0] <= self::HISTORY_WINDOW));
+            if ($points === [] && !isset($result[$name])) {
+                unset($history[$name]);
+            } else {
+                $history[$name] = $points;
+            }
+        }
+
+        return $history;
+    }
+
+    /** @return array<string, list<array{0: int, 1: float, 2: int}>> */
+    private function readHistory(): array
+    {
+        return JsonFile::readObject($this->historyPath()) ?? [];
+    }
+
+    private function historyPath(): string
+    {
+        return Config::runtimePath() . '/container-history.json';
     }
 
     /**

@@ -10,6 +10,7 @@ import PhpRunView from '../views/PhpRunView.vue'
 import NginxView from '../views/NginxView.vue'
 import ApacheView from '../views/ApacheView.vue'
 import AccessView from '../views/AccessView.vue'
+import DashboardView from '../views/DashboardView.vue'
 import ServicesView from '../views/ServicesView.vue'
 import ComposeYamlView from '../views/ComposeYamlView.vue'
 import PhpComposeYamlView from '../views/PhpComposeYamlView.vue'
@@ -67,6 +68,12 @@ const router = createRouter({
       name: 'apache',
       component: ApacheView,
       meta: { titleKey: 'apache.title', manager: true },
+    },
+    {
+      path: '/dashboard',
+      name: 'dashboard',
+      component: DashboardView,
+      meta: { titleKey: 'dashboard.title', manager: true },
     },
     {
       path: '/web-access',

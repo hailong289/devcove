@@ -20,6 +20,7 @@ import { useManager } from '../composables/useManager'
 import HomePinnedSection from '../components/HomePinnedSection.vue'
 import DomainNameCombobox from '../components/DomainNameCombobox.vue'
 import { apiGet, apiSend } from '../api'
+import { confirmDialog } from '../lib/confirm'
 import {
   FRAMEWORK_PRESETS,
   SOURCE_PREFIX,
@@ -47,7 +48,6 @@ const {
   closeModal,
   startEdit,
   saveServer,
-  savePreset,
   showToast,
   deleteServer,
   regenerateSsl,
@@ -61,13 +61,14 @@ const {
   phpServiceState,
   stateLabel,
   siteUrl,
+  readinessKey,
+  translateApiError,
+  applyBootstrap,
 } = useManager()
 
 const frameworkId = ref('laravel')
-const presetOn = ref(false)
 const siteHealth = ref({})
 let healthTimer = 0
-const presetFrameworks = ['laravel', 'symfony', 'wordpress']
 const pathTouched = ref(false)
 const projectDir = ref('')
 const docRoot = ref('public')
@@ -237,6 +238,10 @@ watch(modalOpen, (open) => {
     pathTouched.value = false
     projectDir.value = ''
     docRoot.value = 'public'
+    gitUrl.value = ''
+    gitBranch.value = ''
+    advancedOpen.value = false
+    appNameTouched.value = false
   }
 })
 
@@ -259,15 +264,127 @@ async function onSslFile(kind, event) {
   else form.ssl_private_key = text
 }
 
-function onSubmit() {
+// Optional repo cloned into the new site's folder through its terminal (git and composer live in the PHP image).
+const gitUrl = ref('')
+const gitBranch = ref('')
+const GIT_URL = /^(https?:\/\/|ssh:\/\/|git@[\w.-]+:)\S+$/
+const shellQuote = (value) => `'${value.replace(/'/g, `'\\''`)}'`
+
+function cloneCommand() {
+  const branch = gitBranch.value.trim()
+  return `git clone ${branch ? `--branch ${shellQuote(branch)} ` : ''}-- ${shellQuote(gitUrl.value.trim())} . && if [ -f composer.json ]; then composer install; fi`
+}
+
+// Site type cards: the common frameworks; "other" opens a select with the rest (and custom paths).
+const MAIN_TYPES = [
+  { id: 'laravel', icon: 'pi pi-box', label: 'Laravel' },
+  { id: 'symfony', icon: 'pi pi-th-large', label: 'Symfony' },
+  { id: 'wordpress', icon: 'pi pi-pencil', label: 'WordPress' },
+  { id: 'plain', icon: 'pi pi-code', labelKey: 'form.site_type_plain' },
+]
+const siteTypeCards = computed(() => [
+  ...MAIN_TYPES.map((card) => ({ ...card, label: card.label || t(card.labelKey) })),
+  { id: 'other', icon: 'pi pi-ellipsis-h', label: t('form.site_type_other') },
+])
+const siteType = computed(() => (MAIN_TYPES.some((card) => card.id === frameworkId.value) ? frameworkId.value : 'other'))
+const otherFrameworkOptions = computed(() =>
+  frameworkOptions.value.filter((option) => !MAIN_TYPES.some((card) => card.id === option.value)),
+)
+
+function setSiteType(id) {
+  frameworkId.value = id === 'other' ? 'custom' : id
+  onFrameworkChange()
+  if (id === 'other') advancedOpen.value = true
+}
+
+// The app name follows the domain's first label until the user types one.
+const appNameTouched = ref(false)
+watch(
+  () => form.domain_name,
+  (domain) => {
+    if (!modalOpen.value || editingKey.value || appNameTouched.value) return
+    form.app_name = String(domain || '').trim().toLowerCase().split('.')[0].replace(/[^a-z0-9_-]+/g, '-').replace(/^[-_]+/, '').slice(0, 64)
+  },
+)
+
+// Name, domain, PHP and framework cover most sites; the rest stays folded until needed.
+const advancedOpen = ref(false)
+const ADVANCED_FIELDS = ['web_server', 'server_path', 'rate_limit', 'blocked_ips', 'ssl_certificate', 'ssl_private_key']
+watch(fieldErrors, (errors) => {
+  if (ADVANCED_FIELDS.some((field) => errors?.[field])) advancedOpen.value = true
+})
+
+async function onSubmit() {
   form.domain_name = String(form.domain_name || '').trim().toLowerCase()
   syncServerPathFromParts()
-  if (!editingKey.value && presetOn.value && presetFrameworks.includes(frameworkId.value)) {
-    savePreset(frameworkId.value)
+  const url = editingKey.value ? '' : gitUrl.value.trim()
+  if (url && !GIT_URL.test(url)) {
+    fieldErrors.value = { ...fieldErrors.value, git_url: t('git.invalid_url') }
     return
   }
-  saveServer(editingKey.value ? {} : { framework: frameworkId.value })
+  const run = url ? cloneCommand() : ''
+  const phpId = form.php_version
+  const key = await saveServer(editingKey.value ? {} : { framework: frameworkId.value })
+  if (!key || !run) return
+  if (phpServiceState(phpId) !== 'running') {
+    // The readiness dialog stays open with its Start PHP button; the clone needs the PHP container.
+    showToast('failure', t('git.php_not_running', { command: run }))
+    return
+  }
+  readinessKey.value = ''
+  router.push({ name: 'terminal', params: { serverKey: key }, query: { run } })
 }
+
+// Sites, access rules and Supervisor programs as one file for another machine (ConfigTransfer).
+async function exportConfig() {
+  try {
+    const payload = await apiGet('/api/config/export')
+    const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `multi-php-config-${new Date().toISOString().slice(0, 10)}.json`
+    link.click()
+    URL.revokeObjectURL(url)
+  } catch (error) {
+    showToast('failure', translateApiError(error))
+  }
+}
+
+async function importConfig(event) {
+  const file = event.target.files?.[0]
+  event.target.value = ''
+  if (!file) return
+  let payload = null
+  try {
+    payload = JSON.parse(await file.text())
+  } catch {}
+  if (payload?.format !== 'multi-php-config' || !Array.isArray(payload.servers)) {
+    showToast('failure', t('transfer.invalid_file'))
+    return
+  }
+  const confirmed = await confirmDialog(t('transfer.import_confirm', { count: payload.servers.length }), {
+    acceptLabel: t('transfer.import'),
+    rejectLabel: t('action.cancel'),
+  })
+  if (!confirmed) return
+  try {
+    const result = await apiSend('POST', '/api/config/import', payload)
+    if (result.bootstrap) applyBootstrap(result.bootstrap)
+    showToast('success', t('transfer.imported', { added: result.added.length, supervisor: result.supervisor }))
+    if (result.skipped.length) {
+      const list = result.skipped.map((row) => `${row.name || '?'}: ${t(row.reason)}`).join('; ')
+      showToast('failure', t('transfer.skipped', { list }))
+    }
+  } catch (error) {
+    showToast('failure', translateApiError(error))
+  }
+}
+
+const importInput = ref(null)
+const transferItems = computed(() => [
+  { label: t('transfer.export'), disabled: busy.value, run: exportConfig },
+  { label: t('transfer.import'), disabled: busy.value, run: () => importInput.value?.click() },
+])
 
 // null = Docker unreachable or not checked yet: no DNS warning then.
 const dnsState = ref(null)
@@ -451,6 +568,8 @@ onUnmounted(() => window.clearInterval(healthTimer))
             :disabled="busy || loading"
             @click="reloadNginx"
           />
+          <ActionMenu :label="t('transfer.menu')" :items="transferItems" />
+          <input ref="importInput" type="file" accept=".json,application/json" hidden @change="importConfig" />
           <Button
             type="button"
             data-tour="home-add"
@@ -700,130 +819,192 @@ onUnmounted(() => window.clearInterval(healthTimer))
   >
     <form class="home-modal-form" @submit.prevent="onSubmit">
       <fieldset :disabled="busy" class="modal-fieldset">
-        <label>{{ t('form.app_name') }}</label>
+        <fieldset class="site-type">
+          <legend>{{ t('form.site_type') }}</legend>
+          <div class="site-type-cards" data-tour="home-framework">
+            <label
+              v-for="card in siteTypeCards"
+              :key="card.id"
+              class="site-type-card"
+              :class="{ 'is-active': siteType === card.id }"
+            >
+              <input
+                type="radio"
+                name="mgr-site-type"
+                class="site-type-radio"
+                :value="card.id"
+                :checked="siteType === card.id"
+                @change="setSiteType(card.id)"
+              />
+              <i :class="card.icon" aria-hidden="true" />
+              <span>{{ card.label }}</span>
+            </label>
+          </div>
+          <Select
+            v-if="siteType === 'other'"
+            v-model="frameworkId"
+            :options="otherFrameworkOptions"
+            option-label="label"
+            option-value="value"
+            :aria-label="t('form.framework')"
+            fluid
+            @update:model-value="onFrameworkChange"
+          />
+        </fieldset>
+
+        <label for="mgr-domain">{{ t('form.domain') }}</label>
+        <DomainNameCombobox input-id="mgr-domain" v-model="form.domain_name" />
+        <small v-if="fieldErrors.domain_name" class="p-error">{{ fieldErrors.domain_name }}</small>
+
+        <label for="mgr-app-name">{{ t('form.app_name') }}</label>
         <InputText
+          id="mgr-app-name"
           v-model="form.app_name"
           :placeholder="t('form.app_placeholder')"
           required
           fluid
+          @update:model-value="appNameTouched = true"
         />
         <small v-if="fieldErrors.app_name" class="p-error">{{ fieldErrors.app_name }}</small>
 
-        <label>{{ t('form.domain') }}</label>
-        <DomainNameCombobox v-model="form.domain_name" />
-        <small v-if="fieldErrors.domain_name" class="p-error">{{ fieldErrors.domain_name }}</small>
-
-        <label>{{ t('form.php_version') }}</label>
-        <Select
-          v-model="form.php_version"
-          :options="phpOptions"
-          option-label="label"
-          option-value="value"
-          fluid
-        />
+        <div class="site-form-row">
+          <div>
+            <label for="mgr-php">{{ t('form.php_version') }}</label>
+            <Select
+              v-model="form.php_version"
+              input-id="mgr-php"
+              :options="phpOptions"
+              option-label="label"
+              option-value="value"
+              fluid
+            />
+          </div>
+          <div class="follow-toggle form-ssl-toggle">
+            <Checkbox v-model="form.ssl_enabled" binary input-id="form-ssl-enabled" />
+            <label for="form-ssl-enabled">HTTPS</label>
+          </div>
+        </div>
         <small v-if="fieldErrors.php_version" class="p-error">{{ fieldErrors.php_version }}</small>
 
-        <label>{{ t('form.web_server') }}</label>
-        <Select
-          v-model="form.web_server"
-          :options="webServerOptions"
-          option-label="label"
-          option-value="value"
-          fluid
-        />
-        <p class="form-path-hint">{{ t(form.web_server === 'apache' ? 'form.web_server_apache_hint' : 'form.web_server_nginx_hint') }}</p>
-        <small v-if="fieldErrors.web_server" class="p-error">{{ fieldErrors.web_server }}</small>
-
-        <label>{{ t('form.rate_limit') }}</label>
-        <InputNumber
-          v-model="form.rate_limit"
-          :min="0"
-          :max="10000"
-          :use-grouping="false"
-          :disabled="form.web_server === 'apache'"
-          :suffix="` ${t('form.rate_limit_unit')}`"
-          fluid
-        />
-        <p class="form-path-hint">{{ t(form.web_server === 'apache' ? 'form.rate_limit_apache_hint' : 'form.rate_limit_hint') }}</p>
-        <small v-if="fieldErrors.rate_limit" class="p-error">{{ fieldErrors.rate_limit }}</small>
-
-        <label>{{ t('form.blocked_ips') }}</label>
-        <IpListInput v-model="form.blocked_ips" />
-        <p class="form-path-hint">{{ t('form.blocked_ips_hint') }}</p>
-        <small v-if="fieldErrors.blocked_ips" class="p-error">{{ fieldErrors.blocked_ips }}</small>
-
-        <label>{{ t('form.framework') }}</label>
-        <Select
-          v-model="frameworkId"
-          data-tour="home-framework"
-          :options="frameworkOptions"
-          option-label="label"
-          option-value="value"
-          fluid
-          @update:model-value="onFrameworkChange"
-        />
-        <p class="form-path-hint">{{ frameworkHint }}</p>
-        <label v-if="!editingKey && presetFrameworks.includes(frameworkId)" class="form-path-hint">
-          <Checkbox v-model="presetOn" binary />
-          {{ frameworkId === 'wordpress' ? t('preset.wordpress') : t('preset.enable') }}
-        </label>
-
-        <label for="mgr-project-dir">{{ t('form.project_dir') }}</label>
-        <InputText
-          id="mgr-project-dir"
-          v-model="projectDir"
-          :placeholder="t('form.project_dir_placeholder')"
-          required
-          autocomplete="off"
-          fluid
-          @update:model-value="onPathPartsInput"
-        />
-
-        <label for="mgr-doc-root">{{ t('form.doc_root') }}</label>
-        <InputText
-          id="mgr-doc-root"
-          v-model="docRoot"
-          :placeholder="t('form.doc_root_placeholder')"
-          autocomplete="off"
-          fluid
-          @update:model-value="onPathPartsInput"
-        />
-        <p class="form-path-hint form-path-hint-below">{{ t('form.doc_root_hint') }}</p>
-        <small v-if="fieldErrors.server_path" class="p-error">{{ fieldErrors.server_path }}</small>
-        <div class="form-path-guide" data-tour="home-path-guide">
-          <div>
-            <span class="form-path-guide-label">{{ t('form.path_in_container') }}</span>
-            <code>{{ pathExample }}</code>
-          </div>
-          <div>
-            <span class="form-path-guide-label">{{ t('form.path_on_host') }}</span>
-            <code>{{ hostExample }}</code>
-          </div>
-          <p class="create-hint">{{ t('form.path_guide_note') }}</p>
-        </div>
-
-        <div class="follow-toggle form-ssl-toggle">
-          <Checkbox v-model="form.ssl_enabled" binary input-id="form-ssl-enabled" />
-          <label for="form-ssl-enabled">{{ t('form.ssl_enable') }}</label>
-        </div>
-        <p class="form-path-hint">{{ t('form.ssl_hint') }}</p>
-        <template v-if="form.ssl_enabled">
-          <label>{{ t('form.ssl_cert') }}</label>
-          <input
-            type="file"
-            accept=".crt,.pem,.cer,application/x-pem-file,application/x-x509-ca-cert"
-            @change="onSslFile('cert', $event)"
+        <template v-if="!editingKey">
+          <label for="mgr-git-url">{{ t('git.url') }}</label>
+          <InputText
+            id="mgr-git-url"
+            v-model="gitUrl"
+            placeholder="https://github.com/user/repo.git"
+            autocomplete="off"
+            :invalid="!!fieldErrors.git_url"
+            fluid
           />
-          <small v-if="fieldErrors.ssl_certificate" class="p-error">{{ fieldErrors.ssl_certificate }}</small>
-          <label>{{ t('form.ssl_key') }}</label>
-          <input
-            type="file"
-            accept=".key,.pem,application/x-pem-file"
-            @change="onSslFile('key', $event)"
-          />
-          <small v-if="fieldErrors.ssl_private_key" class="p-error">{{ fieldErrors.ssl_private_key }}</small>
+          <small v-if="fieldErrors.git_url" class="p-error">{{ fieldErrors.git_url }}</small>
+          <p v-else-if="gitUrl.trim()" class="form-path-hint">{{ t('git.hint') }}</p>
         </template>
 
+        <p class="site-form-path" :title="pathExample">
+          <i class="pi pi-folder" aria-hidden="true" />
+          <code>{{ hostExample }}</code>
+        </p>
+
+        <Button
+          type="button"
+          text
+          size="small"
+          class="form-advanced-toggle"
+          :icon="advancedOpen ? 'pi pi-chevron-up' : 'pi pi-chevron-down'"
+          :label="t('form.advanced')"
+          :aria-expanded="advancedOpen"
+          aria-controls="mgr-advanced"
+          @click="advancedOpen = !advancedOpen"
+        />
+        <div v-show="advancedOpen" id="mgr-advanced" class="form-advanced">
+          <label>{{ t('form.web_server') }}</label>
+          <Select
+            v-model="form.web_server"
+            :options="webServerOptions"
+            option-label="label"
+            option-value="value"
+            fluid
+          />
+          <small v-if="fieldErrors.web_server" class="p-error">{{ fieldErrors.web_server }}</small>
+
+          <label for="mgr-project-dir">{{ t('form.project_dir') }}</label>
+          <InputText
+            id="mgr-project-dir"
+            v-model="projectDir"
+            :placeholder="t('form.project_dir_placeholder')"
+            autocomplete="off"
+            fluid
+            @update:model-value="onPathPartsInput"
+          />
+
+          <label for="mgr-doc-root">{{ t('form.doc_root') }}</label>
+          <InputText
+            id="mgr-doc-root"
+            v-model="docRoot"
+            :placeholder="t('form.doc_root_placeholder')"
+            autocomplete="off"
+            fluid
+            @update:model-value="onPathPartsInput"
+          />
+          <p class="form-path-hint">{{ frameworkHint }}</p>
+          <small v-if="fieldErrors.server_path" class="p-error">{{ fieldErrors.server_path }}</small>
+          <div class="form-path-guide" data-tour="home-path-guide">
+            <div>
+              <span class="form-path-guide-label">{{ t('form.path_in_container') }}</span>
+              <code>{{ pathExample }}</code>
+            </div>
+            <div>
+              <span class="form-path-guide-label">{{ t('form.path_on_host') }}</span>
+              <code>{{ hostExample }}</code>
+            </div>
+          </div>
+
+          <template v-if="!editingKey && gitUrl.trim()">
+            <label for="mgr-git-branch">{{ t('git.branch') }}</label>
+            <InputText
+              id="mgr-git-branch"
+              v-model="gitBranch"
+              :placeholder="t('git.branch_placeholder')"
+              autocomplete="off"
+              fluid
+            />
+          </template>
+
+          <template v-if="form.ssl_enabled">
+            <label>{{ t('form.ssl_cert') }}</label>
+            <input
+              type="file"
+              accept=".crt,.pem,.cer,application/x-pem-file,application/x-x509-ca-cert"
+              @change="onSslFile('cert', $event)"
+            />
+            <small v-if="fieldErrors.ssl_certificate" class="p-error">{{ fieldErrors.ssl_certificate }}</small>
+            <label>{{ t('form.ssl_key') }}</label>
+            <input
+              type="file"
+              accept=".key,.pem,application/x-pem-file"
+              @change="onSslFile('key', $event)"
+            />
+            <small v-if="fieldErrors.ssl_private_key" class="p-error">{{ fieldErrors.ssl_private_key }}</small>
+            <p class="form-path-hint">{{ t('form.ssl_upload_hint') }}</p>
+          </template>
+
+          <label>{{ t('form.rate_limit') }}</label>
+          <InputNumber
+            v-model="form.rate_limit"
+            :min="0"
+            :max="10000"
+            :use-grouping="false"
+            :disabled="form.web_server === 'apache'"
+            :suffix="` ${t('form.rate_limit_unit')}`"
+            fluid
+          />
+          <p v-if="form.web_server === 'apache'" class="form-path-hint">{{ t('form.rate_limit_apache_hint') }}</p>
+          <small v-if="fieldErrors.rate_limit" class="p-error">{{ fieldErrors.rate_limit }}</small>
+
+          <label>{{ t('form.blocked_ips') }}</label>
+          <IpListInput v-model="form.blocked_ips" />
+          <small v-if="fieldErrors.blocked_ips" class="p-error">{{ fieldErrors.blocked_ips }}</small>
+        </div>
       </fieldset>
 
       <div class="form-actions">

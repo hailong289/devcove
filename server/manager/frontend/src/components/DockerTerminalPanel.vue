@@ -20,6 +20,8 @@ const props = defineProps({
   serverKey: { type: String, required: true },
   title: { type: String, default: '' },
   page: { type: Boolean, default: false },
+  // Typed once the shell is up (e.g. the git clone after adding a site).
+  initialCommand: { type: String, default: '' },
 })
 
 const emit = defineEmits(['close'])
@@ -506,6 +508,7 @@ onMounted(async () => {
     })
     await sendResize()
     startOutputStream()
+    if (props.initialCommand) runQuickCommand(props.initialCommand)
   } catch (err) {
     status.value = 'error'
     showToast('failure', translateApiError(err))

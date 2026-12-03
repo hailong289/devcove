@@ -600,45 +600,7 @@ export function useManager() {
       toastFromResult(result)
       closeModal()
       if (result.key) readinessKey.value = result.key
-    } catch (error) {
-      const fields = error.payload?.error?.fields || {}
-      fieldErrors.value = Object.fromEntries(
-        Object.entries(fields).map(([k, v]) => [k, trKey(v.key, v.parameters || {})]),
-      )
-      showToast('failure', translateApiError(error))
-    } finally {
-      busy.value = false
-      pendingAction.value = null
-    }
-  }
-
-  async function savePreset(preset) {
-    busy.value = true
-    pendingAction.value = { kind: 'save' }
-    fieldErrors.value = {}
-    try {
-      const body = {
-        app_name: form.app_name,
-        domain_name: form.domain_name,
-        server_path: form.server_path,
-        php_version: form.php_version,
-        web_server: form.web_server,
-        rate_limit: form.rate_limit || 0,
-        blocked_ips: form.blocked_ips,
-        enabled: form.enabled,
-        ssl_enabled: !!form.ssl_enabled,
-        framework: preset,
-        preset,
-      }
-      const result = await apiSend('POST', '/api/servers/preset', body)
-      if (result.bootstrap) applyBootstrap(result.bootstrap)
-      if (result.supervisor_file) {
-        showToast('success', t('preset.supervisor', { name: result.supervisor_file }))
-      } else {
-        toastFromResult(result)
-      }
-      closeModal()
-      if (result.key) readinessKey.value = result.key
+      return result.key || ''
     } catch (error) {
       const fields = error.payload?.error?.fields || {}
       fieldErrors.value = Object.fromEntries(
@@ -1736,7 +1698,6 @@ export function useManager() {
     closeModal,
     startEdit,
     saveServer,
-    savePreset,
     deleteServer,
     regenerateSsl,
     toggleServerEnabled,
@@ -1782,5 +1743,6 @@ export function useManager() {
     isPending,
     showToast,
     translateApiError,
+    applyBootstrap,
   }
 }

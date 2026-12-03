@@ -29,7 +29,6 @@ use Manager\Models\DnsConfig;
 use Manager\Models\DnsRecords;
 use Manager\Models\SiteHealth;
 use Manager\Models\SslTrust;
-use Manager\Models\StackPreset;
 use Manager\Models\ComposeFileRuntime;
 use Manager\Models\ComposeInclude;
 use Manager\Models\InfraCompose;
@@ -908,6 +907,38 @@ assert_true(isset($envSsl->validate($webBase + ['blocked_ips' => 'x$(id)'], [])[
 // Tunnel: the public URL is the last trycloudflare link cloudflared logs.
 assert_true(Manager\Models\SiteTunnel::urlFromLogs("INF Requesting new quick Tunnel\nINF |  https://calm-river-12ab.trycloudflare.com  |\n") === 'https://calm-river-12ab.trycloudflare.com', 'tunnel url parsed');
 assert_true(Manager\Models\SiteTunnel::urlFromLogs("ERR failed to request quick Tunnel: https://api.trycloudflare.com/tunnel") === '', 'tunnel api url ignored');
+assert_true(!Manager\Models\SiteTunnel::isExpired(0, time()) && !Manager\Models\SiteTunnel::isExpired(200, 100) && Manager\Models\SiteTunnel::isExpired(100, 100), 'tunnel expiry');
+
+// Config import: valid new sites are added, duplicates and unknown PHP versions skipped.
+$appOne = $envSsl->validate($webBase, [])['server'];
+$phpVersions = Manager\Models\PhpVersionCatalog::versions();
+$transfer = Manager\Models\ConfigTransfer::mergeServers([
+    'format' => 'multi-php-config',
+    'servers' => [
+        $appOne,
+        ['APP_NAME' => 'app-two', 'DOMAIN_NAME' => 'app-two.test', 'SERVER_PATH' => '/var/www/source/app-two/public', 'CONTAINER_PHP_VERSION' => $appOne['CONTAINER_PHP_VERSION'], 'RATE_LIMIT' => 3, 'SSL_ENABLED' => true, 'SSL_MODE' => 'uploaded'],
+        ['APP_NAME' => 'app-three', 'DOMAIN_NAME' => 'app-three.test', 'SERVER_PATH' => '/var/www/source/x', 'CONTAINER_PHP_VERSION' => 'php-0.1-gone'],
+    ],
+], ['SERVER_NAME1' => $appOne], $envSsl, $phpVersions);
+assert_true(count($transfer['added']) === 1 && $transfer['added'][0]['APP_NAME'] === 'app-two' && $transfer['added'][0]['RATE_LIMIT'] === 3, 'import adds new site');
+assert_true(($transfer['added'][0]['SSL_MODE'] ?? '') === 'generated', 'imported ssl site gets a local cert');
+assert_true(array_column($transfer['skipped'], 'reason') === ['validation.duplicate_app', 'validation.php_version'], 'import skips duplicate and unknown php');
+$badTransfer = false;
+try {
+    Manager\Models\ConfigTransfer::mergeServers(['servers' => []], [], $envSsl, $phpVersions);
+} catch (HttpException $e) {
+    $badTransfer = $e->getMessage() === 'transfer.invalid_file';
+}
+assert_true($badTransfer, 'import rejects other files');
+
+// Stats history: one point per step, null CPU skipped, old points and gone containers dropped.
+$hist = Manager\Models\ContainerStats::appendHistory([], ['a' => ['cpu_percent' => 1.5, 'mem_bytes' => 10, 'mem_limit' => 0]], 1000);
+$hist = Manager\Models\ContainerStats::appendHistory($hist, ['a' => ['cpu_percent' => 2.0, 'mem_bytes' => 11, 'mem_limit' => 0]], 1005);
+assert_true($hist['a'] === [[1000, 1.5, 10]], 'history throttled');
+$hist = Manager\Models\ContainerStats::appendHistory($hist, ['a' => ['cpu_percent' => null, 'mem_bytes' => 11, 'mem_limit' => 0], 'b' => ['cpu_percent' => 3.0, 'mem_bytes' => 5, 'mem_limit' => 0]], 1020);
+assert_true(count($hist['a']) === 1 && $hist['b'] === [[1020, 3.0, 5]], 'history skips null cpu');
+$hist = Manager\Models\ContainerStats::appendHistory($hist, [], 1000 + 3601);
+assert_true(!isset($hist['a']) && isset($hist['b']), 'history expires old points');
 
 // Remote environments (user-defined names): URL shape, names, target, omitted fields keep previous values.
 $remoteBase = [
@@ -1882,22 +1913,6 @@ assert_true(is_file($trustRoot . '/runtime/ssl.trust'), 'request file written');
 $trustRaw = json_decode((string) file_get_contents($trustRoot . '/runtime/ssl.trust'), true);
 assert_true($trustRaw['app_name'] === 'my-app' && $trustRaw['domain_name'] === 'my-app.test', 'payload');
 assert_true(hash_equals($trustRaw['token'], $trustOut['token']), 'token matches url');
-
-$stack = new StackPreset();
-$laravel = $stack->program('laravel', '/var/www/source/shop');
-assert_true(str_contains($laravel, 'directory=/var/www/source/shop'), 'laravel directory');
-assert_true(str_contains($laravel, 'php artisan queue:work'), 'laravel queue');
-assert_true(str_contains($laravel, '[program:shop_worker]'), 'program name from folder');
-$symfony = $stack->program('symfony', '/var/www/source/shop');
-assert_true(str_contains($symfony, 'messenger:consume async'), 'symfony messenger');
-assert_true($stack->program('wordpress', '/var/www/source/shop') === '', 'wordpress has no worker');
-$badPreset = false;
-try {
-    $stack->program('drupal', '/var/www/source/shop');
-} catch (HttpException $e) {
-    $badPreset = $e->errorKey() === 'preset.unknown';
-}
-assert_true($badPreset, 'only three presets');
 
 $siteCron = new SiteCron();
 $cronBody = $siteCron->render('abc123abc123', '/var/www/source/shop', 'php artisan schedule:run', 1);
