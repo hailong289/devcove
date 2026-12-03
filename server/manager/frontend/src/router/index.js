@@ -1,26 +1,28 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import CronView from '../views/CronView.vue'
-import DomainsView from '../views/DomainsView.vue'
 import HomeView from '../views/HomeView.vue'
-import PhpVersionsView from '../views/PhpVersionsView.vue'
-import PhpControllerView from '../views/PhpControllerView.vue'
-import PhpVersionCatalogView from '../views/PhpVersionCatalogView.vue'
-import PhpVersionDetailView from '../views/PhpVersionDetailView.vue'
-import PhpRunView from '../views/PhpRunView.vue'
-import NginxView from '../views/NginxView.vue'
-import ApacheView from '../views/ApacheView.vue'
-import AccessView from '../views/AccessView.vue'
-import DashboardView from '../views/DashboardView.vue'
-import ServicesView from '../views/ServicesView.vue'
-import ComposeYamlView from '../views/ComposeYamlView.vue'
-import PhpComposeYamlView from '../views/PhpComposeYamlView.vue'
-import ComposerView from '../views/ComposerView.vue'
-import ServiceLogsView from '../views/ServiceLogsView.vue'
-import SourceLogsView from '../views/SourceLogsView.vue'
-import SupervisorView from '../views/SupervisorView.vue'
-import TerminalView from '../views/TerminalView.vue'
 import { apiGet, setCsrfToken } from '../api'
 import { applySessionPayload, authState } from '../lib/authState'
+
+// Home is the landing page; every other view loads on first visit.
+const CronView = () => import('../views/CronView.vue')
+const DomainsView = () => import('../views/DomainsView.vue')
+const PhpVersionsView = () => import('../views/PhpVersionsView.vue')
+const PhpControllerView = () => import('../views/PhpControllerView.vue')
+const PhpVersionCatalogView = () => import('../views/PhpVersionCatalogView.vue')
+const PhpVersionDetailView = () => import('../views/PhpVersionDetailView.vue')
+const PhpRunView = () => import('../views/PhpRunView.vue')
+const NginxView = () => import('../views/NginxView.vue')
+const ApacheView = () => import('../views/ApacheView.vue')
+const AccessView = () => import('../views/AccessView.vue')
+const DashboardView = () => import('../views/DashboardView.vue')
+const ServicesView = () => import('../views/ServicesView.vue')
+const ComposeYamlView = () => import('../views/ComposeYamlView.vue')
+const PhpComposeYamlView = () => import('../views/PhpComposeYamlView.vue')
+const ComposerView = () => import('../views/ComposerView.vue')
+const ServiceLogsView = () => import('../views/ServiceLogsView.vue')
+const SourceLogsView = () => import('../views/SourceLogsView.vue')
+const SupervisorView = () => import('../views/SupervisorView.vue')
+const TerminalView = () => import('../views/TerminalView.vue')
 
 const BASE = '/server-manage/'
 

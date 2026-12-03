@@ -5,7 +5,7 @@ declare(strict_types=1);
 
 /**
  * Background loop started next to php -S (see the manager command in docker-compose.yml):
- * stops public tunnels whose auto-stop time passed and samples CPU/RAM history of the stack's containers (Dashboard).
+ * stops public tunnels whose nginx/Apache container stopped and samples CPU/RAM history of the stack's containers (Dashboard).
  */
 
 spl_autoload_register(static function (string $class): void {
@@ -26,7 +26,7 @@ use Manager\Support\DockerLiveState;
 while (true) {
     DockerLiveState::resetCache();
     try {
-        SiteTunnel::stopExpired(time());
+        SiteTunnel::stopOrphaned();
     } catch (Throwable $e) {
         fwrite(STDERR, 'ticker tunnels: ' . $e->getMessage() . "\n");
     }

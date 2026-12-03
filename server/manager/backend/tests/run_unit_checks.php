@@ -907,7 +907,8 @@ assert_true(isset($envSsl->validate($webBase + ['blocked_ips' => 'x$(id)'], [])[
 // Tunnel: the public URL is the last trycloudflare link cloudflared logs.
 assert_true(Manager\Models\SiteTunnel::urlFromLogs("INF Requesting new quick Tunnel\nINF |  https://calm-river-12ab.trycloudflare.com  |\n") === 'https://calm-river-12ab.trycloudflare.com', 'tunnel url parsed');
 assert_true(Manager\Models\SiteTunnel::urlFromLogs("ERR failed to request quick Tunnel: https://api.trycloudflare.com/tunnel") === '', 'tunnel api url ignored');
-assert_true(!Manager\Models\SiteTunnel::isExpired(0, time()) && !Manager\Models\SiteTunnel::isExpired(200, 100) && Manager\Models\SiteTunnel::isExpired(100, 100), 'tunnel expiry');
+assert_true(Manager\Models\SiteTunnel::upstreamOf(['Labels' => ['multi-php.upstream' => 'apache_container']]) === 'apache_container', 'tunnel upstream from label');
+assert_true(Manager\Models\SiteTunnel::upstreamOf(['Cmd' => ['tunnel', '--url', 'http://apache_container:80']]) === 'apache_container' && Manager\Models\SiteTunnel::upstreamOf(['Command' => 'cloudflared tunnel --url http://nginx_container:80']) === 'nginx_container', 'tunnel upstream from command');
 
 // Config import: valid new sites are added, duplicates and unknown PHP versions skipped.
 $appOne = $envSsl->validate($webBase, [])['server'];

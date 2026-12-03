@@ -400,7 +400,11 @@ async function loadTunnels() {
   }
 }
 
+let healthBusy = false
 async function loadHealth() {
+  // Probes run one site after another (3 s timeout each); never stack a second pass on a slow one.
+  if (healthBusy) return
+  healthBusy = true
   loadTunnels()
   try {
     const payload = await apiGet('/api/health/sites')
@@ -410,6 +414,8 @@ async function loadHealth() {
     dnsState.value = payload.dns_state ?? null
   } catch {
     siteHealth.value = {}
+  } finally {
+    healthBusy = false
   }
 }
 
@@ -536,7 +542,8 @@ function serverMenuItems(item) {
 
 onMounted(() => {
   loadHealth()
-  healthTimer = window.setInterval(loadHealth, 15000)
+  // Each pass sends a real request to every site, so skip it while the tab is hidden.
+  healthTimer = window.setInterval(() => document.visibilityState === 'visible' && loadHealth(), 15000)
 })
 onUnmounted(() => window.clearInterval(healthTimer))
 </script>

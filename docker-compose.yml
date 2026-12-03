@@ -141,7 +141,7 @@ services:
       MANAGER_DOCKER_SOCK: /var/run/docker.sock
       # php -S is otherwise single-threaded; terminal + status SSE + actions must overlap.
       PHP_CLI_SERVER_WORKERS: "12"
-    # bin/ticker.php (tunnel auto-stop, CPU/RAM history) runs beside the web server; the loop restarts it if it dies.
+    # bin/ticker.php (stops tunnels of a stopped web server, CPU/RAM history) runs beside the web server; the loop restarts it if it dies.
     command: ["sh", "-c", "while true; do php backend/bin/ticker.php; sleep 5; done & exec php -d memory_limit=512M -S 0.0.0.0:8080 -t /app/public /app/router.php"]
     restart: unless-stopped
     depends_on:

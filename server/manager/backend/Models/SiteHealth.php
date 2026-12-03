@@ -112,7 +112,8 @@ final class SiteHealth
         ]);
         $start = hrtime(true);
         // By domain, not nginx_container: goes through the same DNS (dns_container) PHP containers use.
-        $body = @file_get_contents('http://' . ($address ?? $domain) . '/', false, $context);
+        // Only the status line matters: read 1 byte instead of the whole page.
+        $body = @file_get_contents('http://' . ($address ?? $domain) . '/', false, $context, 0, 1);
         $ms = (int) ((hrtime(true) - $start) / 1_000_000);
         if ($body === false) {
             return $this->classifyHttp(0, $ms, 'unreachable');

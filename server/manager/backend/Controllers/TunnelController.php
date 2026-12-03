@@ -28,14 +28,14 @@ final class TunnelController extends Controller
 
     public function start(Request $request, array $params = []): Response
     {
-        return Response::json(['tunnel' => (new SiteTunnel())->start($this->server($params), (int) $request->input('minutes', 0)), 'message_key' => 'tunnel.started']);
+        return Response::json(['tunnel' => (new SiteTunnel())->start($this->server($params)), 'message_key' => 'tunnel.started']);
     }
 
     public function stop(Request $request, array $params = []): Response
     {
         (new SiteTunnel())->stop($this->server($params));
 
-        return Response::json(['tunnel' => ['state' => 'off', 'url' => '', 'expires_at' => 0], 'message_key' => 'tunnel.stopped']);
+        return Response::json(['tunnel' => ['state' => 'off', 'url' => ''], 'message_key' => 'tunnel.stopped']);
     }
 
     private function server(array $params): array

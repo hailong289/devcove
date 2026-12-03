@@ -1,5 +1,5 @@
 <script setup>
-import { computed, provide, watch } from 'vue'
+import { computed, defineAsyncComponent, provide, watch } from 'vue'
 import { routerKey, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import Button from 'primevue/button'
@@ -14,7 +14,14 @@ const { data, loadForRoute } = useManager()
 
 const fullPath = computed(() => splitTabs.value.find((pane) => pane.id === props.paneId)?.fullPath || '/')
 const location = computed(() => resolveTab(router, fullPath.value))
-const view = computed(() => location.value.matched[0]?.components?.default)
+// A route not visited yet still holds its lazy loader (router/index.js).
+const asyncViews = new WeakMap()
+const view = computed(() => {
+  const component = location.value.matched[0]?.components?.default
+  if (typeof component !== 'function') return component
+  if (!asyncViews.has(component)) asyncViews.set(component, defineAsyncComponent(component))
+  return asyncViews.get(component)
+})
 const title = computed(() => tabLabel(router, t, data.servers, location.value.fullPath))
 
 // Views keep calling useRoute()/useRouter(); inside the pane both target the pane, not the URL.
