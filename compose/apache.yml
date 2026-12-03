@@ -25,7 +25,3 @@ services:
     command: ["sh", "/var/scripts/apache/entrypoint.sh"]
     networks:
       - app-network
-
-networks:
-  app-network:
-    driver: bridge
