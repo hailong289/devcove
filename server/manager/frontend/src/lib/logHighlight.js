@@ -44,3 +44,28 @@ export function highlightLog(content) {
     })
     .join('')
 }
+
+const LEVEL_RANK = { debug: 0, info: 1, warning: 2, error: 3 }
+
+/**
+ * Keeps whole records (a timestamped line plus its stack lines) at or above `level`
+ * ('all' | 'warning' | 'error') that contain `query` (case-insensitive).
+ * @returns {{ text: string, shown: number, total: number }}
+ */
+export function filterLog(content, { level = 'all', query = '' } = {}) {
+  const records = []
+  for (const line of String(content || '').split(/\r\n|\n|\r/)) {
+    if (!records.length || RECORD_RE.test(line) || levelOf(line)) {
+      records.push({ level: levelOf(line), lines: [line] })
+    } else {
+      records[records.length - 1].lines.push(line)
+    }
+  }
+  const min = level === 'error' ? 3 : level === 'warning' ? 2 : -1
+  const needle = query.trim().toLowerCase()
+  const kept = records.filter(
+    (record) =>
+      (LEVEL_RANK[record.level] ?? -1) >= min && (!needle || record.lines.join('\n').toLowerCase().includes(needle)),
+  )
+  return { text: kept.map((record) => record.lines.join('\n')).join('\n'), shown: kept.length, total: records.length }
+}

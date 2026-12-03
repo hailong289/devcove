@@ -455,6 +455,26 @@ const transferItems = computed(() => [
 
 // null = Docker unreachable or not checked yet: no DNS warning then.
 const dnsState = ref(null)
+// DNS, web servers and PHP versions with state and IP (GET /api/health/sites).
+const stackContainers = ref([])
+const STACK_LABELS = { dns_container: 'DNS', nginx_container: 'Nginx', apache_container: 'Apache' }
+// Containers never created stay out unless a site needs them (that is why such a site fails).
+const stackItems = computed(() => {
+  const needed = new Set(['dns_container', 'nginx_container'])
+  for (const { server } of serverEntries.value) {
+    needed.add(server.CONTAINER_PHP_VERSION)
+    needed.add(webServerLabel(server) === 'Apache' ? 'apache_container' : 'nginx_container')
+  }
+  return stackContainers.value.filter((item) => item.state !== 'not_created' || needed.has(item.name)).map((item) => ({
+    ...item,
+    label: STACK_LABELS[item.name] || serverPhpLabel({ CONTAINER_PHP_VERSION: item.name }),
+    stateText: stateLabel(item.state === 'unknown' ? 'not_created' : item.state),
+  }))
+})
+
+function webServerLabel(server) {
+  return String(server?.WEB_SERVER || '').toLowerCase() === 'apache' ? 'Apache' : 'Nginx'
+}
 
 const tunnels = ref({})
 const tunnelKey = ref('')
@@ -479,6 +499,7 @@ async function loadHealth() {
     for (const row of payload.sites || []) next[row.key] = row
     siteHealth.value = next
     dnsState.value = payload.dns_state ?? null
+    stackContainers.value = payload.containers || []
   } catch {
     siteHealth.value = {}
   } finally {
@@ -616,7 +637,6 @@ onUnmounted(() => window.clearInterval(healthTimer))
 </script>
 
 <template>
-  <HomePinnedSection />
   <section class="panel" data-tour="home-panel">
     <div class="panel-heading">
       <div class="panel-heading-row">
@@ -673,6 +693,14 @@ onUnmounted(() => window.clearInterval(healthTimer))
         <a href="#" @click.prevent="router.push({ name: 'domains' })">{{ t('dns.home_open') }}</a>
       </Message>
     </div>
+
+    <ul v-if="stackItems.length" class="home-stack" :aria-label="t('servers.stack')">
+      <li v-for="item in stackItems" :key="item.name" :class="`is-${item.state}`">
+        <span class="home-stack-name">{{ item.label }}</span>
+        <span class="home-stack-state"><span class="home-stack-dot" aria-hidden="true" />{{ item.stateText }}</span>
+        <code class="home-stack-ip">{{ item.ip }}</code>
+      </li>
+    </ul>
 
     <DataTable
       v-if="loading"
@@ -812,9 +840,12 @@ onUnmounted(() => window.clearInterval(healthTimer))
             </div>
           </div>
 
-          <div class="home-php-cell" :title="item.server.CONTAINER_PHP_VERSION">
-            <span class="home-php-name">{{ serverPhpLabel(item.server) }}</span>
-            <span class="home-php-state" :class="`is-${serverPhpState(item.server)}`">
+          <!-- The request path: web server, then the site's PHP container (red when it cannot answer). -->
+          <div class="home-route" :title="item.server.CONTAINER_PHP_VERSION" :aria-label="t('servers.route')">
+            <span class="home-route-node">{{ webServerLabel(item.server) }}</span>
+            <i class="pi pi-arrow-right" aria-hidden="true" />
+            <span class="home-route-node" :class="`is-${serverPhpState(item.server)}`">{{ serverPhpLabel(item.server) }}</span>
+            <span v-if="serverPhpState(item.server) !== 'running'" class="home-route-note">
               {{ stateLabel(serverPhpState(item.server)) }}
             </span>
           </div>
@@ -890,6 +921,7 @@ onUnmounted(() => window.clearInterval(healthTimer))
       />
     </div>
   </section>
+  <HomePinnedSection />
 
   <Dialog
     :visible="modalOpen"

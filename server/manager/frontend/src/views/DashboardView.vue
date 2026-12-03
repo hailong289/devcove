@@ -1,7 +1,6 @@
 <script setup>
 import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import Tag from 'primevue/tag'
 import MetricChart from '../components/MetricChart.vue'
 import { apiGet } from '../api'
 
@@ -72,7 +71,7 @@ const rows = computed(() => {
         <article v-for="row in rows" :key="row.name" class="dashboard-card" :class="{ 'is-stopped': !row.running }">
           <header>
             <code>{{ row.name }}</code>
-            <Tag v-if="!row.running" :value="t('dashboard.stopped')" severity="secondary" rounded />
+            <span v-if="!row.running" class="state-word is-stopped"><span class="state-dot" aria-hidden="true" />{{ t('dashboard.stopped') }}</span>
           </header>
           <MetricChart
             :points="row.cpu"

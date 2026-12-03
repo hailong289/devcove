@@ -24,7 +24,7 @@ const props = defineProps({
   initialCommand: { type: String, default: '' },
 })
 
-const emit = defineEmits(['close'])
+const emit = defineEmits(['close', 'status'])
 const { showToast, translateApiError } = useManager()
 
 const panelEl = ref(null)
@@ -61,6 +61,9 @@ let inputInFlight = null
 let eventSource = null
 let writeQueue = []
 let writeFrame = 0
+
+// The terminal page shows the connection state in its own header row.
+watch(status, (value) => emit('status', value), { immediate: true })
 
 function statusSeverity() {
   if (status.value === 'ready') return 'success'
@@ -552,7 +555,7 @@ onBeforeUnmount(() => {
         </p>
       </div>
       <div class="terminal-panel-actions">
-        <Tag v-if="status !== 'ready'" :severity="statusSeverity()" :value="$t(statusLabelKey())" />
+        <Tag v-if="!page && status !== 'ready'" :severity="statusSeverity()" :value="$t(statusLabelKey())" />
         <Button
           v-if="!page"
           type="button"

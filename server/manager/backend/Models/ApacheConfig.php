@@ -46,6 +46,7 @@ final class ApacheConfig
         return [
             'http_port' => $ports['http'],
             'https_port' => $ports['https'],
+            'ip' => DockerLiveState::ipFor('apache_container'),
             'vhosts' => $vhosts,
             'reload_log' => is_file($log) ? (string) file_get_contents($log) : '',
             'reload_log_updated_at' => is_file($log) ? date(DATE_ATOM, (int) filemtime($log)) : null,

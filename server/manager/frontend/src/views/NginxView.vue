@@ -73,14 +73,6 @@ const showStartFailureHint = computed(
     /\[emerg\]|host not found|failed/i.test(actionLogExcerpt.value),
 )
 
-function stateSeverity(state) {
-  if (state === 'running') return 'success'
-  if (state === 'stopped') return 'secondary'
-  if (state === 'error') return 'danger'
-  if (state === 'busy') return 'warn'
-  return 'contrast'
-}
-
 function enabled(action) {
   if (pending.value || nginx.value.state === 'busy') return false
   if (action === 'create') return nginx.value.state === 'not_created' || nginx.value.state === 'error'
@@ -448,15 +440,38 @@ onUnmounted(() => {
             <template v-else>
               <div class="nginx-control-stack">
                 <div class="nginx-status-bar">
-                  <div class="nginx-status-meta">
-                    <Tag :value="stateLabel" :severity="stateSeverity(nginx.state)" rounded />
-                    <code class="nginx-container">{{ nginx.container }}</code>
-                  </div>
+                  <dl class="ws-status-facts">
+                    <div>
+                      <dt>{{ t('ws.state') }}</dt>
+                      <dd><span class="state-word" :class="`is-${nginx.state}`"><span class="state-dot" aria-hidden="true" />{{ stateLabel }}</span></dd>
+                    </div>
+                    <div>
+                      <dt>{{ t('ws.container') }}</dt>
+                      <dd><code>{{ nginx.container }}</code></dd>
+                    </div>
+                    <div v-if="nginx.ip">
+                      <dt>IP</dt>
+                      <dd><code>{{ nginx.ip }}</code></dd>
+                    </div>
+                    <div>
+                      <dt>{{ t('ws.ports') }}</dt>
+                      <dd><code>{{ nginx.http_port ?? 80 }} / {{ nginx.https_port ?? 443 }}</code></dd>
+                    </div>
+                    <div class="ws-status-reload">
+                      <dt>{{ t('nginx.reload_result') }}</dt>
+                      <dd>
+                        <span v-if="pending === 'reload'" class="state-word is-busy"><span class="state-dot" aria-hidden="true" />{{ t('reload.waiting') }}</span>
+                        <span v-else class="state-word" :class="`is-${resultSeverity(nginx.reload_status)}`"><span class="state-dot" aria-hidden="true" />{{ statusText(nginx.reload_status) }}</span>
+                      </dd>
+                    </div>
+                  </dl>
                   <div class="controller-actions" data-tour="nginx-actions">
                     <Button
                       v-if="nginx.state === 'not_created' || nginx.state === 'error'"
                       type="button"
                       size="small"
+                      severity="secondary"
+                      outlined
                       :label="pending === 'create' ? t('action.working') : t('nginx.create')"
                       :loading="pending === 'create'"
                       :disabled="!enabled('create')"
@@ -464,8 +479,11 @@ onUnmounted(() => {
                       @click="run('create', '/api/nginx/actions/create')"
                     />
                     <Button
+                      v-if="nginx.state === 'stopped'"
                       type="button"
                       size="small"
+                      severity="secondary"
+                      outlined
                       :label="pending === 'start' ? t('action.working') : t('nginx.start')"
                       :loading="pending === 'start'"
                       :disabled="!enabled('start')"
@@ -476,20 +494,20 @@ onUnmounted(() => {
                       size="small"
                       severity="secondary"
                       outlined
-                      :label="pending === 'stop' ? t('action.working') : t('nginx.stop')"
-                      :loading="pending === 'stop'"
-                      :disabled="!enabled('stop')"
-                      @click="run('stop', '/api/nginx/actions/stop')"
+                      :label="pending === 'restart' ? t('action.working') : t('nginx.restart')"
+                      :loading="pending === 'restart'"
+                      :disabled="!enabled('restart')"
+                      @click="run('restart', '/api/nginx/actions/restart')"
                     />
                     <Button
                       type="button"
                       size="small"
                       severity="secondary"
                       outlined
-                      :label="pending === 'restart' ? t('action.working') : t('nginx.restart')"
-                      :loading="pending === 'restart'"
-                      :disabled="!enabled('restart')"
-                      @click="run('restart', '/api/nginx/actions/restart')"
+                      :label="pending === 'stop' ? t('action.working') : t('nginx.stop')"
+                      :loading="pending === 'stop'"
+                      :disabled="!enabled('stop')"
+                      @click="run('stop', '/api/nginx/actions/stop')"
                     />
                     <Button
                       type="button"
@@ -549,24 +567,6 @@ onUnmounted(() => {
                   <div class="nginx-start-failure-hint">{{ t('nginx.start_failed_hint') }}</div>
                 </Message>
 
-                <div class="nginx-results">
-                  <Message
-                    v-if="pending === 'reload'"
-                    severity="info"
-                    :closable="false"
-                  >
-                    {{ t('reload.waiting') }}
-                  </Message>
-                  <Message
-                    v-else
-                    :severity="resultSeverity(nginx.reload_status)"
-                    :closable="false"
-                  >
-                    <strong>{{ t('nginx.reload_result') }}:</strong>
-                    {{ statusText(nginx.reload_status) }}
-                  </Message>
-                </div>
-
                 <div class="nginx-log-grid" data-tour="nginx-logs">
                   <article
                     v-for="name in ['action', 'operation', 'error', 'access']"
@@ -619,7 +619,6 @@ onUnmounted(() => {
                   :value="templates"
                   data-key="name"
                   selection-mode="single"
-                  striped-rows
                   :row-class="(row) => (row.name === selectedName ? 'is-selected' : '')"
                   class="nginx-templates-list"
                   @row-click="(e) => openTemplate(e.data.name)"

@@ -352,6 +352,22 @@ final class PhpControllerController extends Controller
         ]);
     }
 
+    /** Comments out the extension= line in the mounted php.ini (routes.php already pointed here). */
+    public function disableExtension(Request $request, array $params = []): Response
+    {
+        $service = (string) ($params['service'] ?? '');
+        $name = (string) ($params['name'] ?? '');
+        if (!PhpExtensionCatalog::isValidName($name)) {
+            throw new HttpException('php_controller.invalid_extension', 400);
+        }
+        (new PhpIniEditor())->disableExtension($service, $name);
+
+        return Response::json([
+            'message_key' => 'php_controller.extension_disabled',
+            'php_details' => (new PhpDetails())->forService($service),
+        ]);
+    }
+
     public function uninstallExtension(Request $request, array $params = []): Response
     {
         $service = (string) ($params['service'] ?? '');

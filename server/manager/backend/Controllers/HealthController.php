@@ -8,6 +8,7 @@ use Manager\Http\Request;
 use Manager\Http\Response;
 use Manager\Models\ContainerStats;
 use Manager\Models\EnvConfig;
+use Manager\Models\PhpVersionCatalog;
 use Manager\Models\SiteHealth;
 use Manager\Support\DockerEndpoint;
 use Manager\Support\DockerLiveState;
@@ -42,7 +43,23 @@ final class HealthController extends Controller
             'sites' => $sites,
             // Without dns_container, PHP containers resolve nothing; Home warns on this.
             'dns_state' => DockerLiveState::stateFor('dns_container'),
+            'containers' => self::stackContainers(),
         ]);
+    }
+
+    /** DNS, both web servers and every PHP version: state and stack IP for Home's container strip. */
+    private static function stackContainers(): array
+    {
+        $names = ['dns_container', 'nginx_container', 'apache_container'];
+        foreach (PhpVersionCatalog::versions() as $config) {
+            $names[] = (string) ($config['container'] ?? '');
+        }
+        $containers = [];
+        foreach (array_unique(array_filter($names)) as $name) {
+            $containers[] = ['name' => $name, 'state' => DockerLiveState::stateFor($name) ?? 'unknown', 'ip' => DockerLiveState::ipFor($name)];
+        }
+
+        return $containers;
     }
 
     public function ports(Request $request, array $params = []): Response

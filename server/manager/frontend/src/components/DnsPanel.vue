@@ -3,8 +3,6 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Button from 'primevue/button'
 import Checkbox from 'primevue/checkbox'
-import Column from 'primevue/column'
-import DataTable from 'primevue/datatable'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import Tag from 'primevue/tag'
@@ -151,11 +149,9 @@ watch(() => props.domains.join(','), load)
       <div class="panel-heading-row">
         <h2>{{ t('dns.title') }}</h2>
         <div class="panel-heading-actions">
-          <Tag
-            v-if="!loading"
-            :severity="running ? 'success' : 'danger'"
-            :value="t(running ? 'dns.state.running' : 'dns.state.stopped')"
-          />
+          <span v-if="!loading" class="state-word" :class="running ? 'is-running' : 'is-error'">
+            <span class="state-dot" aria-hidden="true" />{{ t(running ? 'dns.state.running' : 'dns.state.stopped') }}
+          </span>
           <Button
             v-if="!loading && running"
             type="button"
@@ -171,7 +167,7 @@ watch(() => props.domains.join(','), load)
       </div>
       <Message v-if="!loading && !running" severity="error" :closable="false" class="domains-status-msg">
         {{ t('dns.down_warning') }}
-        <Button type="button" size="small" :label="t('dns.restart')" :loading="restarting" :disabled="restarting" @click="restart" />
+        <Button type="button" size="small" severity="secondary" outlined :label="t('dns.restart')" :loading="restarting" :disabled="restarting" @click="restart" />
       </Message>
     </div>
 
@@ -187,7 +183,7 @@ watch(() => props.domains.join(','), load)
         <!-- Empty label row so the button lines up with the inputs beside it. -->
         <div class="dns-field">
           <span aria-hidden="true">&nbsp;</span>
-          <Button type="submit" :label="t('dns.test.run')" :loading="testing" :disabled="testing || !testDomain.trim()" />
+          <Button type="submit" severity="secondary" outlined :label="t('dns.test.run')" :loading="testing" :disabled="testing || !testDomain.trim()" />
         </div>
       </form>
       <Message v-if="verdict" :severity="verdict.severity" :closable="false" class="domains-status-msg">
@@ -207,23 +203,22 @@ watch(() => props.domains.join(','), load)
         <h3 class="dns-section-title dns-section">{{ t('dns.records.title') }}</h3>
         <p class="status-line">{{ t('dns.records.hint') }}</p>
         <p v-if="!dns.records.length" class="status-line dns-empty">{{ t('dns.records.empty') }}</p>
-        <DataTable v-else :value="dns.records" data-key="name" size="small" class="dns-records">
-          <Column field="name" :header="t('dns.records.name')" />
-          <Column field="target" :header="t('dns.records.target')" />
-          <Column :header="t('domains.table.actions')">
-            <template #body="{ data: row }">
-              <Button
-                type="button"
-                severity="danger"
-                text
-                size="small"
-                :label="t('dns.records.remove')"
-                :disabled="savingRecords"
-                @click="removeRecord(row.name)"
-              />
-            </template>
-          </Column>
-        </DataTable>
+        <ul v-else class="dns-record-cards">
+          <li v-for="row in dns.records" :key="row.name" class="dns-record-card">
+            <code>{{ row.name }}</code>
+            <span class="dns-record-target"><i class="pi pi-arrow-right" aria-hidden="true" /><code>{{ row.target }}</code></span>
+            <Button
+              type="button"
+              severity="danger"
+              text
+              size="small"
+              :label="t('dns.records.remove')"
+              :aria-label="`${t('dns.records.remove')} ${row.name}`"
+              :disabled="savingRecords"
+              @click="removeRecord(row.name)"
+            />
+          </li>
+        </ul>
         <form class="form-actions" @submit.prevent="addRecord">
           <label class="dns-field">
             <span>{{ t('dns.records.name') }}</span>
@@ -240,6 +235,8 @@ watch(() => props.domains.join(','), load)
             <span aria-hidden="true">&nbsp;</span>
             <Button
               type="submit"
+              severity="secondary"
+              outlined
               :label="t('dns.records.add')"
               :loading="savingRecords"
               :disabled="savingRecords || !newRecord.name.trim() || !newRecord.target.trim()"
@@ -276,7 +273,7 @@ watch(() => props.domains.join(','), load)
           <!-- Empty label row so the button lines up with the inputs beside it. -->
           <div class="dns-field">
             <span aria-hidden="true">&nbsp;</span>
-            <Button type="submit" :label="t('dns.settings.save')" :loading="savingSettings" :disabled="savingSettings || !upstreamChanged" />
+            <Button type="submit" severity="secondary" outlined :label="t('dns.settings.save')" :loading="savingSettings" :disabled="savingSettings || !upstreamChanged" />
           </div>
         </form>
 

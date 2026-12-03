@@ -67,14 +67,6 @@ function statusLabel(status) {
   return t(`php_controller.ext_status_${status}`)
 }
 
-function stateSeverity(value) {
-  if (value === 'running') return 'success'
-  if (value === 'stopped') return 'secondary'
-  if (value === 'error') return 'danger'
-  if (value === 'busy') return 'warn'
-  return 'contrast'
-}
-
 function extSeverity(status) {
   if (status === 'loaded' || status === 'enabled_in_ini') return 'success'
   if (status === 'available_to_install') return 'info'
@@ -152,6 +144,35 @@ async function saveXdebug() {
   } finally {
     pending.value = ''
   }
+}
+
+// Extensions with an extension= line in php.ini can be switched there; PHP-FPM picks it up on restart.
+const toggleableExts = computed(() =>
+  (details.value?.extensions || []).filter((ext) => ext.ini === 'active' || ext.ini === 'commented'),
+)
+const iniToggled = ref(false)
+
+async function toggleExtension(ext) {
+  const on = ext.ini === 'active'
+  pending.value = `toggle:${ext.name}`
+  try {
+    const result = await apiSend('POST', `/api/php-controllers/${service.value}/extensions/${ext.name}/${on ? 'disable' : 'enable'}`, {})
+    const previousIni = details.value?.ini?.content || ''
+    details.value = result.php_details
+    // Keep an unsaved php.ini edit; otherwise show the file as it is now.
+    if (iniDraft.value === previousIni) iniDraft.value = result.php_details?.ini?.content || ''
+    iniToggled.value = true
+    showToast('success', t(result.message_key))
+  } catch (error) {
+    showToast('failure', translateApiError(error))
+  } finally {
+    pending.value = ''
+  }
+}
+
+async function restartAfterToggle() {
+  await phpAction(service.value, 'restart')
+  iniToggled.value = false
 }
 
 async function saveIni() {
@@ -293,6 +314,8 @@ onUnmounted(() => {
       </div>
       <Button
         type="button"
+        severity="secondary"
+        outlined
         :label="t('php_controller.refresh')"
         :disabled="loading || !!pending"
         @click="load"
@@ -310,18 +333,16 @@ onUnmounted(() => {
         {{ t('xdebug.port') }}
         <InputNumber v-model="xdebug.client_port" :min="1" :max="65535" :disabled="!!pending" />
       </label>
-      <Button :label="t('xdebug.save')" :disabled="!!pending" @click="saveXdebug" />
+      <Button severity="secondary" outlined :label="t('xdebug.save')" :disabled="!!pending" @click="saveXdebug" />
     </div>
 
     <div v-if="loading && !details" class="panel-body">{{ t('loading') }}</div>
     <template v-else-if="details">
       <div class="panel-body nginx-overview">
         <div>
-          <Tag
-            :value="t(`php_controller.state_${state}`)"
-            :severity="stateSeverity(state)"
-            rounded
-          />
+          <span class="state-word" :class="`is-${state}`">
+            <span class="state-dot" aria-hidden="true" />{{ t(`php_controller.state_${state}`) }}
+          </span>
           <code class="php-detail-container">{{ target.container }}</code>
         </div>
         <div class="controller-actions" data-tour="php-detail-actions">
@@ -341,6 +362,8 @@ onUnmounted(() => {
           <Button
             type="button"
             size="small"
+            severity="secondary"
+            outlined
             :label="
               isPending('php', { service, action: 'start' })
                 ? t('action.working')
@@ -523,6 +546,41 @@ onUnmounted(() => {
                       </template>
                     </Column>
                   </DataTable>
+                </div>
+
+                <div v-if="toggleableExts.length" class="php-ext-toggles">
+                  <span class="php-ext-toggles-label">{{ t('php_controller.ext_toggle_label') }}</span>
+                  <div class="php-ext-chips" role="group" :aria-label="t('php_controller.ext_toggle_label')">
+                    <Button
+                      v-for="ext in toggleableExts"
+                      :key="ext.name"
+                      type="button"
+                      size="small"
+                      rounded
+                      class="php-ext-chip"
+                      :class="{ 'is-on': ext.ini === 'active' }"
+                      :severity="ext.ini === 'active' ? undefined : 'secondary'"
+                      :outlined="ext.ini !== 'active'"
+                      :label="ext.name"
+                      :aria-pressed="ext.ini === 'active' ? 'true' : 'false'"
+                      :loading="pending === `toggle:${ext.name}`"
+                      :disabled="!!pending"
+                      @click="toggleExtension(ext)"
+                    />
+                  </div>
+                  <p class="php-ext-toggles-hint">
+                    {{ t('php_controller.ext_toggle_hint') }}
+                    <Button
+                      v-if="iniToggled && state === 'running'"
+                      type="button"
+                      size="small"
+                      text
+                      :label="t('php_controller.ext_toggle_restart')"
+                      :loading="isPending('php', { service, action: 'restart' })"
+                      :disabled="!!pending"
+                      @click="restartAfterToggle"
+                    />
+                  </p>
                 </div>
 
                 <div v-if="loadedCount" class="php-ext-loaded">

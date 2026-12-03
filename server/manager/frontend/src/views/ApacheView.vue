@@ -65,14 +65,6 @@ const sites = computed(() =>
   Object.values(data.servers || {}).filter((server) => server?.WEB_SERVER === 'apache'),
 )
 
-function stateSeverity(value) {
-  if (value === 'running') return 'success'
-  if (value === 'stopped') return 'secondary'
-  if (value === 'error') return 'danger'
-  if (value === 'busy') return 'warn'
-  return 'contrast'
-}
-
 function enabled(action) {
   return !!item.value && composeYamlActionEnabled(item.value, action)
 }
@@ -214,32 +206,60 @@ onMounted(load)
             <div v-if="loading" class="nginx-tab-pad">{{ t('loading') }}</div>
             <div v-else class="nginx-control-stack">
               <div class="nginx-status-bar">
-                <div class="nginx-status-meta">
-                  <Tag
-                    :value="item ? stateLabel(state) : t('apache.missing_compose')"
-                    :severity="item ? stateSeverity(state) : 'danger'"
-                    rounded
-                  />
-                  <code class="nginx-container">{{ container }}</code>
-                </div>
+                <dl class="ws-status-facts">
+                  <div>
+                    <dt>{{ t('ws.state') }}</dt>
+                    <dd>
+                      <span v-if="item" class="state-word" :class="`is-${state}`"><span class="state-dot" aria-hidden="true" />{{ stateLabel(state) }}</span>
+                      <span v-else class="state-word is-error"><span class="state-dot" aria-hidden="true" />{{ t('apache.missing_compose') }}</span>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{{ t('ws.container') }}</dt>
+                    <dd><code>{{ container }}</code></dd>
+                  </div>
+                  <div v-if="apache.ip">
+                    <dt>IP</dt>
+                    <dd><code>{{ apache.ip }}</code></dd>
+                  </div>
+                  <div>
+                    <dt>{{ t('ws.ports') }}</dt>
+                    <dd><code>{{ apache.http_port }} / {{ apache.https_port }}</code></dd>
+                  </div>
+                </dl>
                 <div class="controller-actions">
                   <PinButton kind="compose" :id="COMPOSE_FILE" />
                   <Button
                     v-if="state === 'not_created' || state === 'error'"
                     type="button"
                     size="small"
+                    severity="secondary"
+                    outlined
                     :label="busy('create') ? t('action.working') : t('nginx.create')"
                     :loading="busy('create')"
                     :disabled="!enabled('create')"
                     @click="runAction('create')"
                   />
                   <Button
+                    v-if="state === 'stopped'"
                     type="button"
                     size="small"
+                    severity="secondary"
+                    outlined
                     :label="busy('start') ? t('action.working') : t('nginx.start')"
                     :loading="busy('start')"
                     :disabled="!enabled('start')"
                     @click="runAction('start')"
+                  />
+                  <Button
+                    type="button"
+                    size="small"
+                    severity="secondary"
+                    outlined
+                    :label="busy('restart') ? t('action.working') : t('nginx.restart')"
+                    :loading="busy('restart')"
+                    :disabled="!enabled('restart')"
+                    @click="runAction('restart')"
                   />
                   <Button
                     type="button"
@@ -255,11 +275,10 @@ onMounted(load)
                     type="button"
                     size="small"
                     severity="secondary"
-                    outlined
-                    :label="busy('restart') ? t('action.working') : t('nginx.restart')"
-                    :loading="busy('restart')"
-                    :disabled="!enabled('restart')"
-                    @click="runAction('restart')"
+                    text
+                    :label="t('apache.logs')"
+                    :disabled="state === 'not_created'"
+                    @click="openLogs"
                   />
                   <Button
                     type="button"
@@ -268,15 +287,6 @@ onMounted(load)
                     :loading="pending === 'reload'"
                     :disabled="state !== 'running' || !!pending"
                     @click="reload"
-                  />
-                  <Button
-                    type="button"
-                    size="small"
-                    severity="secondary"
-                    text
-                    :label="t('apache.logs')"
-                    :disabled="state === 'not_created'"
-                    @click="openLogs"
                   />
                 </div>
               </div>
@@ -337,7 +347,6 @@ onMounted(load)
                   :value="apache.vhosts"
                   data-key="name"
                   selection-mode="single"
-                  striped-rows
                   :row-class="(row) => (row.name === vhostName ? 'is-selected' : '')"
                   class="nginx-templates-list"
                   @row-click="(e) => openVhost(e.data.name)"

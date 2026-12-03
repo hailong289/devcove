@@ -177,7 +177,7 @@ chmod +x scripts/ssl/ensure_ssl_protocol_macos.sh scripts/ssl/trust_local_ca.sh 
 
 Trong Server Manager bấm **Tin cậy HTTPS** trên site dùng chứng chỉ do Manager tạo. Windows: sau `choco install mkcert`, chạy `bash scripts/ssl/trust_local_ca.sh APP DOMAIN` trong shell quyền quản trị.
 
-4. Nhấn **Apply & Reload Nginx**.
+4. Nhấn **Tải lại cấu hình Nginx**.
 5. Mở domain, ví dụ `http://my-php85-app.test`.
 
 Mục tiếp theo liệt kê toàn bộ thao tác trong Server Manager. Định dạng `env.json` thủ công, CLI hosts và lệnh Compose profile là tùy chọn, nằm phía sau.
@@ -206,7 +206,7 @@ Server Manager cho phép:
 - Kiểm tra trùng application name và domain.
 - Giới hạn document root trong thư mục source của PHP version đã chọn.
 - Hiển thị profile cần bật và lệnh áp dụng cấu hình.
-- Gửi yêu cầu tạo lại virtual host và reload Nginx bằng nút **Apply & Reload Nginx**.
+- Gửi yêu cầu tạo lại virtual host và reload Nginx bằng nút **Tải lại cấu hình Nginx**.
 - Hỗ trợ giao diện Tiếng Việt và English; lần truy cập đầu tiên tự nhận ngôn ngữ trình duyệt, sau đó ghi nhớ lựa chọn trong session.
 - Hỗ trợ giao diện **Hệ thống**, **Sáng** và **Tối**; lựa chọn được lưu trong trình duyệt và chế độ Hệ thống tự đi theo cài đặt của hệ điều hành.
 - Quản lý trực tiếp trạng thái các PHP container bằng các nút **Tạo**, **Khởi động**, **Dừng** và **Khởi động lại**.
@@ -214,8 +214,8 @@ Server Manager cho phép:
 - Mở **Chi tiết** từng phiên bản PHP để xem extension đã tải, bật/tắt dòng `extension=` trong `php.ini` đã mount, cài một số extension curated vào container đang chạy, và sửa nội dung `php.ini` (sau khi lưu có thể chọn Restart PHP-FPM).
 - Đổi port host của Nginx (HTTP/HTTPS) ở trang **Nginx**. Port được lưu thành `NGINX_HTTP_PORT` / `NGINX_HTTPS_PORT` trong `.env` và Nginx được tạo lại để áp dụng. Link site trong UI tự kèm port khi khác 80/443.
 - Đổi port host của MySQL, PostgreSQL, Redis, RabbitMQ, Kafka, Mailpit và MinIO ở **Services** → **Chi tiết**. Port được lưu thành các biến `<SERVICE>_HOST_PORT` trong `.env` (xem `.env.example`) và container được tạo lại; dữ liệu trong volume được giữ nguyên. Các container trong `app-network` vẫn dùng port gốc (`mysql_container:3306`, …). Port đang được service khác trong Manager dùng sẽ bị từ chối.
-- Quản lý Nginx tại menu riêng: **Khởi động**, **Dừng**, **Khởi động lại**, **Apply & Reload**, và xem tối đa 200 dòng log reload, error, access gần nhất.
-- Bật **HTTPS** từng site (opt-in). Để trống file chứng chỉ để tự sinh self-signed, hoặc upload cặp `.crt`/`.pem` và `.key`. HTTP (cổng 80) và HTTPS (cổng 443) cùng phục vụ; trình duyệt sẽ cảnh báo cert tự ký. Sau khi đổi SSL, nhấn **Apply & Reload Nginx**. Cert nằm trong `nginx/ssl/<app-name>/` và không commit lên Git. Sau khi cập nhật code này, tạo lại Nginx một lần (`docker compose up -d nginx`) để mount `./nginx/ssl`.
+- Quản lý Nginx tại menu riêng: **Khởi động**, **Dừng**, **Khởi động lại**, **Tải lại cấu hình**, và xem tối đa 200 dòng log reload, error, access gần nhất.
+- Bật **HTTPS** từng site (opt-in). Để trống file chứng chỉ để tự sinh self-signed, hoặc upload cặp `.crt`/`.pem` và `.key`. HTTP (cổng 80) và HTTPS (cổng 443) cùng phục vụ; trình duyệt sẽ cảnh báo cert tự ký. Sau khi đổi SSL, nhấn **Tải lại cấu hình Nginx**. Cert nằm trong `nginx/ssl/<app-name>/` và không commit lên Git. Sau khi cập nhật code này, tạo lại Nginx một lần (`docker compose up -d nginx`) để mount `./nginx/ssl`.
 
 Card **Các phiên bản PHP** hiển thị trạng thái `Đang chạy`, `Đã dừng`, `Chưa được tạo` hoặc `Đang xử lý`. `docker compose up -d` không tạo container PHP nào. Bấm **Tạo** trong UI (tương đương `docker compose --profile … create …`), rồi dùng **Khởi động**. Vẫn có thể tạo thủ công:
 
@@ -234,11 +234,11 @@ Service `php-controller` không public cổng và mount `/var/run/docker.sock` �
 
 Trang **Quản lý Docker CLI** có thể chuyển endpoint sang **TCP+TLS** hoặc **SSH** (cấu hình lưu trong `runtime/docker-connection.json`, env cho controller trong `php-controller-runtime/docker.env`). Cert/key hoặc identity file nên đặt dưới `.docker-remote/` (đã mount vào controller). Khi dùng remote, **bind mount Compose chạy trên daemon remote** — `remote_project_path` phải tồn tại trên máy remote (cùng layout repo); path chỉ có trên máy local sẽ thất bại. Sau khi Lưu, Manager cố gắng restart `php-controller` để nạp `DOCKER_*`.
 
-Thao tác PHP/Nginx vẫn đi qua allowlist của `php-controller` qua thư mục runtime dùng chung. Khi nhấn **Apply & Reload Nginx**, UI ghi tín hiệu trong `runtime/`; watcher trong Nginx sinh lại template, chạy `nginx -t` và chỉ reload khi hợp lệ. Nếu kiểm tra thất bại, cấu hình trước đó được khôi phục.
+Thao tác PHP/Nginx vẫn đi qua allowlist của `php-controller` qua thư mục runtime dùng chung. Khi nhấn **Tải lại cấu hình Nginx**, UI ghi tín hiệu trong `runtime/`; watcher trong Nginx sinh lại template, chạy `nginx -t` và chỉ reload khi hợp lệ. Nếu kiểm tra thất bại, cấu hình trước đó được khôi phục.
 
 UI chỉ publish trên `127.0.0.1:8080` (có CSRF, không bắt login).
 
-Sau khi thêm, sửa hoặc xóa server, nhấn **Apply & Reload Nginx**. Hãy **Tạo** rồi **Khởi động** Nginx và phiên bản PHP của site trong UI trước (hoặc chạy lệnh profile mà UI hiển thị). Kết quả gần nhất hiện ngay dưới nút sau khi tải lại trang. Chi tiết lỗi nằm trong `runtime/nginx.reload.log`; `runtime/` là dữ liệu tạm và đã được Git bỏ qua.
+Sau khi thêm, sửa hoặc xóa server, nhấn **Tải lại cấu hình Nginx**. Hãy **Tạo** rồi **Khởi động** Nginx và phiên bản PHP của site trong UI trước (hoặc chạy lệnh profile mà UI hiển thị). Kết quả gần nhất hiện ngay dưới nút sau khi tải lại trang. Chi tiết lỗi nằm trong `runtime/nginx.reload.log`; `runtime/` là dữ liệu tạm và đã được Git bỏ qua.
 
 Nếu không cần UI, có thể dừng riêng service này:
 
@@ -609,7 +609,7 @@ RabbitMQ Management UI: [http://localhost:15672](http://localhost:15672).
 ## Thêm hoặc thay đổi project
 
 1. Đặt source vào `server/source/<project-name>`.
-2. Trong Server Manager, thêm hoặc sửa server, ghi hosts nếu domain mới, rồi **Apply & Reload Nginx**.
+2. Trong Server Manager, thêm hoặc sửa server, ghi hosts nếu domain mới, rồi **Tải lại cấu hình Nginx**.
 
 Cách CLI (không dùng UI):
 

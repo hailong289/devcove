@@ -84,6 +84,9 @@ foreach ($entries as $e) {
 assert_true($byName['redis'] === 'loaded', 'redis loaded');
 assert_true($byName['imagick'] === 'disabled_in_ini', 'imagick disabled_in_ini');
 assert_true($byName['mongodb'] === 'available_to_install', 'mongodb available');
+$iniByName = array_column($entries, 'ini', 'name');
+assert_true(($iniByName['sockets'] ?? '') === 'active' && ($iniByName['redis'] ?? '') === 'absent' && ($iniByName['imagick'] ?? '') === 'commented', 'extension ini line reported for on/off chips');
+assert_true($editor->extensionLineStatus($editor->toggleExtensionContent($ini, 'sockets', false), 'sockets') === 'commented', 'disable sockets comments its line');
 
 $iniActive = "extension=imagick.so;\n";
 $entriesActive = PhpExtensionCatalog::entries('php-8.2', ['Core'], $iniActive);
@@ -874,6 +877,7 @@ file_put_contents($apacheTmp . '/apache/sites/app-one.conf', "old");
 $apacheCfg = new Manager\Models\ApacheConfig($apacheTmp, $apacheTmp . '/runtime');
 $apacheCfg->saveVhost('app-one.conf', "new");
 assert_true(file_get_contents($apacheTmp . '/apache/sites/app-one.conf') === 'new', 'apache vhost saved');
+assert_true(is_string($apacheCfg->details()['ip'] ?? null), 'apache details carry container ip');
 assert_true(is_file($apacheTmp . '/runtime/apache.reload'), 'apache vhost save requests reload');
 assert_true($composerError(fn () => $apacheCfg->saveVhost('../httpd.conf', 'x')) === 'apache.vhost_invalid_name', 'apache vhost path rejected');
 assert_true($composerError(fn () => $apacheCfg->saveVhost('missing.conf', 'x')) === 'apache.vhost_missing', 'apache vhost must exist');
@@ -1335,6 +1339,7 @@ file_put_contents($nginxTmp . '/requests/aaa__nginx__start.json', "{}\n");
 $nginxBusyDown = new NginxManagement($nginxTmp, '', '', $jobs);
 $nginxStatusDown = $nginxBusyDown->status();
 assert_true(($nginxStatusDown['state'] ?? '') !== 'busy', 'nginx not busy from a leftover request file');
+assert_true(is_string($nginxStatusDown['ip'] ?? null), 'nginx status carries container ip');
 @unlink($nginxTmp . '/requests/aaa__nginx__start.json');
 assert_true((glob($nginxTmp . '/requests/*.json') ?: []) === [], 'nginx request wrote no files');
 

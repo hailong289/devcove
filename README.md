@@ -177,7 +177,7 @@ chmod +x scripts/ssl/ensure_ssl_protocol_macos.sh scripts/ssl/trust_local_ca.sh 
 
 Then in Server Manager use **Trust HTTPS** on a site that uses a generated certificate. Windows: after `choco install mkcert`, run `bash scripts/ssl/trust_local_ca.sh APP DOMAIN` from an elevated shell.
 
-4. Click **Apply & Reload Nginx**.
+4. Click **Reload Nginx config**.
 5. Open the domain, for example `http://my-php85-app.test`.
 
 The next section lists everything Server Manager can do. Manual `env.json` format, hosts CLI, and Compose profile commands are optional alternatives after that.
@@ -206,7 +206,7 @@ Server Manager can:
 - Reject duplicate application names and domains.
 - Restrict document roots to the selected PHP version's source directory.
 - Display the profiles and commands required to apply the configuration.
-- Request virtual-host regeneration and an Nginx reload with **Apply & Reload Nginx**.
+- Request virtual-host regeneration and an Nginx reload with **Reload Nginx config**.
 - Support Vietnamese and English; the first visit follows the browser language and the selected locale is then remembered in the session.
 - Support **System**, **Light**, and **Dark** appearances; the selection is stored in the browser, and System mode follows the operating-system preference.
 - Manage PHP container state directly with **Create**, **Start**, **Stop**, and **Restart** controls.
@@ -214,8 +214,8 @@ Server Manager can:
 - Open **Details** for each PHP version to list loaded extensions, toggle `extension=` lines in the mounted `php.ini`, install a curated set of extensions into a running container, and edit `php.ini` (after save you can choose to restart PHP-FPM).
 - Change the Nginx host ports (HTTP/HTTPS) on the **Nginx** page. They are saved as `NGINX_HTTP_PORT` / `NGINX_HTTPS_PORT` in `.env`, and Nginx is recreated to apply them. Site links in the UI include the port when it is not 80/443.
 - Change the host ports of MySQL, PostgreSQL, Redis, RabbitMQ, Kafka, Mailpit, and MinIO in **Services** → **Details**. They are saved as `<SERVICE>_HOST_PORT` variables in `.env` (see `.env.example`) and the container is recreated; data volumes are kept. Containers on `app-network` keep using the original ports (`mysql_container:3306`, …). A port already used by another managed service is rejected.
-- Manage Nginx from a dedicated menu: **Start**, **Stop**, **Restart**, **Apply & Reload**, and inspect up to 200 recent reload, error, and access log lines.
-- Enable **HTTPS** per site (opt-in). Leave the certificate files empty to generate a self-signed cert, or upload a `.crt`/`.pem` and `.key`. HTTP (port 80) and HTTPS (port 443) both keep serving; browsers warn on self-signed certs. Click **Apply & Reload Nginx** after changing SSL. Certificates are stored in `nginx/ssl/<app-name>/` and are not committed to Git. After pulling this change, recreate Nginx once (`docker compose up -d nginx`) so `./nginx/ssl` is mounted.
+- Manage Nginx from a dedicated menu: **Start**, **Stop**, **Restart**, **Reload config**, and inspect up to 200 recent reload, error, and access log lines.
+- Enable **HTTPS** per site (opt-in). Leave the certificate files empty to generate a self-signed cert, or upload a `.crt`/`.pem` and `.key`. HTTP (port 80) and HTTPS (port 443) both keep serving; browsers warn on self-signed certs. Click **Reload Nginx config** after changing SSL. Certificates are stored in `nginx/ssl/<app-name>/` and are not committed to Git. After pulling this change, recreate Nginx once (`docker compose up -d nginx`) so `./nginx/ssl` is mounted.
 
 The **PHP Versions** card shows `Running`, `Stopped`, `Not created`, or `Processing`. No PHP container is created by `docker compose up -d`. Click **Create** in the UI (equivalent to `docker compose --profile … create …`), then use **Start**. You can still create manually:
 
@@ -234,11 +234,11 @@ The `php-controller` service publishes no ports and mounts `/var/run/docker.sock
 
 The **Manage Docker CLI** page can switch the endpoint to **TCP+TLS** or **SSH** (config in `runtime/docker-connection.json`, controller env in `php-controller-runtime/docker.env`). Place cert/key or SSH identity files under `.docker-remote/` (mounted into the controller). With a remote daemon, **Compose bind mounts run on that remote host** — set `remote_project_path` to a path that exists there (same repo layout); local-only paths will fail. After Save, Manager tries to restart `php-controller` so `DOCKER_*` is reloaded.
 
-PHP and Nginx container **actions** still go through a fixed allowlist in `php-controller` via a shared runtime directory. When **Apply & Reload Nginx** is clicked, the UI writes a signal file to `runtime/`; a watcher inside the Nginx container regenerates templates, runs `nginx -t`, and reloads only when the configuration is valid. If validation fails, the previous configuration is restored.
+PHP and Nginx container **actions** still go through a fixed allowlist in `php-controller` via a shared runtime directory. When **Reload Nginx config** is clicked, the UI writes a signal file to `runtime/`; a watcher inside the Nginx container regenerates templates, runs `nginx -t`, and reloads only when the configuration is valid. If validation fails, the previous configuration is restored.
 
 The UI is published only on `127.0.0.1:8080` (CSRF protection, no login).
 
-After adding, editing, or deleting a server, click **Apply & Reload Nginx**. Start Nginx and the site's PHP version in the UI first (or run the profile command the UI shows). Refresh the page to see the latest result below the button. Detailed errors are written to `runtime/nginx.reload.log`; `runtime/` contains temporary data and is ignored by Git.
+After adding, editing, or deleting a server, click **Reload Nginx config**. Start Nginx and the site's PHP version in the UI first (or run the profile command the UI shows). Refresh the page to see the latest result below the button. Detailed errors are written to `runtime/nginx.reload.log`; `runtime/` contains temporary data and is ignored by Git.
 
 Stop the UI separately when it is not needed:
 
@@ -609,7 +609,7 @@ Applications running directly on the host should use `127.0.0.1` and the host po
 ## Adding or changing a project
 
 1. Place the source code in `server/source/<project-name>`.
-2. In Server Manager, add or edit the server, write hosts if the domain is new, then **Apply & Reload Nginx**.
+2. In Server Manager, add or edit the server, write hosts if the domain is new, then **Reload Nginx config**.
 
 CLI alternative (without the UI):
 

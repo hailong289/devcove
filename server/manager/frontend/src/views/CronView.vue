@@ -2,8 +2,6 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Button from 'primevue/button'
-import Column from 'primevue/column'
-import DataTable from 'primevue/datatable'
 import InputNumber from 'primevue/inputnumber'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
@@ -40,6 +38,20 @@ const directoryOptions = computed(() => {
   }
   return options
 })
+
+const siteByDirectory = computed(() => {
+  const names = {}
+  for (const { key, server } of serverEntries.value) {
+    const { projectDir } = splitServerPath(server.SERVER_PATH || '')
+    names[projectDir] ??= server.DOMAIN_NAME || server.APP_NAME || key
+  }
+  return names
+})
+
+function intervalLabel(value) {
+  const n = Number(value)
+  return n === 1 ? t('cron.every_minute') : t('cron.every_minutes', { n })
+}
 
 function applyDirectoryPreset(value) {
   if (!value) return
@@ -179,25 +191,28 @@ onMounted(load)
         </label>
       </div>
 
-      <DataTable :value="jobs" data-key="name" striped-rows>
-        <template #empty>{{ t('cron.empty') }}</template>
-        <Column field="directory" :header="t('cron.directory')" />
-        <Column field="command" :header="t('cron.command')" />
-        <Column field="minutes" :header="t('cron.minutes')" style="width: 8rem" />
-        <Column :header="t('domains.table.actions')" style="width: 7rem">
-          <template #body="{ data: row }">
-            <Button
-              type="button"
-              :label="t('sequence.remove')"
-              size="small"
-              severity="danger"
-              text
-              :disabled="busy"
-              @click="remove(row.name)"
-            />
-          </template>
-        </Column>
-      </DataTable>
+      <p v-if="!jobs.length" class="empty">{{ t('cron.empty') }}</p>
+      <ul v-else class="cron-list">
+        <li v-for="job in jobs" :key="job.name" class="cron-row">
+          <div class="cron-row-main">
+            <code class="cron-row-command">{{ job.command }}</code>
+            <span class="cron-row-meta">
+              <span v-if="siteByDirectory[job.directory]">{{ siteByDirectory[job.directory] }}</span>
+              <code>{{ job.directory }}</code>
+            </span>
+          </div>
+          <span class="cron-row-interval">{{ intervalLabel(job.minutes) }}</span>
+          <Button
+            type="button"
+            :label="t('sequence.remove')"
+            size="small"
+            severity="danger"
+            text
+            :disabled="busy"
+            @click="remove(job.name)"
+          />
+        </li>
+      </ul>
     </div>
   </section>
 </template>

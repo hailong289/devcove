@@ -5,12 +5,13 @@ import { useI18n } from 'vue-i18n'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
+import SelectButton from 'primevue/selectbutton'
 import ToggleSwitch from 'primevue/toggleswitch'
 import { apiGet, apiRelativeUrl, apiSend } from '../api'
 import { useManager } from '../composables/useManager'
 import { confirmDialog } from '../lib/confirm'
 import { FRAMEWORK_PRESETS, LOG_PRESETS } from '../lib/frameworkPaths'
-import { highlightLog } from '../lib/logHighlight'
+import { filterLog, highlightLog } from '../lib/logHighlight'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -54,9 +55,24 @@ const customPath = computed(() =>
     .replace(/^\/+|\/+$/g, ''),
 )
 
+// Level and text filters work on the loaded tail; editing always shows the whole file.
+const levelFilter = ref('all')
+const logQuery = ref('')
+const levelOptions = computed(() => [
+  { value: 'all', label: t('source_logs.level_all') },
+  { value: 'warning', label: t('source_logs.level_warning') },
+  { value: 'error', label: t('source_logs.level_error') },
+])
+const filtered = computed(() =>
+  log.value?.available && log.value.content ? filterLog(log.value.content, { level: levelFilter.value, query: logQuery.value }) : null,
+)
+const filtering = computed(() => levelFilter.value !== 'all' || logQuery.value.trim() !== '')
+
 const logHtml = computed(() => {
   if (log.value?.available) {
-    return log.value.content ? highlightLog(log.value.content) : highlightLog(t('source_logs.log_empty'))
+    if (!log.value.content) return highlightLog(t('source_logs.log_empty'))
+    if (filtering.value && !filtered.value.shown) return highlightLog(t('source_logs.filter_empty'))
+    return highlightLog(filtering.value ? filtered.value.text : log.value.content)
   }
   if (selectedFile.value) return highlightLog(t('source_logs.missing'))
   return highlightLog(t('source_logs.unset'))
@@ -610,6 +626,31 @@ onUnmounted(() => {
           <div class="source-log-viewer" :class="{ 'is-expanded': expanded }">
             <div class="source-log-viewer-actions">
               <span v-if="expanded" class="source-log-viewer-file">{{ selectedFile }}</span>
+              <template v-if="!editing">
+                <SelectButton
+                  v-model="levelFilter"
+                  :options="levelOptions"
+                  option-label="label"
+                  option-value="value"
+                  :allow-empty="false"
+                  size="small"
+                  :aria-label="t('source_logs.level_label')"
+                />
+                <span class="source-log-search">
+                  <i class="pi pi-search" aria-hidden="true" />
+                  <InputText
+                    v-model="logQuery"
+                    type="search"
+                    size="small"
+                    :placeholder="t('source_logs.search')"
+                    :aria-label="t('source_logs.search')"
+                    autocomplete="off"
+                  />
+                </span>
+                <span v-if="filtering && filtered" class="source-log-filter-count" aria-live="polite">
+                  {{ t('source_logs.filter_count', { shown: filtered.shown, total: filtered.total }) }}
+                </span>
+              </template>
               <Button
                 v-if="!editing"
                 type="button"
