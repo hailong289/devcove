@@ -2783,6 +2783,22 @@ select:focus:not([class*='p-']) {
   padding-top: 0.85rem;
 }
 
+.source-logs-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  min-width: 0;
+}
+
+.source-logs-heading h2 {
+  margin: 0;
+}
+
+.source-logs-site {
+  width: min(360px, 100%);
+}
+
 .source-log-browser {
   display: grid;
   grid-template-columns: minmax(220px, 280px) minmax(0, 1fr);
@@ -5222,110 +5238,101 @@ select:focus:not([class*='p-']) {
   font-size: 0.66rem;
 }
 
-.form-advanced-toggle {
-  margin-top: 10px;
-}
-
-.form-advanced {
-  margin-top: 4px;
-  padding-left: 0.75rem;
+.site-form-custom {
+  margin-top: 6px;
+  padding-left: 0.85rem;
   border-left: 2px solid var(--line);
 }
 
-.site-type {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  min-width: 0;
-}
-
-.site-type legend {
-  margin: 0 0 7px;
-  padding: 0;
-  color: var(--label);
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.site-type-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
-  gap: 8px;
-  margin-bottom: 8px;
-}
-
-.site-type-card {
-  position: relative;
-  display: grid;
-  justify-items: center;
-  gap: 6px;
-  margin: 0;
-  padding: 12px 6px 10px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
+.site-form-question {
+  margin-top: 4px;
   color: var(--text);
+  font-size: 15px;
   font-weight: 600;
-  text-align: center;
-  cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
 }
 
-.site-type-card i {
-  font-size: 1.15rem;
-  color: var(--muted);
+.site-form-domain .p-inputtext {
+  height: 52px;
+  font-size: 1.2rem;
+  font-weight: 600;
 }
 
-.site-type-card:hover {
-  border-color: var(--primary-line);
+/* What will be created and why; the reasons are what make the auto-picks trustworthy. */
+.site-form-summary {
+  margin: 16px 0 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
 }
 
-.site-type-card.is-active {
-  border-color: var(--p-primary-color, var(--primary));
-  background: color-mix(in srgb, var(--p-primary-color, var(--primary)) 12%, transparent);
-}
-
-.site-type-card.is-active i {
-  color: var(--p-primary-color, var(--primary));
-}
-
-.site-type-card:has(.site-type-radio:focus-visible) {
-  outline: 2px solid var(--p-primary-color, var(--primary));
-  outline-offset: 2px;
-}
-
-.site-type-radio {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.site-form-row {
+.site-form-summary > div {
   display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: end;
-  gap: 16px;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 12px;
+  padding: 10px 14px;
 }
 
-.site-form-row .form-ssl-toggle {
-  margin: 0 0 10px;
+.site-form-summary > div + div {
+  border-top: 1px solid var(--line);
 }
 
-.site-form-row .form-ssl-toggle label {
-  margin: 0;
-}
-
-.site-form-path {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 14px 0 0;
+.site-form-summary dt {
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: 0.85rem;
+}
+
+.site-form-summary dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+  margin: 0;
   min-width: 0;
 }
 
-.site-form-path code {
+.site-form-summary dd span {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-weight: 500;
 }
+
+.site-form-summary dd small {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.site-form-customize.p-button {
+  align-self: flex-start;
+  margin-top: 6px;
+  padding-left: 0;
+}
+
+.site-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 0 14px;
+}
+
+.site-form-grid .form-ssl-toggle {
+  margin: 0 0 10px;
+}
+
+.site-form-grid .form-ssl-toggle label {
+  margin: 0;
+}
+
+@media (max-width: 560px) {
+  .site-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .site-form-summary > div {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+}
+
+

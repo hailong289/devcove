@@ -904,6 +904,21 @@ $vAccOff = $envSsl->validate($webBase + ['rate_limit' => 0, 'blocked_ips' => '']
 assert_true(!isset($vAccOff['server']['RATE_LIMIT']) && !isset($vAccOff['server']['BLOCKED_IPS']), 'access rules cleared');
 assert_true(isset($envSsl->validate($webBase + ['blocked_ips' => 'x$(id)'], [])['errors']['blocked_ips']), 'site blocked ip injection rejected');
 
+// Add-site form: framework guessed from marker files, first match wins.
+$markerDir = sys_get_temp_dir() . '/mp-markers-' . getmypid();
+@mkdir($markerDir . '/bin', 0777, true);
+touch($markerDir . '/index.php');
+$plainGuess = Manager\Models\SourceLogs::frameworkFromMarkers($markerDir)['framework'];
+touch($markerDir . '/bin/console');
+$symfonyGuess = Manager\Models\SourceLogs::frameworkFromMarkers($markerDir)['framework'];
+touch($markerDir . '/artisan');
+$laravelGuess = Manager\Models\SourceLogs::frameworkFromMarkers($markerDir);
+assert_true($plainGuess === 'plain' && $symfonyGuess === 'symfony' && $laravelGuess === ['framework' => 'laravel', 'marker' => 'artisan'], 'framework guessed from markers');
+assert_true(Manager\Models\SourceLogs::frameworkFromMarkers($markerDir . '/missing')['framework'] === '', 'no marker no guess');
+array_map('unlink', [$markerDir . '/index.php', $markerDir . '/bin/console', $markerDir . '/artisan']);
+rmdir($markerDir . '/bin');
+rmdir($markerDir);
+
 // Site IPs: the stack network's address wins over other networks.
 assert_true(Manager\Support\DockerLiveState::stackIp(['bridge' => ['IPAddress' => '172.17.0.2'], 'web_app-network' => ['IPAddress' => '172.18.0.5']]) === '172.18.0.5' && Manager\Support\DockerLiveState::stackIp(['bridge' => ['IPAddress' => '172.17.0.2']]) === '172.17.0.2' && Manager\Support\DockerLiveState::stackIp([]) === '', 'stack ip picked');
 

@@ -48,10 +48,14 @@ const router = createRouter({
       meta: { titleKey: 'nav.domains', manager: true },
     },
     {
-      path: '/source-logs/:serverKey',
-      name: 'source-logs',
+      path: '/logs/:serverKey?',
+      name: 'logs',
       component: SourceLogsView,
-      meta: { titleKey: 'source_logs.title', manager: true },
+      meta: { titleKey: 'nav.logs', manager: true },
+    },
+    {
+      path: '/source-logs/:serverKey',
+      redirect: (to) => ({ name: 'logs', params: { serverKey: to.params.serverKey } }),
     },
     {
       path: '/cron',

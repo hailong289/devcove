@@ -54,12 +54,6 @@ const customPath = computed(() =>
     .replace(/^\/+|\/+$/g, ''),
 )
 
-const pageSubtitle = computed(() => {
-  const item = source.value
-  if (!item) return ''
-  return [item.app_name, item.domain_name].filter(Boolean).join(' · ')
-})
-
 const logHtml = computed(() => {
   if (log.value?.available) {
     return log.value.content ? highlightLog(log.value.content) : highlightLog(t('source_logs.log_empty'))
@@ -77,10 +71,6 @@ const resolvedPreview = computed(() => {
   const path = relative || presetPath.value
   return path ? `${project}/${path}` : ''
 })
-
-function goHome() {
-  router.push({ name: 'home' })
-}
 
 function formatSize(bytes) {
   const size = Number(bytes) || 0
@@ -194,25 +184,43 @@ async function openSource(next, { resetDraft = false, preferredFile = '' } = {})
   if (nextFile) await loadLog()
 }
 
+// One Log page for every site: the URL holds the chosen site, the last one is remembered for the bare /logs.
+const LAST_SITE_KEY = 'manager-log-site'
+const sources = ref([])
+const siteOptions = computed(() =>
+  sources.value.map((item) => ({
+    value: item.key,
+    label: [item.app_name, item.domain_name].filter(Boolean).join(' · ') || item.key,
+  })),
+)
+
+function pickSite(key) {
+  if (key && key !== serverKey.value) router.replace({ name: 'logs', params: { serverKey: key } })
+}
+
 async function loadSource() {
   const key = serverKey.value
-  if (!/^SERVER_NAME\d+$/.test(key)) {
-    showToast('failure', t('source_logs.not_found'))
-    goHome()
-    return
-  }
   loading.value = true
   source.value = null
   log.value = null
   selectedFile.value = ''
   try {
     const result = await apiGet('/api/sources/logs')
-    const found = (result.sources || []).find((item) => item.key === key)
+    sources.value = result.sources || []
+    const found = sources.value.find((item) => item.key === key)
     if (!found) {
-      showToast('failure', t('source_logs.not_found'))
-      goHome()
+      let last = ''
+      try {
+        last = localStorage.getItem(LAST_SITE_KEY) || ''
+      } catch (_) {}
+      const fallback = sources.value.find((item) => item.key === last) || sources.value[0]
+      if (key) showToast('failure', t('source_logs.not_found'))
+      if (fallback) router.replace({ name: 'logs', params: { serverKey: fallback.key } })
       return
     }
+    try {
+      localStorage.setItem(LAST_SITE_KEY, key)
+    } catch (_) {}
     await openSource(found, { resetDraft: true })
   } catch (error) {
     showToast('failure', translateApiError(error))
@@ -439,23 +447,20 @@ onUnmounted(() => {
 <template>
   <section class="panel source-logs-page" data-tour="source-logs-panel">
     <div class="panel-heading nginx-heading">
-      <div class="php-detail-heading">
-        <Button
-          type="button"
-          class="icon-back"
-          icon="pi pi-arrow-left"
-          severity="secondary"
-          text
-          rounded
-          :aria-label="t('source_logs.back')"
-          :title="t('source_logs.back')"
-          @click="goHome"
+      <div class="source-logs-heading">
+        <h2>{{ t('nav.logs') }}</h2>
+        <Select
+          :model-value="serverKey || null"
+          :options="siteOptions"
+          option-label="label"
+          option-value="value"
+          filter
+          :filter-placeholder="t('source_logs.site_search')"
+          :placeholder="t('source_logs.site_pick')"
+          :aria-label="t('source_logs.site')"
+          class="source-logs-site"
+          @update:model-value="pickSite"
         />
-        <div>
-          <h2>{{ t('source_logs.title') }}</h2>
-          <p v-if="pageSubtitle">{{ pageSubtitle }}</p>
-          <p v-else class="status-line">{{ t('source_logs.hint') }}</p>
-        </div>
       </div>
       <div v-if="source" class="panel-heading-actions">
         <label class="follow-toggle" for="source-follow-logs">
@@ -490,6 +495,7 @@ onUnmounted(() => {
 
     <div class="panel-body">
       <div v-if="loading && !source" class="nginx-tab-pad">{{ t('loading') }}</div>
+      <p v-else-if="!sources.length" class="status-line">{{ t('source_logs.no_sites') }}</p>
       <template v-else-if="source">
         <!-- One summary line; the framework/path form only opens on demand so the log gets the space. -->
         <div class="source-log-folder">

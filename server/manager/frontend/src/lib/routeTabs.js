@@ -29,6 +29,7 @@ export const NAV_ROUTES = new Set([
   'php-controller',
   'services',
   'php-versions',
+  'logs',
 ])
 
 /** Returns true if this route name should be tracked as an open tab. */
@@ -124,7 +125,6 @@ export function resolveTab(router, to) {
 /** Route name to PrimeIcons class mapping for sub-page tabs. */
 const ROUTE_ICONS = {
   terminal: 'pi-terminal',
-  'source-logs': 'pi-align-left',
   'compose-yaml': 'pi-file-edit',
   'compose-file-logs': 'pi-align-left',
   'service-logs': 'pi-align-left',

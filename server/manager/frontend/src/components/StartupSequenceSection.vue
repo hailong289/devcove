@@ -154,7 +154,6 @@ function waitForNginx(predicate, timeoutMs = 45000) {
 async function nginxRun(action) {
   const path = action === 'start' ? '/api/nginx/actions/start' : '/api/nginx/actions/stop'
   nginxPending.value = action
-  const previousActionAt = data.nginx_management?.logs?.action?.updated_at || ''
   try {
     const result = await apiSend('POST', path, {})
     if (result.nginx_management) {
@@ -163,13 +162,8 @@ async function nginxRun(action) {
         ...result.nginx_management,
       }
     }
-    const minSettleAt = Date.now() + 900
-    await waitForNginx(() => {
-      if (nginxState() === 'busy') return false
-      if (Date.now() < minSettleAt) return false
-      const actionAt = data.nginx_management?.logs?.action?.updated_at || ''
-      return !previousActionAt || actionAt !== previousActionAt || Date.now() - minSettleAt > 2000
-    }, 45000)
+    // start/stop/restart finish inside the request (ContainerControl::apply) and write no action log: settle at once.
+    await waitForNginx(() => nginxState() !== 'busy', 45000)
   } catch (error) {
     showToast('failure', translateApiError(error))
   } finally {

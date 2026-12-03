@@ -167,8 +167,11 @@ async function nginxRun(action) {
       showToast('success', t('nginx.action_requested'))
       const minSettleAt = Date.now() + 900
       const waitMs = action === 'create' ? 600000 : 45000
+      // start/stop/restart finish inside the request (ContainerControl::apply) and write no action log: settle at once.
+      const direct = action !== 'create'
       const settled = await waitForNginx(() => {
         if (nginxState() === 'busy') return false
+        if (direct) return true
         if (Date.now() < minSettleAt) return false
         const actionAt = data.nginx_management?.logs?.action?.updated_at || ''
         const logUpdated = !previousActionAt || actionAt !== previousActionAt

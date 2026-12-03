@@ -106,6 +106,12 @@ const navItems = computed(() => [
       route.name === 'compose-file-logs',
   },
   {
+    label: t('nav.logs'),
+    route: '/logs',
+    tour: 'nav-logs',
+    active: route.name === 'logs',
+  },
+  {
     label: t('nav.dashboard'),
     route: '/dashboard',
     tour: 'nav-dashboard',

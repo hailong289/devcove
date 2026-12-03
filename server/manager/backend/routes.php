@@ -126,6 +126,7 @@ return [
     ['POST', '/php-controllers/(?P<service>php-[0-9.]+(?:-alpine|-trixie)?)/extensions/(?P<name>[a-z0-9_]+)/enable', [PhpControllerController::class, 'enableExtension']],
     ['POST', '/php-controllers/(?P<service>php-[0-9.]+(?:-alpine|-trixie)?)/extensions/(?P<name>[a-z0-9_]+)/disable', [PhpControllerController::class, 'disableExtension']],
     ['GET', '/sources/logs', [SourceLogController::class, 'index']],
+    ['GET', '/sources/detect', [SourceLogController::class, 'detect']],
     ['PUT', '/sources/(?P<key>SERVER_NAME\d+)/log-config', [SourceLogController::class, 'updateConfig']],
     ['POST', '/sources/(?P<key>SERVER_NAME\d+)/logs/clear', [SourceLogController::class, 'clear']],
     ['PUT', '/sources/(?P<key>SERVER_NAME\d+)/logs', [SourceLogController::class, 'update']],

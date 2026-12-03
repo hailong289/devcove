@@ -104,7 +104,7 @@ function openTerminal(item) {
 }
 
 function openSourceLogs(item) {
-  router.push({ name: 'source-logs', params: { serverKey: item.key } })
+  router.push({ name: 'logs', params: { serverKey: item.key } })
 }
 
 function serverPhpState(server) {
@@ -246,6 +246,7 @@ function openAdd() {
   frameworkId.value = 'laravel'
   pathTouched.value = false
   openAddModal()
+  form.php_version = newestRunningPhp() || form.php_version
   applyFrameworkPath({ force: true })
 }
 
@@ -256,6 +257,7 @@ function openEdit(key) {
   const parts = splitServerPath(form.server_path)
   projectDir.value = parts.projectDir
   docRoot.value = parts.docRoot
+  advancedOpen.value = true
 }
 
 watch(modalOpen, (open) => {
@@ -268,6 +270,9 @@ watch(modalOpen, (open) => {
     gitBranch.value = ''
     advancedOpen.value = false
     appNameTouched.value = false
+    frameworkTouched.value = false
+    phpPicked.value = false
+    detected.value = null
   }
 })
 
@@ -301,28 +306,6 @@ function cloneCommand() {
   return `git clone ${branch ? `--branch ${shellQuote(branch)} ` : ''}-- ${shellQuote(gitUrl.value.trim())} . && if [ -f composer.json ]; then composer install; fi`
 }
 
-// Site type cards: the common frameworks; "other" opens a select with the rest (and custom paths).
-const MAIN_TYPES = [
-  { id: 'laravel', icon: 'pi pi-box', label: 'Laravel' },
-  { id: 'symfony', icon: 'pi pi-th-large', label: 'Symfony' },
-  { id: 'wordpress', icon: 'pi pi-pencil', label: 'WordPress' },
-  { id: 'plain', icon: 'pi pi-code', labelKey: 'form.site_type_plain' },
-]
-const siteTypeCards = computed(() => [
-  ...MAIN_TYPES.map((card) => ({ ...card, label: card.label || t(card.labelKey) })),
-  { id: 'other', icon: 'pi pi-ellipsis-h', label: t('form.site_type_other') },
-])
-const siteType = computed(() => (MAIN_TYPES.some((card) => card.id === frameworkId.value) ? frameworkId.value : 'other'))
-const otherFrameworkOptions = computed(() =>
-  frameworkOptions.value.filter((option) => !MAIN_TYPES.some((card) => card.id === option.value)),
-)
-
-function setSiteType(id) {
-  frameworkId.value = id === 'other' ? 'custom' : id
-  onFrameworkChange()
-  if (id === 'other') advancedOpen.value = true
-}
-
 // The app name follows the domain's first label until the user types one.
 const appNameTouched = ref(false)
 watch(
@@ -333,9 +316,67 @@ watch(
   },
 )
 
-// Name, domain, PHP and framework cover most sites; the rest stays folded until needed.
+// Add mode only asks for the domain: framework comes from marker files in server/source/<app name>
+// (until the user picks one), PHP from the newest running version. The summary says why.
+const frameworkTouched = ref(false)
+const detected = ref(null)
+let detectTimer = 0
+watch(
+  () => [modalOpen.value, form.app_name],
+  ([open, name]) => {
+    clearTimeout(detectTimer)
+    if (!open || editingKey.value) return
+    detectTimer = setTimeout(async () => {
+      try {
+        const result = await apiGet(`/api/sources/detect?folder=${encodeURIComponent(name || '')}`)
+        if (form.app_name !== name) return
+        detected.value = result
+        if (result.framework && !frameworkTouched.value && result.framework !== frameworkId.value) {
+          frameworkId.value = result.framework
+          onFrameworkChange()
+        }
+      } catch {
+        detected.value = null
+      }
+    }, 250)
+  },
+)
+
+const phpVersionNumber = (id) => String(id).replace(/^php-/, '')
+function newestRunningPhp() {
+  return Object.keys(data.php_versions || {})
+    .filter((id) => phpServiceState(id) === 'running')
+    .sort((x, y) => phpVersionNumber(y).localeCompare(phpVersionNumber(x), undefined, { numeric: true }))[0]
+}
+const phpPicked = ref(false)
+
+const summaryRows = computed(() => {
+  const marker = !frameworkTouched.value && detected.value?.marker
+  const frameworkWhy = frameworkTouched.value
+    ? t('form.reason_chosen')
+    : marker
+      ? t('form.reason_marker', { file: marker })
+      : detected.value && !detected.value.exists
+        ? t('form.reason_new_folder')
+        : t('form.reason_default')
+  const php = data.php_versions?.[form.php_version]
+  return [
+    { id: 'framework', label: t('form.framework'), value: t(`form.framework_${frameworkId.value}`), why: frameworkWhy },
+    {
+      id: 'php',
+      label: 'PHP',
+      value: php ? versionLabel(php) : form.php_version,
+      why: phpPicked.value ? t('form.reason_chosen') : form.php_version === newestRunningPhp() ? t('form.reason_php_running') : t('form.reason_default'),
+    },
+    { id: 'web', label: t('form.web_server'), value: form.web_server === 'apache' ? 'Apache' : 'Nginx', why: '' },
+    { id: 'https', label: 'HTTPS', value: form.ssl_enabled ? t('form.https_on') : t('form.https_off'), why: form.ssl_enabled ? t('form.reason_ssl_local') : '' },
+    { id: 'folder', label: t('form.summary_folder'), value: hostExample.value, why: '' },
+  ]
+})
+
+// "Not right? Customize" shows every field; editing a site starts there.
 const advancedOpen = ref(false)
-const ADVANCED_FIELDS = ['web_server', 'server_path', 'ssl_certificate', 'ssl_private_key']
+const ADVANCED_FIELDS = ['app_name', 'php_version', 'web_server', 'server_path', 'git_url', 'ssl_certificate', 'ssl_private_key']
 watch(fieldErrors, (errors) => {
   if (ADVANCED_FIELDS.some((field) => errors?.[field])) advancedOpen.value = true
 })
@@ -601,7 +642,7 @@ onUnmounted(() => window.clearInterval(healthTimer))
             :disabled="busy || loading"
             @click="reloadNginx"
           />
-          <ActionMenu :label="t('transfer.menu')" :items="transferItems" />
+          <ActionMenu :label="t('transfer.menu')" :items="transferItems" :size="null" />
           <input ref="importInput" type="file" accept=".json,application/json" hidden @change="importConfig" />
           <Button
             type="button"
@@ -861,133 +902,113 @@ onUnmounted(() => window.clearInterval(healthTimer))
   >
     <form class="home-modal-form" @submit.prevent="onSubmit">
       <fieldset :disabled="busy" class="modal-fieldset">
-        <fieldset class="site-type">
-          <legend>{{ t('form.site_type') }}</legend>
-          <div class="site-type-cards" data-tour="home-framework">
-            <label
-              v-for="card in siteTypeCards"
-              :key="card.id"
-              class="site-type-card"
-              :class="{ 'is-active': siteType === card.id }"
-            >
-              <input
-                type="radio"
-                name="mgr-site-type"
-                class="site-type-radio"
-                :value="card.id"
-                :checked="siteType === card.id"
-                @change="setSiteType(card.id)"
-              />
-              <i :class="card.icon" aria-hidden="true" />
-              <span>{{ card.label }}</span>
-            </label>
-          </div>
-          <Select
-            v-if="siteType === 'other'"
-            v-model="frameworkId"
-            :options="otherFrameworkOptions"
-            option-label="label"
-            option-value="value"
-            :aria-label="t('form.framework')"
-            fluid
-            @update:model-value="onFrameworkChange"
-          />
-        </fieldset>
-
-        <label for="mgr-domain">{{ t('form.domain') }}</label>
-        <DomainNameCombobox input-id="mgr-domain" v-model="form.domain_name" />
+        <label for="mgr-domain" class="site-form-question">{{ t('form.domain_question') }}</label>
+        <div class="site-form-domain">
+          <DomainNameCombobox input-id="mgr-domain" v-model="form.domain_name" />
+        </div>
         <small v-if="fieldErrors.domain_name" class="p-error">{{ fieldErrors.domain_name }}</small>
 
-        <label for="mgr-app-name">{{ t('form.app_name') }}</label>
-        <InputText
-          id="mgr-app-name"
-          v-model="form.app_name"
-          :placeholder="t('form.app_placeholder')"
-          required
-          fluid
-          @update:model-value="appNameTouched = true"
-        />
-        <small v-if="fieldErrors.app_name" class="p-error">{{ fieldErrors.app_name }}</small>
-
-        <div class="site-form-row">
-          <div>
-            <label for="mgr-php">{{ t('form.php_version') }}</label>
-            <Select
-              v-model="form.php_version"
-              input-id="mgr-php"
-              :options="phpOptions"
-              option-label="label"
-              option-value="value"
-              fluid
-            />
+        <dl v-if="!editingKey" class="site-form-summary" data-tour="home-framework">
+          <div v-for="row in summaryRows" :key="row.id">
+            <dt>{{ row.label }}</dt>
+            <dd>
+              <span :title="row.id === 'folder' ? pathExample : undefined">{{ row.value }}</span>
+              <small v-if="row.why">{{ row.why }}</small>
+            </dd>
           </div>
-          <div class="follow-toggle form-ssl-toggle">
-            <Checkbox v-model="form.ssl_enabled" binary input-id="form-ssl-enabled" />
-            <label for="form-ssl-enabled">HTTPS</label>
-          </div>
-        </div>
-        <small v-if="fieldErrors.php_version" class="p-error">{{ fieldErrors.php_version }}</small>
-
-        <template v-if="!editingKey">
-          <label for="mgr-git-url">{{ t('git.url') }}</label>
-          <InputText
-            id="mgr-git-url"
-            v-model="gitUrl"
-            placeholder="https://github.com/user/repo.git"
-            autocomplete="off"
-            :invalid="!!fieldErrors.git_url"
-            fluid
-          />
-          <small v-if="fieldErrors.git_url" class="p-error">{{ fieldErrors.git_url }}</small>
-          <p v-else-if="gitUrl.trim()" class="form-path-hint">{{ t('git.hint') }}</p>
-        </template>
-
-        <p class="site-form-path" :title="pathExample">
-          <i class="pi pi-folder" aria-hidden="true" />
-          <code>{{ hostExample }}</code>
-        </p>
-
+        </dl>
         <Button
+          v-if="!editingKey"
           type="button"
           text
           size="small"
-          class="form-advanced-toggle"
-          :icon="advancedOpen ? 'pi pi-chevron-up' : 'pi pi-chevron-down'"
-          :label="t('form.advanced')"
-          :aria-expanded="advancedOpen"
+          class="site-form-customize"
+          :label="advancedOpen ? t('form.customize_hide') : t('form.customize')"
+          :aria-expanded="advancedOpen ? 'true' : 'false'"
           aria-controls="mgr-advanced"
           @click="advancedOpen = !advancedOpen"
         />
-        <div v-show="advancedOpen" id="mgr-advanced" class="form-advanced">
-          <label>{{ t('form.web_server') }}</label>
-          <Select
-            v-model="form.web_server"
-            :options="webServerOptions"
-            option-label="label"
-            option-value="value"
-            fluid
-          />
-          <small v-if="fieldErrors.web_server" class="p-error">{{ fieldErrors.web_server }}</small>
 
-          <label for="mgr-project-dir">{{ t('form.project_dir') }}</label>
-          <InputText
-            id="mgr-project-dir"
-            v-model="projectDir"
-            :placeholder="t('form.project_dir_placeholder')"
-            autocomplete="off"
-            fluid
-            @update:model-value="onPathPartsInput"
-          />
+        <div v-show="advancedOpen" id="mgr-advanced" class="site-form-custom">
+          <div class="site-form-grid">
+            <div>
+              <label for="mgr-framework">{{ t('form.framework') }}</label>
+              <Select
+                v-model="frameworkId"
+                input-id="mgr-framework"
+                :options="frameworkOptions"
+                option-label="label"
+                option-value="value"
+                fluid
+                @update:model-value="frameworkTouched = true; onFrameworkChange()"
+              />
+            </div>
+            <div>
+              <label for="mgr-php">{{ t('form.php_version') }}</label>
+              <Select
+                v-model="form.php_version"
+                input-id="mgr-php"
+                :options="phpOptions"
+                option-label="label"
+                option-value="value"
+                fluid
+                @update:model-value="phpPicked = true"
+              />
+              <small v-if="fieldErrors.php_version" class="p-error">{{ fieldErrors.php_version }}</small>
+            </div>
+            <div>
+              <label for="mgr-web-server">{{ t('form.web_server') }}</label>
+              <Select
+                v-model="form.web_server"
+                input-id="mgr-web-server"
+                :options="webServerOptions"
+                option-label="label"
+                option-value="value"
+                fluid
+              />
+              <small v-if="fieldErrors.web_server" class="p-error">{{ fieldErrors.web_server }}</small>
+            </div>
+            <div class="follow-toggle form-ssl-toggle">
+              <Checkbox v-model="form.ssl_enabled" binary input-id="form-ssl-enabled" />
+              <label for="form-ssl-enabled">HTTPS</label>
+            </div>
+          </div>
 
-          <label for="mgr-doc-root">{{ t('form.doc_root') }}</label>
+          <label for="mgr-app-name">{{ t('form.app_name') }}</label>
           <InputText
-            id="mgr-doc-root"
-            v-model="docRoot"
-            :placeholder="t('form.doc_root_placeholder')"
-            autocomplete="off"
+            id="mgr-app-name"
+            v-model="form.app_name"
+            :placeholder="t('form.app_placeholder')"
+            required
             fluid
-            @update:model-value="onPathPartsInput"
+            @update:model-value="appNameTouched = true"
           />
+          <small v-if="fieldErrors.app_name" class="p-error">{{ fieldErrors.app_name }}</small>
+
+          <div class="site-form-grid">
+            <div>
+              <label for="mgr-project-dir">{{ t('form.project_dir') }}</label>
+              <InputText
+                id="mgr-project-dir"
+                v-model="projectDir"
+                :placeholder="t('form.project_dir_placeholder')"
+                autocomplete="off"
+                fluid
+                @update:model-value="onPathPartsInput"
+              />
+            </div>
+            <div>
+              <label for="mgr-doc-root">{{ t('form.doc_root') }}</label>
+              <InputText
+                id="mgr-doc-root"
+                v-model="docRoot"
+                :placeholder="t('form.doc_root_placeholder')"
+                autocomplete="off"
+                fluid
+                @update:model-value="onPathPartsInput"
+              />
+            </div>
+          </div>
           <p class="form-path-hint">{{ frameworkHint }}</p>
           <small v-if="fieldErrors.server_path" class="p-error">{{ fieldErrors.server_path }}</small>
           <div class="form-path-guide" data-tour="home-path-guide">
@@ -1001,15 +1022,28 @@ onUnmounted(() => window.clearInterval(healthTimer))
             </div>
           </div>
 
-          <template v-if="!editingKey && gitUrl.trim()">
-            <label for="mgr-git-branch">{{ t('git.branch') }}</label>
+          <template v-if="!editingKey">
+            <label for="mgr-git-url">{{ t('git.url') }}</label>
             <InputText
-              id="mgr-git-branch"
-              v-model="gitBranch"
-              :placeholder="t('git.branch_placeholder')"
+              id="mgr-git-url"
+              v-model="gitUrl"
+              placeholder="https://github.com/user/repo.git"
               autocomplete="off"
+              :invalid="!!fieldErrors.git_url"
               fluid
             />
+            <small v-if="fieldErrors.git_url" class="p-error">{{ fieldErrors.git_url }}</small>
+            <p v-else-if="gitUrl.trim()" class="form-path-hint">{{ t('git.hint') }}</p>
+            <template v-if="gitUrl.trim()">
+              <label for="mgr-git-branch">{{ t('git.branch') }}</label>
+              <InputText
+                id="mgr-git-branch"
+                v-model="gitBranch"
+                :placeholder="t('git.branch_placeholder')"
+                autocomplete="off"
+                fluid
+              />
+            </template>
           </template>
 
           <template v-if="form.ssl_enabled">
@@ -1029,7 +1063,6 @@ onUnmounted(() => window.clearInterval(healthTimer))
             <small v-if="fieldErrors.ssl_private_key" class="p-error">{{ fieldErrors.ssl_private_key }}</small>
             <p class="form-path-hint">{{ t('form.ssl_upload_hint') }}</p>
           </template>
-
         </div>
       </fieldset>
 

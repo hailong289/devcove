@@ -308,8 +308,11 @@ async function run(action, path, method = 'POST', body = {}) {
       showToast('success', t('nginx.action_requested'))
       const minSettleAt = Date.now() + 900
       const waitMs = action === 'create' ? 600000 : action === 'ports' ? 180000 : 45000
+      // start/stop/restart finish inside the request (ContainerControl::apply) and write no action log: settle at once.
+      const direct = ['start', 'stop', 'restart'].includes(action)
       const settled = await waitForManagement(() => {
         if (nginx.value.state === 'busy') return false
+        if (direct) return true
         if (Date.now() < minSettleAt) return false
         const actionAt = nginx.value.logs?.action?.updated_at || ''
         const logUpdated = !previousActionAt || actionAt !== previousActionAt

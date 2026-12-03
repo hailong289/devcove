@@ -18,6 +18,11 @@ const props = defineProps({
     type: Boolean,
     default: false,
   },
+  /** Trigger size; pass null next to normal-size buttons (page headers). */
+  size: {
+    type: String,
+    default: 'small',
+  },
 })
 
 const { t } = useI18n()
@@ -70,7 +75,7 @@ function toggle(event) {
   <div class="action-menu">
     <Button
       type="button"
-      size="small"
+      :size="size || undefined"
       :label="compact ? undefined : triggerLabel"
       :loading="anyLoading"
       :text="compact"
