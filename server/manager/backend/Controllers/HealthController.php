@@ -33,6 +33,8 @@ final class HealthController extends Controller
                 'status' => $probe['status'],
                 'ms' => $probe['ms'],
                 'state' => $probe['state'],
+                'web_ip' => DockerLiveState::ipFor(strtolower((string) ($server['WEB_SERVER'] ?? '')) === 'apache' ? 'apache_container' : 'nginx_container'),
+                'php_ip' => DockerLiveState::ipFor((string) ($server['CONTAINER_PHP_VERSION'] ?? '')),
             ];
         }
 

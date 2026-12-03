@@ -11,6 +11,8 @@ namespace Manager\Support;
 final class DockerLiveState
 {
     private static ?array $cache = null;
+    /** @var array<string, string> container name => IP on the stack network, filled with the states */
+    private static array $ips = [];
 
     private static int $cacheAtMs = 0;
 
@@ -121,6 +123,29 @@ final class DockerLiveState
         return (($ts + 1) * 1000) > self::$cacheAtMs;
     }
 
+    /** IP of a running container on the stack network ('' when stopped or unknown). */
+    public static function ipFor(string $containerName): string
+    {
+        self::statesByName();
+
+        return self::$ips[$containerName] ?? '';
+    }
+
+    /** Picks the app-network address (the stack's), else the first one a container has. */
+    public static function stackIp(array $networks): string
+    {
+        $ip = '';
+        foreach ($networks as $network => $settings) {
+            $address = is_array($settings) ? (string) ($settings['IPAddress'] ?? '') : '';
+            if ($address !== '' && str_ends_with((string) $network, 'app-network')) {
+                return $address;
+            }
+            $ip = $ip !== '' ? $ip : $address;
+        }
+
+        return $ip;
+    }
+
     /** @internal testing */
     public static function resetCache(): void
     {
@@ -155,6 +180,7 @@ final class DockerLiveState
         }
 
         $states = [];
+        $ips = [];
         foreach ($list as $item) {
             if (!is_array($item)) {
                 continue;
@@ -170,9 +196,11 @@ final class DockerLiveState
                     continue;
                 }
                 $states[ltrim($name, '/')] = $normalized;
+                $ips[ltrim($name, '/')] = $normalized === 'running' ? self::stackIp((array) ($item['NetworkSettings']['Networks'] ?? [])) : '';
             }
         }
 
+        self::$ips = $ips;
         self::$lastFetchOk = true;
 
         return $states;

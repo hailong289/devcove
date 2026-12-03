@@ -3,18 +3,17 @@ import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import Button from 'primevue/button'
+import Popover from 'primevue/popover'
 import Checkbox from 'primevue/checkbox'
 import Column from 'primevue/column'
 import DataTable from 'primevue/datatable'
 import Dialog from 'primevue/dialog'
-import InputNumber from 'primevue/inputnumber'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import Tag from 'primevue/tag'
 import ActionMenu from '../components/ActionMenu.vue'
-import IpListInput from '../components/IpListInput.vue'
 import SiteTunnelDialog from '../components/SiteTunnelDialog.vue'
 import { useManager } from '../composables/useManager'
 import HomePinnedSection from '../components/HomePinnedSection.vue'
@@ -68,6 +67,33 @@ const {
 
 const frameworkId = ref('laravel')
 const siteHealth = ref({})
+// One shared popover for the "IP" toolbar button; ipItem is the row it was opened from.
+const ipPopover = ref(null)
+const ipItem = ref(null)
+const ipList = computed(() => {
+  const item = ipItem.value
+  const row = item ? siteHealth.value[item.key] : null
+  if (!row) return []
+  const web = String(item.server.WEB_SERVER).toLowerCase() === 'apache' ? 'apache_container' : 'nginx_container'
+  return [
+    { label: web, ip: row.web_ip },
+    { label: item.server.CONTAINER_PHP_VERSION, ip: row.php_ip },
+  ].filter((entry) => entry.ip)
+})
+
+function toggleIps(event, item) {
+  ipItem.value = item
+  ipPopover.value?.toggle(event)
+}
+
+async function copyIp(ip) {
+  try {
+    await navigator.clipboard.writeText(ip)
+    showToast('success', t('servers.ip_copied', { ip }))
+  } catch {
+    showToast('failure', t('tunnel.copy_failed'))
+  }
+}
 let healthTimer = 0
 const pathTouched = ref(false)
 const projectDir = ref('')
@@ -309,7 +335,7 @@ watch(
 
 // Name, domain, PHP and framework cover most sites; the rest stays folded until needed.
 const advancedOpen = ref(false)
-const ADVANCED_FIELDS = ['web_server', 'server_path', 'rate_limit', 'blocked_ips', 'ssl_certificate', 'ssl_private_key']
+const ADVANCED_FIELDS = ['web_server', 'server_path', 'ssl_certificate', 'ssl_private_key']
 watch(fieldErrors, (errors) => {
   if (ADVANCED_FIELDS.some((field) => errors?.[field])) advancedOpen.value = true
 })
@@ -759,8 +785,17 @@ onUnmounted(() => window.clearInterval(healthTimer))
                 class="home-doc-root-prefix"
               >{{ docRootParts(item.server.SERVER_PATH).prefix }}</span>{{ docRootParts(item.server.SERVER_PATH).rest }}</code>
           </div>
-
           <div class="home-row-toolbar">
+            <Button
+              type="button"
+              text
+              size="small"
+              icon="pi pi-sitemap"
+              label="IP"
+              :title="t('servers.ip_toggle')"
+              aria-haspopup="dialog"
+              @click="toggleIps($event, item)"
+            />
             <Button
               type="button"
               text
@@ -995,22 +1030,6 @@ onUnmounted(() => window.clearInterval(healthTimer))
             <p class="form-path-hint">{{ t('form.ssl_upload_hint') }}</p>
           </template>
 
-          <label>{{ t('form.rate_limit') }}</label>
-          <InputNumber
-            v-model="form.rate_limit"
-            :min="0"
-            :max="10000"
-            :use-grouping="false"
-            :disabled="form.web_server === 'apache'"
-            :suffix="` ${t('form.rate_limit_unit')}`"
-            fluid
-          />
-          <p v-if="form.web_server === 'apache'" class="form-path-hint">{{ t('form.rate_limit_apache_hint') }}</p>
-          <small v-if="fieldErrors.rate_limit" class="p-error">{{ fieldErrors.rate_limit }}</small>
-
-          <label>{{ t('form.blocked_ips') }}</label>
-          <IpListInput v-model="form.blocked_ips" />
-          <small v-if="fieldErrors.blocked_ips" class="p-error">{{ fieldErrors.blocked_ips }}</small>
         </div>
       </fieldset>
 
@@ -1116,4 +1135,25 @@ onUnmounted(() => window.clearInterval(healthTimer))
       </div>
     </form>
   </Dialog>
+  <Popover ref="ipPopover" class="home-ip-popover" @hide="ipItem = null">
+    <p class="home-ip-title">{{ t('servers.ip_title') }}</p>
+    <p v-if="!ipList.length" class="home-ip-empty">{{ t('servers.ip_none') }}</p>
+    <ul v-else>
+      <li v-for="entry in ipList" :key="entry.label">
+        <span>{{ entry.label }}</span>
+        <code>{{ entry.ip }}</code>
+        <Button
+          type="button"
+          icon="pi pi-copy"
+          text
+          rounded
+          size="small"
+          severity="secondary"
+          :aria-label="t('tunnel.copy')"
+          :title="t('tunnel.copy')"
+          @click="copyIp(entry.ip)"
+        />
+      </li>
+    </ul>
+  </Popover>
 </template>

@@ -5,7 +5,6 @@ import { useI18n } from 'vue-i18n'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
-import Tag from 'primevue/tag'
 import ToggleSwitch from 'primevue/toggleswitch'
 import { apiGet, apiRelativeUrl, apiSend } from '../api'
 import { useManager } from '../composables/useManager'
@@ -34,6 +33,7 @@ const logPathDraft = ref('')
 const fieldErrors = ref({})
 const logPre = ref(null)
 const expanded = ref(false)
+const configOpen = ref(false)
 /** @type {EventSource|null} */
 let followSource = null
 
@@ -108,6 +108,7 @@ function applyFieldErrors(error) {
     if (item?.key) next[name] = t(item.key, item.parameters || {})
   }
   fieldErrors.value = next
+  if (Object.keys(next).length) configOpen.value = true
   return Object.keys(next).length > 0
 }
 
@@ -181,6 +182,8 @@ async function openSource(next, { resetDraft = false, preferredFile = '' } = {})
     frameworkDraft.value = next.framework || 'custom'
     logPathDraft.value = next.log_path || ''
     fieldErrors.value = {}
+    // Open the folder form only when there is no log to show yet.
+    configOpen.value = next.kind === 'unset' || next.kind === 'missing'
     followLogs.value = false
     stopFollow()
     stopEditing()
@@ -488,31 +491,55 @@ onUnmounted(() => {
     <div class="panel-body">
       <div v-if="loading && !source" class="nginx-tab-pad">{{ t('loading') }}</div>
       <template v-else-if="source">
-        <div class="nginx-template-title source-log-tags">
-          <Tag :value="t(`form.framework_${source.framework}`)" severity="secondary" rounded />
-          <span v-if="!source.framework_stored" class="nginx-template-meta">
-            {{ t('source_logs.detected') }}
+        <!-- One summary line; the framework/path form only opens on demand so the log gets the space. -->
+        <div class="source-log-folder">
+          <span class="source-log-folder-label">{{ t('source_logs.folder') }}</span>
+          <code v-if="resolvedPreview">{{ resolvedPreview }}</code>
+          <span v-else class="nginx-template-meta">{{ t('source_logs.path_unset') }}</span>
+          <span class="source-log-folder-note">
+            {{ t(`form.framework_${source.framework}`) }}<template v-if="!source.framework_stored"> ({{ t('source_logs.detected') }})</template>
+            · {{ source.log_path ? t('source_logs.custom_short') : t('source_logs.default_short') }}
           </span>
+          <Button
+            type="button"
+            class="source-log-folder-toggle"
+            size="small"
+            severity="secondary"
+            text
+            icon="pi pi-cog"
+            :label="t('source_logs.change_folder')"
+            :aria-expanded="configOpen ? 'true' : 'false'"
+            aria-controls="source-log-config"
+            @click="configOpen = !configOpen"
+          />
         </div>
 
-        <div class="source-log-config">
-          <label>{{ t('source_logs.framework') }}</label>
-          <Select
-            v-model="frameworkDraft"
-            :options="frameworkOptions"
-            option-label="label"
-            option-value="value"
-            fluid
-          />
-          <small v-if="fieldErrors.framework" class="p-error">{{ fieldErrors.framework }}</small>
-
-          <label>{{ t('source_logs.path') }}</label>
-          <InputText
-            v-model="logPathDraft"
-            :placeholder="t('source_logs.path_placeholder')"
-            autocomplete="off"
-            fluid
-          />
+        <div v-show="configOpen" id="source-log-config" class="source-log-config">
+          <div class="source-log-config-fields">
+            <div>
+              <label for="source-log-framework">{{ t('source_logs.framework') }}</label>
+              <Select
+                v-model="frameworkDraft"
+                input-id="source-log-framework"
+                :options="frameworkOptions"
+                option-label="label"
+                option-value="value"
+                fluid
+              />
+              <small v-if="fieldErrors.framework" class="p-error">{{ fieldErrors.framework }}</small>
+            </div>
+            <div>
+              <label for="source-log-path">{{ t('source_logs.path') }}</label>
+              <InputText
+                id="source-log-path"
+                v-model="logPathDraft"
+                :placeholder="presetPath || t('source_logs.path_placeholder')"
+                autocomplete="off"
+                fluid
+              />
+              <small v-if="fieldErrors.log_path" class="p-error">{{ fieldErrors.log_path }}</small>
+            </div>
+          </div>
           <p class="form-path-hint">
             {{
               presetPath
@@ -520,7 +547,6 @@ onUnmounted(() => {
                 : t('source_logs.preset_none')
             }}
           </p>
-          <small v-if="fieldErrors.log_path" class="p-error">{{ fieldErrors.log_path }}</small>
           <div class="source-log-config-actions">
             <Button
               type="button"
@@ -541,21 +567,6 @@ onUnmounted(() => {
               @click="useDefaultPath"
             />
           </div>
-        </div>
-
-        <div class="source-log-folder">
-          <span class="source-log-folder-label">{{ t('source_logs.folder') }}</span>
-          <code v-if="resolvedPreview">{{ resolvedPreview }}</code>
-          <span v-else class="nginx-template-meta">{{ t('source_logs.path_unset') }}</span>
-          <span class="source-log-folder-note">
-            {{
-              customPath
-                ? t('source_logs.using_custom')
-                : presetPath
-                  ? t('source_logs.using_default')
-                  : t('source_logs.preset_none')
-            }}
-          </span>
         </div>
 
         <p v-if="source.kind === 'unset'" class="status-line">{{ t('source_logs.unset') }}</p>

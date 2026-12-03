@@ -904,6 +904,9 @@ $vAccOff = $envSsl->validate($webBase + ['rate_limit' => 0, 'blocked_ips' => '']
 assert_true(!isset($vAccOff['server']['RATE_LIMIT']) && !isset($vAccOff['server']['BLOCKED_IPS']), 'access rules cleared');
 assert_true(isset($envSsl->validate($webBase + ['blocked_ips' => 'x$(id)'], [])['errors']['blocked_ips']), 'site blocked ip injection rejected');
 
+// Site IPs: the stack network's address wins over other networks.
+assert_true(Manager\Support\DockerLiveState::stackIp(['bridge' => ['IPAddress' => '172.17.0.2'], 'web_app-network' => ['IPAddress' => '172.18.0.5']]) === '172.18.0.5' && Manager\Support\DockerLiveState::stackIp(['bridge' => ['IPAddress' => '172.17.0.2']]) === '172.17.0.2' && Manager\Support\DockerLiveState::stackIp([]) === '', 'stack ip picked');
+
 // Tunnel: the public URL is the last trycloudflare link cloudflared logs.
 assert_true(Manager\Models\SiteTunnel::urlFromLogs("INF Requesting new quick Tunnel\nINF |  https://calm-river-12ab.trycloudflare.com  |\n") === 'https://calm-river-12ab.trycloudflare.com', 'tunnel url parsed');
 assert_true(Manager\Models\SiteTunnel::urlFromLogs("ERR failed to request quick Tunnel: https://api.trycloudflare.com/tunnel") === '', 'tunnel api url ignored');
