@@ -29,9 +29,8 @@ function render() {
   $('pick').hidden = !!s.project_dir
   $('main').hidden = !s.project_dir
   if (!s.project_dir) return
-  $('dir').textContent = s.source_dir || s.project_dir
-  $('dir-label').textContent = t(s.source_dir ? 'dir.source' : 'dir.label')
-  $('switch-mode').textContent = t(s.source_dir ? 'dir.use_repo' : 'dir.use_source')
+  $('dir').textContent = s.source_dir
+  $('dir-label').textContent = t('dir.source')
 
   const busy = !!running || s.busy
   if (!s.docker_found) setRow('docker', 'bad', t('docker.missing'))
@@ -55,7 +54,6 @@ function render() {
   $('restart-btn').hidden = s.manager !== 'manager'
   $('restart-btn').disabled = busy
   $('change-dir').disabled = busy
-  $('switch-mode').disabled = busy
   $('prune-btn').disabled = busy || !s.docker_running
   $('open-btn').disabled = s.manager !== 'manager'
   $('open-hint').textContent =
@@ -241,12 +239,11 @@ async function run(actions) {
   await refresh()
 }
 
-// kind: 'source' (bundled stack on the user's code) or 'repo' (an existing multi-php-docker checkout).
-async function pickDir(kind = status?.project_dir && !status.source_dir ? 'repo' : 'source') {
+async function pickDir() {
   $('pick-error').hidden = true
   pickError = null
   try {
-    const dir = await invoke(kind === 'repo' ? 'pick_project_dir' : 'pick_source_dir')
+    const dir = await invoke('pick_source_dir')
     if (dir) await refresh()
   } catch (error) {
     $('pick').hidden = false
@@ -257,10 +254,8 @@ async function pickDir(kind = status?.project_dir && !status.source_dir ? 'repo'
   }
 }
 
-$('pick-btn').addEventListener('click', () => pickDir('source'))
-$('pick-repo').addEventListener('click', () => pickDir('repo'))
-$('change-dir').addEventListener('click', () => pickDir())
-$('switch-mode').addEventListener('click', () => pickDir(status.source_dir ? 'repo' : 'source'))
+$('pick-btn').addEventListener('click', pickDir)
+$('change-dir').addEventListener('click', pickDir)
 $('docker-open').addEventListener('click', async () => {
   dockerStarting = true
   render()

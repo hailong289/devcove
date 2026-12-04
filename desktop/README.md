@@ -26,20 +26,10 @@ Manager vẫn là backend PHP trong `manager_container` (`http://127.0.0.1:8080/
 
 ## Màn hình
 
-### 1. Lần đầu mở app: chọn thư mục dự án
+### 1. Lần đầu mở app: chọn thư mục source
 
-```
-┌──────────────────────────────────────────────┐
-│ Chọn thư mục Stackyard                        │
-│ Thư mục chứa docker-compose.yml của repo.     │
-│                                               │
-│ [ /Users/posapp/web                ] [Chọn…]  │
-│                                [ Tiếp tục ]   │
-└──────────────────────────────────────────────┘
-```
-
-- App kiểm tra thư mục có `docker-compose.yml` và service `manager` mới cho tiếp tục.
-- Đổi lại được qua menu **Đổi thư mục dự án…**.
+- Chọn thư mục chứa các project PHP; Docker stack được đóng gói sẵn trong app.
+- Có thể đổi thư mục source bằng nút **Đổi** ở chân trang.
 
 ### 2. Màn hình khởi động (Manager chưa chạy)
 
@@ -61,7 +51,7 @@ Manager vẫn là backend PHP trong `manager_container` (`http://127.0.0.1:8080/
 
 | Nút | Hiện khi | Lệnh |
 | --- | --- | --- |
-| **Khởi động Docker** | Docker chưa chạy | Chạy ngầm, không bật cửa sổ. macOS: dò app chứa lệnh `docker` theo symlink; OrbStack → `orbctl start`, Docker Desktop → `docker desktop start --detach`; lệnh đó lỗi hoặc engine khác → `open -g -j <app>` (mở ẩn). Windows: chạy `Docker Desktop.exe` |
+| **Khởi động Docker** | Docker chưa chạy | Mở Docker Desktop và chờ engine sẵn sàng (tối đa 2 phút). macOS: dò app chứa lệnh `docker` theo symlink; OrbStack → `orbctl start`, Docker Desktop → `docker desktop start --detach`; lệnh đó lỗi hoặc engine khác → `open -g -j <app>` (mở ẩn). Windows: chạy `Docker Desktop.exe` |
 | **Khởi động** | Docker chạy, Manager chưa chạy | `docker compose up -d` (đúng bước trong README: Manager + PHP Controller + `env-init`) |
 | **Build lại** | Lần đầu, hoặc `up` báo thiếu image | `docker compose build` rồi `docker compose up -d` |
 | **Thử lại** | Lệnh lỗi | Kiểm tra lại trạng thái |
@@ -118,11 +108,9 @@ Stackyard
 - **Mở cùng máy:** ô chọn ở chân trang, mặc định tắt. Mở lúc đăng nhập thì cửa sổ ẩn (`--hidden`), chỉ hiện trên thanh menu; app không tự chạy stack.
 - **Tự cập nhật:** lúc mở, app hỏi `releases/latest/download/latest.json` trên GitHub; có bản mới thì hiện thanh **Cập nhật và khởi động lại**. Không có mạng hoặc chưa có Release thì không hiện gì.
 
-## Hai chế độ: stack đóng gói hoặc repo có sẵn
+## Stack đóng gói
 
-- **Stack đóng gói (mặc định):** người dùng chỉ chọn **thư mục source** (code các project PHP). App mang sẵn Docker stack (compose, Dockerfile, cấu hình, mã Manager; khoảng 2 MB) và cài vào `~/.multi-php/stack`. File `.env` ở đó có `SOURCE_DIR=<thư mục source>` và `COMPOSE_PROJECT_NAME=multi-php`.
-- **Repo có sẵn:** trỏ vào một bản clone `multi-php-docker`, chạy như trước. Không đặt `SOURCE_DIR` thì compose dùng `./server/source` như cũ.
-- Đổi qua lại bằng link ở chân trang. Đang chạy stack thì phải dừng trước (tên container trùng nhau).
+Người dùng chỉ chọn **thư mục source** (code các project PHP). App mang sẵn Docker stack (compose, Dockerfile, cấu hình, mã Manager; khoảng 2 MB) và cài vào `~/.multi-php/stack`. File `.env` ở đó có `SOURCE_DIR=<thư mục source>` và `COMPOSE_PROJECT_NAME=multi-php`.
 
 **Gói stack lúc build:** `scripts/copy-stack.mjs` (chạy trước `tauri build`/`tauri dev`) chép các file Git theo dõi của stack vào `src-tauri/stack/` và ghi `.stack-version` (hash nội dung). App cài lại stack khi hash khác bản đã cài, tức sau mỗi lần cập nhật app có stack mới.
 
@@ -130,7 +118,7 @@ Stackyard
 - File sinh ra lúc chạy (`env.json`, `.env`, `runtime/`, `nginx/ssl`, log, phiên bản PHP thêm từ Manager) không có trong gói nên không bị đụng tới.
 - `php.ini`, `mysql/my.cnf`, `postgres/postgresql.conf` chỉ được chép lần đầu, sau đó giữ bản của người dùng.
 - `docker-compose.yml` được thay bằng bản mới nhưng giữ lại các dòng `include` mà Manager đã thêm.
-- Dữ liệu MySQL/Postgres nằm trong Docker volume có tên cố định (`mysql-data`, …) nên dùng chung cho cả hai chế độ.
+- Dữ liệu MySQL/Postgres nằm trong Docker volume có tên cố định (`mysql-data`, …) nên được giữ nguyên qua các lần cập nhật app.
 
 **Thư mục source trong compose:** container PHP, nginx (`/var/www/source`) và Manager (`/var/host-project/server/source`) gắn `${SOURCE_DIR:-./server/source}`. Script tạo container của Manager (`php-controller.sh`, `DockerExec::composeUpService`) đổi cả phần mặc định `:-./` sang đường dẫn host.
 
@@ -155,15 +143,15 @@ desktop/
       └─ tray.rs             menu thanh menu / khay
 ```
 
-- **Tauri v2.** Plugin: `dialog` (chọn thư mục, hỏi xác nhận), `opener` (mở link ngoài và `multi-php-hosts:`). Thư mục dự án lưu ở `config.json` trong thư mục cấu hình của app (macOS: `~/Library/Application Support/vn.posapp.multiphp/`).
+- **Tauri v2.** Plugin: `dialog` (chọn thư mục, hỏi xác nhận), `opener` (mở link ngoài và `multi-php-hosts:`). Thư mục source lưu ở `config.json` trong thư mục cấu hình của app (macOS: `~/Library/Application Support/vn.posapp.multiphp/`).
 - **Màn hình khởi động** là trang tĩnh đóng gói trong app, gọi Rust qua `invoke`. Không dùng Vue/PrimeVue để app nhẹ và không phụ thuộc frontend Manager.
 - **Lệnh Rust** (danh sách cố định):
 
 | Lệnh | Việc |
 | --- | --- |
-| `pick_project_dir()` | Hộp thoại chọn thư mục, kiểm tra có `docker-compose.yml` của Stackyard rồi lưu |
+| `pick_source_dir()` | Hộp thoại chọn và lưu thư mục chứa các project PHP; cài stack đi kèm app |
 | `status()` | Thư mục dự án, Docker có cài / đang chạy, cổng 8080 là `closed` \| `manager` \| `other` (gọi `GET /api/session`) |
-| `open_docker()` | Khởi động Docker engine chạy ngầm |
+| `open_docker()` | Mở Docker Desktop và chờ engine sẵn sàng (tối đa 2 phút) |
 | `compose(action)` | `action` ∈ `up` \| `build` \| `stop`; chạy trong thư mục dự án, đẩy từng dòng output qua event `compose-log`, trả về mã thoát. Mỗi lúc chỉ một lệnh |
 | `open_manager()` | Chuyển cửa sổ sang Manager |
 
@@ -246,6 +234,6 @@ App chưa ký số Apple/Windows (macOS chỉ ký ad-hoc), nên lần đầu m�
 - [x] Mở app với PATH tối thiểu (như khi mở từ Finder) vẫn tìm thấy `docker`.
 - [x] Trang Manager gọi `invoke` → bị từ chối (`not allowed`).
 - [ ] Đóng cửa sổ → app còn trên thanh menu; **Thoát** → container vẫn chạy.
-- [ ] Máy chưa có repo: chọn thư mục source → **Khởi động** build và chạy stack từ `~/.multi-php/stack`, site trong thư mục source mở được.
+- [ ] Chọn thư mục source → **Khởi động** build và chạy stack từ `~/.multi-php/stack`, site trong thư mục source mở được.
 - [ ] Manager tạo/cài thêm container PHP ở chế độ stack đóng gói → container gắn đúng thư mục source.
 - [ ] Windows: chế độ stack đóng gói (đường dẫn `C:/…` trong `SOURCE_DIR`).

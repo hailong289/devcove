@@ -527,10 +527,6 @@ button.link {
   margin-top: 16px;
 }
 
-.pick-repo {
-  display: block;
-  margin-top: 14px;
-}
 
 @media (max-width: 620px) {
   .services li {

@@ -7,9 +7,11 @@ mod tray;
 
 use std::path::PathBuf;
 use std::process::Child;
+#[cfg(windows)]
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::{ManagerExt as _, MacosLauncher};
@@ -34,10 +36,7 @@ pub fn current_lang(app: &AppHandle) -> String {
     app.state::<AppState>().lang.lock().unwrap().clone()
 }
 
-// ---------- project / source dir (config.json in the app config dir) ----------
-//
-// Two modes: {"source_dir": …} runs the stack bundled with the app (~/.multi-php/stack) on the user's source
-// folder; {"project_dir": …} runs an existing multi-php-docker checkout.
+// ---------- bundled stack / source dir (config.json in the app config dir) ----------
 
 fn config_file(app: &AppHandle) -> Option<PathBuf> {
     app.path().app_config_dir().ok().map(|d| d.join("config.json"))
@@ -49,20 +48,21 @@ fn config_path(app: &AppHandle, key: &str) -> Option<PathBuf> {
     Some(PathBuf::from(json.get(key)?.as_str()?))
 }
 
-/// The user's source folder in bundled mode.
+/// The user's source folder.
 pub fn source_dir(app: &AppHandle) -> Option<PathBuf> {
     config_path(app, "source_dir").filter(|d| d.is_dir())
 }
 
-/// Where `docker compose` runs: the installed bundled stack, or the user's checkout.
+/// Where `docker compose` runs: the installed bundled stack.
 pub fn project_dir(app: &AppHandle) -> Option<PathBuf> {
-    let dir = if source_dir(app).is_some() { stack::stack_dir()? } else { config_path(app, "project_dir")? };
+    source_dir(app)?;
+    let dir = stack::stack_dir()?;
     docker::is_project_dir(&dir).then_some(dir)
 }
 
 /// The folder the user works in (opened by "Open folder" / VS Code).
 pub fn work_dir(app: &AppHandle) -> Option<PathBuf> {
-    source_dir(app).or_else(|| project_dir(app))
+    source_dir(app)
 }
 
 fn save_config(app: &AppHandle, key: &str, dir: &std::path::Path) -> Result<(), String> {
@@ -79,18 +79,53 @@ fn install_stack(app: &AppHandle, source: &std::path::Path) -> Result<(), String
     stack::install(&bundled, &target).map_err(|e| format!("stack_install_failed|{e}"))?;
     // Fixed project name: the stack dir's own name ("stack") would be a poor compose project name.
     stack::set_env(&target, &[("SOURCE_DIR", &stack::env_path(source)), ("COMPOSE_PROJECT_NAME", "multi-php")])
-        .map_err(|e| format!("stack_install_failed|{e}"))
-}
+        .map_err(|e| format!("stack_install_failed|{e}"))?;
 
-/// Switching between the bundled stack and a checkout while one runs would clash on container names.
-fn ensure_switch_allowed(app: &AppHandle, to_bundled: bool) -> Result<(), String> {
-    let bundled_now = source_dir(app).is_some();
-    let has_config = project_dir(app).is_some();
-    if has_config && bundled_now != to_bundled && docker::manager_port() == docker::Port::Manager {
-        return Err("stop_stack_first".into());
+    if let Err(error) = ensure_hosts_writer(&target) {
+        eprintln!("hosts protocol setup: {error}");
+        let log = target.join("runtime/hosts.protocol-setup.log");
+        if let Some(parent) = log.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(log, format!("{error}\n"));
     }
     Ok(())
 }
+
+/// Configure HOSTS_FILE and register the OS URL handler from the installed stack, not a source checkout.
+fn ensure_hosts_writer(stack_dir: &std::path::Path) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let script = stack_dir.join("scripts").join("hosts").join("ensure_hosts_env.ps1");
+        let output = Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-WindowStyle",
+                "Hidden",
+                "-File",
+            ])
+            .arg(&script)
+            .output()
+            .map_err(|error| format!("could not launch {}: {error}", script.display()))?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            return Err(format!(
+                "{} exited with {}; {}",
+                script.display(),
+                output.status,
+                if stderr.is_empty() { stdout } else { stderr }
+            ));
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = stack_dir;
+
+    Ok(())
+}
+
 
 // ---------- navigation ----------
 
@@ -99,7 +134,47 @@ fn is_manager_url(url: &Url) -> bool {
 }
 
 fn is_launcher_url(url: &Url) -> bool {
-    url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost")
+    // In dev mode both the launcher and Manager use loopback HTTP URLs; never mistake
+    // the Manager endpoint for the launcher when remembering where to return.
+    if is_manager_url(url) {
+        return false;
+    }
+
+    if url.scheme() == "tauri" || url.host_str() == Some("tauri.localhost") {
+        return true;
+    }
+
+    #[cfg(debug_assertions)]
+    {
+        if matches!(url.scheme(), "http" | "https") {
+            return url.host_str().is_some_and(|host| {
+                host == "localhost"
+                    || host
+                        .parse::<std::net::IpAddr>()
+                        .is_ok_and(|ip| ip.is_loopback())
+            });
+        }
+    }
+
+    false
+}
+
+#[cfg(test)]
+mod navigation_tests {
+    use super::*;
+
+    #[test]
+    fn dev_manager_url_is_not_saved_as_launcher() {
+        let manager = Url::parse(MANAGER_URL).unwrap();
+        assert!(is_manager_url(&manager));
+        assert!(!is_launcher_url(&manager));
+    }
+
+    #[test]
+    fn dev_loopback_launcher_url_is_recognized() {
+        let launcher = Url::parse("http://127.0.0.1:1430/").unwrap();
+        assert!(is_launcher_url(&launcher));
+    }
 }
 
 pub fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
@@ -176,22 +251,8 @@ async fn status(app: AppHandle) -> Status {
     .unwrap()
 }
 
-#[tauri::command]
-async fn pick_project_dir(app: AppHandle) -> Result<Option<String>, String> {
-    let Some(picked) = app.dialog().file().set_title("Stackyard").blocking_pick_folder() else {
-        return Ok(None);
-    };
-    let dir = picked.into_path().map_err(|e| e.to_string())?;
-    if !docker::is_project_dir(&dir) {
-        return Err(format!("not_project_dir|{}", dir.display()));
-    }
-    let check = app.clone();
-    tauri::async_runtime::spawn_blocking(move || ensure_switch_allowed(&check, false)).await.unwrap()?;
-    save_config(&app, "project_dir", &dir)?;
-    Ok(Some(dir.display().to_string()))
-}
 
-/// Bundled mode: the user picks only the folder with their PHP projects.
+/// The user picks the folder with their PHP projects; the stack itself is bundled in the app.
 #[tauri::command]
 async fn pick_source_dir(app: AppHandle) -> Result<Option<String>, String> {
     let Some(picked) = app.dialog().file().set_title("Stackyard").blocking_pick_folder() else {
@@ -203,19 +264,46 @@ async fn pick_source_dir(app: AppHandle) -> Result<Option<String>, String> {
     }
     let handle = app.clone();
     let source = dir.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        ensure_switch_allowed(&handle, true)?;
-        install_stack(&handle, &source)
-    })
+    tauri::async_runtime::spawn_blocking(move || install_stack(&handle, &source))
     .await
     .unwrap()?;
     save_config(&app, "source_dir", &dir)?;
     Ok(Some(dir.display().to_string()))
 }
 
+fn wait_for_docker_engine() -> Result<(), String> {
+    let deadline = Instant::now() + Duration::from_secs(120);
+    let mut consecutive_successes = 0;
+    while Instant::now() < deadline {
+        if docker::docker_running() {
+            consecutive_successes += 1;
+            if consecutive_successes == 2 {
+                return Ok(());
+            }
+        } else {
+            consecutive_successes = 0;
+        }
+        std::thread::sleep(Duration::from_secs(2));
+    }
+
+    Err("docker_engine_timeout".into())
+}
+
+fn ensure_docker_engine() -> Result<(), String> {
+    if !docker::docker_running() {
+        docker::open_docker_desktop()?;
+    }
+    wait_for_docker_engine()
+}
+
+fn recover_docker_engine() -> Result<(), String> {
+    docker::open_docker_desktop()?;
+    wait_for_docker_engine()
+}
+
 #[tauri::command]
 async fn open_docker() -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(docker::open_docker_desktop).await.unwrap()
+    tauri::async_runtime::spawn_blocking(ensure_docker_engine).await.unwrap()
 }
 
 /// Runs one fixed compose action; output lines go to the "compose-log" event. Returns the exit code.
@@ -231,9 +319,33 @@ async fn compose(app: AppHandle, action: String) -> Result<i32, String> {
     let run_action = action.clone();
     let _ = app.emit("compose-log", format!("$ docker {}", docker::compose_args(&action).unwrap().join(" ")));
     let result = tauri::async_runtime::spawn_blocking(move || {
-        docker::run_compose(&dir, &run_action, move |line| {
-            let _ = emitter.emit("compose-log", line);
-        })
+        if !docker::docker_running() {
+            let _ = emitter.emit("compose-log", "Docker engine chưa sẵn sàng; đang mở Docker Desktop và chờ engine…");
+        }
+        ensure_docker_engine()?;
+        let pipe_failure = std::sync::Arc::new(AtomicBool::new(false));
+        let first_pipe_failure = pipe_failure.clone();
+        let first_emitter = emitter.clone();
+        let mut result = docker::run_compose(&dir, &run_action, move |line| {
+            let lower = line.to_ascii_lowercase();
+            if lower.contains("error during connect")
+                && (lower.contains("pipe") || lower.contains("dockerdesktoplinuxengine"))
+            {
+                first_pipe_failure.store(true, Ordering::SeqCst);
+            }
+            let _ = first_emitter.emit("compose-log", line);
+        });
+        let should_recover = result.as_ref().is_ok_and(|code| *code != 0)
+            && (pipe_failure.load(Ordering::SeqCst) || !docker::docker_running());
+        if should_recover {
+            let _ = emitter.emit("compose-log", "Docker engine disconnected; reopening Docker Desktop and retrying once…");
+            recover_docker_engine()?;
+            let retry_emitter = emitter;
+            result = docker::run_compose(&dir, &run_action, move |line| {
+                let _ = retry_emitter.emit("compose-log", line);
+            });
+        }
+        result
     })
     .await
     .unwrap();
@@ -427,6 +539,7 @@ document.addEventListener('click', (event) => {
 fn build_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let opener = app.clone();
     let opener_new = app.clone();
+    let launcher_state = app.clone();
     WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("Stackyard")
         // Started at login: stay in the menu bar / tray until the user opens the window.
@@ -445,6 +558,15 @@ fn build_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         // WKWebView drops clicks on links that open another window (site links, multi-php-hosts:); route them
         // through window.open, which reaches on_new_window below.
         .initialization_script(OPEN_BLANK_LINKS)
+        .on_page_load(move |_window, payload| {
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished)
+                && is_launcher_url(payload.url())
+            {
+                let mut url = payload.url().clone();
+                url.set_query(None);
+                *launcher_state.state::<AppState>().launcher_url.lock().unwrap() = Some(url);
+            }
+        })
         .on_new_window(move |url, _features| {
             let _ = opener_new.opener().open_url(url.as_str(), None::<&str>);
             tauri::webview::NewWindowResponse::Deny
@@ -522,7 +644,6 @@ fn main() {
         .manage(AppState::default())
         .invoke_handler(tauri::generate_handler![
             status,
-            pick_project_dir,
             open_docker,
             compose,
             open_manager,
@@ -548,11 +669,7 @@ fn main() {
                     eprintln!("stack install: {e}");
                 }
             }
-            let window = build_window(&handle)?;
-            *app.state::<AppState>().launcher_url.lock().unwrap() = window.url().ok().map(|mut u| {
-                u.set_query(None);
-                u
-            });
+            build_window(&handle)?;
             tray::build(&handle)?;
             watch_manager(handle);
             Ok(())
