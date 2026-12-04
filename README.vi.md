@@ -1,6 +1,8 @@
 [English](README.md) | [Tiếng Việt](README.vi.md)
 
-# Môi trường phát triển PHP với Docker
+# Stackyard
+
+Môi trường phát triển PHP với Docker.
 
 Repository cung cấp môi trường phát triển cục bộ gồm Nginx, PHP 7.4, PHP 8.0–8.5, MySQL, PostgreSQL, Redis, RabbitMQ, Kafka, Mailpit và MinIO. Các service của môi trường phát triển dùng image local `multi-php-local` (Compose build từ Dockerfile trong repo). Giao diện Server Manager nằm trong `multi-php-local:manager` (frontend được build khi build image). `docker compose up -d` khởi động Server Manager và PHP Controller, đồng thời chạy service một lần `env-init` (tạo `env.json` khi file chưa có, rồi thoát). Nginx, mọi phiên bản PHP (kể cả 8.5) và các service khác dùng Compose profile và mặc định tắt cho đến khi bạn bật chúng. Nginx tự tạo virtual host từ file `env.json` local dựa trên mẫu [`env.example.json`](env.example.json), cho phép chạy nhiều project với domain và phiên bản PHP khác nhau.
 

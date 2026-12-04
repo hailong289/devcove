@@ -307,7 +307,7 @@ pub fn open_terminal(dir: &Path, service: &str) -> Result<(), String> {
         {
             use std::os::windows::process::CommandExt;
             // ponytail: Windows quoting only checked by reading, not run; the quoted sh -c part keeps cmd away from && and >.
-            cmd.raw_arg(format!("/c start \"Multi PHP - {service}\" cmd /k docker compose exec {service} sh -c \"{shell}\""));
+            cmd.raw_arg(format!("/c start \"Stackyard - {service}\" cmd /k docker compose exec {service} sh -c \"{shell}\""));
         }
         cmd.status().is_ok_and(|s| s.success())
     } else {

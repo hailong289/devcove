@@ -1,4 +1,4 @@
-# Multi PHP Desktop (Tauri)
+# Stackyard Desktop (Tauri)
 
 > Trạng thái: **bản đầu (macOS)** đã build được. Windows dùng cùng code, chưa build thử.
 
@@ -30,7 +30,7 @@ Manager vẫn là backend PHP trong `manager_container` (`http://127.0.0.1:8080/
 
 ```
 ┌──────────────────────────────────────────────┐
-│ Chọn thư mục Multi PHP                        │
+│ Chọn thư mục Stackyard                        │
 │ Thư mục chứa docker-compose.yml của repo.     │
 │                                               │
 │ [ /Users/posapp/web                ] [Chọn…]  │
@@ -45,7 +45,7 @@ Manager vẫn là backend PHP trong `manager_container` (`http://127.0.0.1:8080/
 
 ```
 ┌──────────────────────────────────────────────┐
-│ Multi PHP                                     │
+│ Stackyard                                     │
 │                                               │
 │ ● Docker   Đang tắt   [Khởi động Docker]      │
 │ ○ Manager       Chưa chạy    [Khởi động]      │
@@ -82,7 +82,7 @@ Khi Manager sẵn sàng (và người dùng bấm **Mở Manager**, hoặc app m
 ### 4. Menu trên thanh menu / khay
 
 ```
-Multi PHP
+Stackyard
 ├─ Mở Manager
 ├─ Màn hình khởi động
 ├─ Sites ▸                (domain trong env.json, mở bằng trình duyệt)
@@ -161,7 +161,7 @@ desktop/
 
 | Lệnh | Việc |
 | --- | --- |
-| `pick_project_dir()` | Hộp thoại chọn thư mục, kiểm tra có `docker-compose.yml` của Multi PHP rồi lưu |
+| `pick_project_dir()` | Hộp thoại chọn thư mục, kiểm tra có `docker-compose.yml` của Stackyard rồi lưu |
 | `status()` | Thư mục dự án, Docker có cài / đang chạy, cổng 8080 là `closed` \| `manager` \| `other` (gọi `GET /api/session`) |
 | `open_docker()` | Khởi động Docker engine chạy ngầm |
 | `compose(action)` | `action` ∈ `up` \| `build` \| `stop`; chạy trong thư mục dự án, đẩy từng dòng output qua event `compose-log`, trả về mã thoát. Mỗi lúc chỉ một lệnh |

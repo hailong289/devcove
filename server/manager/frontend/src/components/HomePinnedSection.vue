@@ -3,7 +3,6 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import Button from 'primevue/button'
-import Tag from 'primevue/tag'
 import ActionMenu from './ActionMenu.vue'
 import PinButton from './PinButton.vue'
 import ServiceConnectionDialog from './ServiceConnectionDialog.vue'
@@ -23,6 +22,8 @@ import {
 } from '../lib/containerMenus'
 
 const { t } = useI18n()
+// Stack containers from Home (name, label, state, stateText, ip); the pinned ones show as pinned cells.
+const props = defineProps({ stack: { type: Array, default: () => [] } })
 const router = useRouter()
 const mgr = useManager()
 const {
@@ -56,14 +57,6 @@ const menuCtx = computed(() => ({
   mgr,
   onDetails: openConnectionDetails,
 }))
-
-function stateSeverity(state) {
-  if (state === 'running') return 'success'
-  if (state === 'stopped') return 'secondary'
-  if (state === 'error') return 'danger'
-  if (state === 'busy') return 'warn'
-  return 'contrast'
-}
 
 function nginxState() {
   return data.nginx_management?.state || 'not_created'
@@ -320,6 +313,23 @@ function showQuick(item) {
   return !!(item && (!item.disabled || item.loading))
 }
 
+const extras = computed(() => {
+  const pinned = new Set(rows.value.map((row) => row.container))
+  return props.stack.filter((item) => !pinned.has(item.name))
+})
+
+function ipOf(container) {
+  return props.stack.find((item) => item.name === container)?.ip || ''
+}
+
+// Reorder from the cell menu too (drag needs a mouse).
+function moveItems(row, index) {
+  return [
+    { id: 'move-left', label: t('pin.move_left'), disabled: index === 0, run: () => movePin(row.kind, row.id, index - 1) },
+    { id: 'move-right', label: t('pin.move_right'), disabled: index === rows.value.length - 1, run: () => movePin(row.kind, row.id, index + 1) },
+  ]
+}
+
 function runQuick(item) {
   if (!item || item.disabled || item.loading) return
   item.run?.()
@@ -348,152 +358,96 @@ function onDrop(toIndex) {
 </script>
 
 <template>
-  <section
-    class="panel home-pinned"
-    data-tour="home-pinned"
-  >
-    <div class="panel-heading home-pinned-heading">
-      <div>
-        <h2>{{ t('pin.section_title') }}</h2>
-        <p class="status-line">{{ t('pin.section_hint') }}</p>
-      </div>
-      <StartupSequenceSection />
-    </div>
-    <div class="panel-body home-pinned-body">
-      <p v-if="!pins.length" class="empty">{{ t('pin.empty') }}</p>
-      <ul v-else class="home-pinned-list">
-        <li
-          v-for="(row, index) in rows"
-          :key="row.key"
-          class="home-pinned-row"
-          :class="{
-            'is-unavailable': !row.available,
-            'is-dragging': dragKey === row.key,
-          }"
-          @dragover.prevent
-          @drop.prevent="onDrop(index)"
-        >
+  <!-- Home's container dock: pinned containers first (with quick actions), then the rest of the stack. -->
+  <section class="home-dock" data-tour="home-pinned" :aria-label="t('pin.section_title')">
+    <ul class="home-dock-cells">
+      <li
+        v-for="(row, index) in rows"
+        :key="row.key"
+        class="home-dock-cell is-pinned"
+        :class="{ 'is-unavailable': !row.available, 'is-dragging': dragKey === row.key }"
+        @dragover.prevent
+        @drop.prevent="onDrop(index)"
+      >
+        <div class="home-dock-top">
           <span
-            class="home-pinned-handle"
+            class="home-dock-handle"
             role="button"
             tabindex="0"
             :aria-label="t('pin.drag_handle')"
+            :title="t('pin.drag_handle')"
             draggable="true"
             @dragstart="onDragStart(row, $event)"
             @dragend="onDragEnd"
           >
-            ⋮⋮
+            <i class="pi pi-thumbtack" aria-hidden="true" />
           </span>
-          <div class="home-pinned-main">
-            <Tag
-              class="home-pinned-kind"
-              :value="t(`pin.kind_${row.kind}`)"
-              severity="secondary"
+          <strong class="home-dock-name" :title="`${t(`pin.kind_${row.kind}`)}: ${row.label}`">{{ row.label }}</strong>
+          <PinButton :kind="row.kind" :id="row.id" />
+        </div>
+        <span v-if="row.available" class="state-word" :class="`is-${row.state}`">
+          <span class="state-dot" aria-hidden="true" />{{ stateLabel(row.state) }}
+        </span>
+        <span v-else class="state-word is-error"><span class="state-dot" aria-hidden="true" />{{ t('pin.unavailable') }}</span>
+        <code class="home-dock-ip">{{ ipOf(row.container) }}</code>
+        <ContainerStatsBadge v-if="containerStats[row.container]" :stats="containerStats[row.container]" />
+        <div v-if="row.available" class="home-dock-actions">
+          <template v-for="qa in [rowActions(row)]" :key="`${row.key}-qa`">
+            <Button
+              v-if="showQuick(qa.start)"
+              type="button"
+              icon="pi pi-play"
+              text
               rounded
+              size="small"
+              :aria-label="qa.start.label"
+              :title="qa.start.label"
+              :loading="!!qa.start.loading"
+              :disabled="!!qa.start.disabled"
+              @click="runQuick(qa.start)"
             />
-            <div class="home-pinned-meta">
-              <strong :title="row.label">{{ row.label }}</strong>
-              <Tag
-                v-if="row.available"
-                :value="stateLabel(row.state)"
-                :severity="stateSeverity(row.state)"
-                rounded
-              />
-              <Tag
-                v-else
-                :value="t('pin.unavailable')"
-                severity="contrast"
-                rounded
-              />
-              <ContainerStatsBadge
-                v-if="containerStats[row.container]"
-                :stats="containerStats[row.container]"
-              />
-            </div>
-          </div>
-          <div class="home-pinned-actions">
-            <div class="home-pinned-reorder">
-              <Button
-                type="button"
-                icon="pi pi-arrow-up"
-                text
-                rounded
-                size="small"
-                :disabled="index === 0"
-                :aria-label="t('pin.move_up')"
-                @click="movePin(row.kind, row.id, index - 1)"
-              />
-              <Button
-                type="button"
-                icon="pi pi-arrow-down"
-                text
-                rounded
-                size="small"
-                :disabled="index === rows.length - 1"
-                :aria-label="t('pin.move_down')"
-                @click="movePin(row.kind, row.id, index + 1)"
-              />
-            </div>
-            <div class="home-pinned-menu" v-if="row.available">
-              <div
-                v-for="qa in [rowActions(row)]"
-                :key="`${row.key}-qa`"
-                class="home-pinned-quick"
-              >
-                <Button
-                  v-if="showQuick(qa.start)"
-                  type="button"
-                  icon="pi pi-play"
-                  class="home-pinned-act home-pinned-act-start"
-                  rounded
-                  size="small"
-                  severity="success"
-                  :aria-label="qa.start.label"
-                  :title="qa.start.label"
-                  :loading="!!qa.start.loading"
-                  :disabled="!!qa.start.disabled"
-                  @click="runQuick(qa.start)"
-                />
-                <Button
-                  v-if="showQuick(qa.stop)"
-                  type="button"
-                  icon="pi pi-stop"
-                  class="home-pinned-act home-pinned-act-stop"
-                  rounded
-                  size="small"
-                  severity="danger"
-                  :aria-label="qa.stop.label"
-                  :title="qa.stop.label"
-                  :loading="!!qa.stop.loading"
-                  :disabled="!!qa.stop.disabled"
-                  @click="runQuick(qa.stop)"
-                />
-                <Button
-                  v-if="showQuick(qa.restart)"
-                  type="button"
-                  icon="pi pi-refresh"
-                  class="home-pinned-act home-pinned-act-restart"
-                  rounded
-                  size="small"
-                  severity="warn"
-                  :aria-label="qa.restart.label"
-                  :title="qa.restart.label"
-                  :loading="!!qa.restart.loading"
-                  :disabled="!!qa.restart.disabled"
-                  @click="runQuick(qa.restart)"
-                />
-                <ActionMenu
-                  v-if="qa.more.length"
-                  class="home-pinned-act home-pinned-act-details"
-                  :items="qa.more"
-                  :label="t('pin.details')"
-                />
-              </div>
-            </div>
-            <PinButton :kind="row.kind" :id="row.id" />
-          </div>
-        </li>
-      </ul>
+            <Button
+              v-if="showQuick(qa.restart)"
+              type="button"
+              icon="pi pi-refresh"
+              text
+              rounded
+              size="small"
+              :aria-label="qa.restart.label"
+              :title="qa.restart.label"
+              :loading="!!qa.restart.loading"
+              :disabled="!!qa.restart.disabled"
+              @click="runQuick(qa.restart)"
+            />
+            <Button
+              v-if="showQuick(qa.stop)"
+              type="button"
+              icon="pi pi-stop"
+              text
+              rounded
+              size="small"
+              severity="danger"
+              :aria-label="qa.stop.label"
+              :title="qa.stop.label"
+              :loading="!!qa.stop.loading"
+              :disabled="!!qa.stop.disabled"
+              @click="runQuick(qa.stop)"
+            />
+            <ActionMenu compact :items="[...qa.more, ...moveItems(row, index)]" :label="t('pin.details')" />
+          </template>
+        </div>
+      </li>
+      <li v-for="item in extras" :key="item.name" class="home-dock-cell">
+        <div class="home-dock-top">
+          <strong class="home-dock-name">{{ item.label }}</strong>
+        </div>
+        <span class="state-word" :class="`is-${item.state}`"><span class="state-dot" aria-hidden="true" />{{ item.stateText }}</span>
+        <code class="home-dock-ip">{{ item.ip }}</code>
+      </li>
+    </ul>
+    <div class="home-dock-foot">
+      <p class="home-dock-hint">{{ pins.length ? t('pin.dock_hint') : t('pin.empty') }}</p>
+      <StartupSequenceSection />
     </div>
 
     <ServiceConnectionDialog

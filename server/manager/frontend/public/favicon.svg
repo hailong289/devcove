@@ -1,14 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#8892bf"/>
-      <stop offset="1" stop-color="#4f5b93"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FB8B3D"/>
+      <stop offset="1" stop-color="#EC5F0B"/>
     </linearGradient>
   </defs>
   <rect x="64" y="64" width="896" height="896" rx="208" fill="url(#bg)"/>
-  <g stroke-linejoin="round" stroke-width="28">
-    <path d="M512 530 L800 676 L512 822 L224 676 Z" fill="#c5cbe8" stroke="#c5cbe8"/>
-    <path d="M512 406 L800 552 L512 698 L224 552 Z" fill="#e2e5f5" stroke="#4f5b93"/>
-    <path d="M512 262 L800 408 L512 554 L224 408 Z" fill="#ffffff" stroke="#4f5b93"/>
-  </g>
+  <rect x="71" y="71" width="882" height="882" rx="201" fill="none" stroke="#fff" stroke-opacity=".18" stroke-width="14"/>
+  <g transform="translate(148 148) scale(11.375)"><path d="M9.0 39.78 L32 53.06 L32 61.06 L9.0 47.78Z" fill="#FFE4D0"/><path d="M32 53.06 L55.0 39.78 L55.0 47.78 L32 61.06Z" fill="#FFC79E"/><path d="M32 26.5 L55.0 39.78 L32 53.06 L9.0 39.78Z" fill="#fff"/><g stroke="#F08A48" stroke-width="1.2" stroke-linecap="round" fill="none"><path d="M14.00 44.47v4.4"/><path d="M19.00 47.35v4.4"/><path d="M24.00 50.24v4.4"/><path d="M29.00 53.13v4.4"/><path d="M35.00 53.13v4.4"/><path d="M40.00 50.24v4.4"/><path d="M45.00 47.35v4.4"/><path d="M50.00 44.47v4.4"/></g><path d="M9.0 29.78 L32 43.06 L32 51.06 L9.0 37.78Z" fill="#FFE4D0"/><path d="M32 43.06 L55.0 29.78 L55.0 37.78 L32 51.06Z" fill="#FFC79E"/><path d="M32 16.5 L55.0 29.78 L32 43.06 L9.0 29.78Z" fill="#fff"/><g stroke="#F08A48" stroke-width="1.2" stroke-linecap="round" fill="none"><path d="M14.00 34.47v4.4"/><path d="M19.00 37.35v4.4"/><path d="M24.00 40.24v4.4"/><path d="M29.00 43.13v4.4"/><path d="M35.00 43.13v4.4"/><path d="M40.00 40.24v4.4"/><path d="M45.00 37.35v4.4"/><path d="M50.00 34.47v4.4"/></g><path d="M9.0 19.78 L32 33.06 L32 41.06 L9.0 27.78Z" fill="#FFE4D0"/><path d="M32 33.06 L55.0 19.78 L55.0 27.78 L32 41.06Z" fill="#FFC79E"/><path d="M32 6.5 L55.0 19.78 L32 33.06 L9.0 19.78Z" fill="#fff"/><g stroke="#F08A48" stroke-width="1.2" stroke-linecap="round" fill="none"><path d="M14.00 24.47v4.4"/><path d="M19.00 27.35v4.4"/><path d="M24.00 30.24v4.4"/><path d="M29.00 33.13v4.4"/><path d="M35.00 33.13v4.4"/><path d="M40.00 30.24v4.4"/><path d="M45.00 27.35v4.4"/><path d="M50.00 24.47v4.4"/></g></g>
 </svg>

@@ -1,6 +1,8 @@
 [English](README.md) | [Tiếng Việt](README.vi.md)
 
-# PHP Development Environment with Docker
+# Stackyard
+
+PHP development environment with Docker.
 
 This repository provides a local development environment with Nginx, PHP 7.4, PHP 8.0–8.5, MySQL, PostgreSQL, Redis, RabbitMQ, Kafka, Mailpit, and MinIO. Development services use local images named `multi-php-local` (Compose builds them from the Dockerfiles in this repo). The Server Manager UI is `multi-php-local:manager` (the frontend is built when that image is built). `docker compose up -d` starts Server Manager and PHP Controller, and runs the one-shot `env-init` service (it creates `env.json` when that file is missing, then exits). Nginx, every PHP version (including 8.5), and the other services use Compose profiles and stay off until you start them. Nginx generates virtual hosts from a local `env.json` based on [`env.example.json`](env.example.json), allowing multiple projects to use different domains and PHP versions.
 

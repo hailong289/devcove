@@ -29,6 +29,7 @@ import {
   detectFramework,
   joinServerPath,
   splitServerPath,
+  CREATE_COMMANDS,
 } from '../lib/frameworkPaths'
 
 const { t } = useI18n()
@@ -268,6 +269,7 @@ watch(modalOpen, (open) => {
     docRoot.value = 'public'
     gitUrl.value = ''
     gitBranch.value = ''
+    createProject.value = true
     advancedOpen.value = false
     appNameTouched.value = false
     frameworkTouched.value = false
@@ -374,6 +376,12 @@ const summaryRows = computed(() => {
   ]
 })
 
+// A new, empty folder with a known framework can be scaffolded in the site's Terminal right after saving.
+const createProject = ref(true)
+const canCreateProject = computed(
+  () => !editingKey.value && !gitUrl.value.trim() && detected.value?.exists === false && Boolean(CREATE_COMMANDS[frameworkId.value]),
+)
+
 // "Not right? Customize" shows every field; editing a site starts there.
 const advancedOpen = ref(false)
 const ADVANCED_FIELDS = ['app_name', 'php_version', 'web_server', 'server_path', 'git_url', 'ssl_certificate', 'ssl_private_key']
@@ -389,7 +397,7 @@ async function onSubmit() {
     fieldErrors.value = { ...fieldErrors.value, git_url: t('git.invalid_url') }
     return
   }
-  const run = url ? cloneCommand() : ''
+  const run = url ? cloneCommand() : canCreateProject.value && createProject.value ? CREATE_COMMANDS[frameworkId.value] : ''
   const phpId = form.php_version
   const key = await saveServer(editingKey.value ? {} : { framework: frameworkId.value })
   if (!key || !run) return
@@ -694,13 +702,7 @@ onUnmounted(() => window.clearInterval(healthTimer))
       </Message>
     </div>
 
-    <ul v-if="stackItems.length" class="home-stack" :aria-label="t('servers.stack')">
-      <li v-for="item in stackItems" :key="item.name" :class="`is-${item.state}`">
-        <span class="home-stack-name">{{ item.label }}</span>
-        <span class="home-stack-state"><span class="home-stack-dot" aria-hidden="true" />{{ item.stateText }}</span>
-        <code class="home-stack-ip">{{ item.ip }}</code>
-      </li>
-    </ul>
+    <HomePinnedSection :stack="stackItems" />
 
     <DataTable
       v-if="loading"
@@ -921,7 +923,6 @@ onUnmounted(() => window.clearInterval(healthTimer))
       />
     </div>
   </section>
-  <HomePinnedSection />
 
   <Dialog
     :visible="modalOpen"
@@ -946,6 +947,16 @@ onUnmounted(() => window.clearInterval(healthTimer))
             <dd>
               <span :title="row.id === 'folder' ? pathExample : undefined">{{ row.value }}</span>
               <small v-if="row.why">{{ row.why }}</small>
+            </dd>
+          </div>
+          <div v-if="canCreateProject">
+            <dt>{{ t('form.summary_source') }}</dt>
+            <dd>
+              <label class="site-form-create" for="form-create-project">
+                <Checkbox v-model="createProject" binary input-id="form-create-project" />
+                <span>{{ t('form.create_project', { framework: t(`form.framework_${frameworkId}`) }) }}</span>
+              </label>
+              <small>{{ t('form.create_project_why') }}</small>
             </dd>
           </div>
         </dl>

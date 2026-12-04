@@ -21,9 +21,9 @@ pub fn tr(lang: &str, key: &str) -> &'static str {
         "quit" => if en { "Quit" } else { "Thoát" },
         "stop_title" => if en { "Stop stack" } else { "Dừng stack" },
         "stop_message" => if en {
-            "Stop all Multi PHP containers (docker compose stop)? Containers are not removed."
+            "Stop all Stackyard containers (docker compose stop)? Containers are not removed."
         } else {
-            "Dừng toàn bộ container của Multi PHP (docker compose stop)? Container không bị xoá."
+            "Dừng toàn bộ container của Stackyard (docker compose stop)? Container không bị xoá."
         },
         "stop_ok" => if en { "Stop" } else { "Dừng" },
         "cancel" => if en { "Cancel" } else { "Huỷ" },
@@ -126,12 +126,12 @@ pub fn set_status(app: &AppHandle, status: Status) {
         Status::Off => "status_off",
     };
     let _ = tray.set_icon(Some(status_icon(base, status)));
-    let _ = tray.set_tooltip(Some(format!("Multi PHP · {}", tr(&current_lang(app), key))));
+    let _ = tray.set_tooltip(Some(format!("Stackyard · {}", tr(&current_lang(app), key))));
 }
 
 pub fn build(app: &AppHandle) -> tauri::Result<()> {
     let mut tray = TrayIconBuilder::with_id("main")
-        .tooltip("Multi PHP")
+        .tooltip("Stackyard")
         .menu(&menu(app, &current_lang(app))?)
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| match event.id().as_ref() {

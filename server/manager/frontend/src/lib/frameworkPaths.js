@@ -19,6 +19,18 @@ export const LOG_PRESETS = {
   custom: '',
 }
 
+/** Shell command that scaffolds a new project in the (empty) current directory. */
+export const CREATE_COMMANDS = {
+  laravel: 'composer create-project --no-interaction laravel/laravel .',
+  symfony: 'composer create-project --no-interaction symfony/skeleton .',
+  wordpress: 'curl -fsSL https://wordpress.org/latest.tar.gz | tar xz --strip-components=1',
+  codeigniter: 'composer create-project --no-interaction codeigniter4/appstarter .',
+  yii: 'composer create-project --no-interaction yiisoft/yii2-app-basic .',
+  cakephp: 'composer create-project --no-interaction cakephp/app .',
+  slim: 'composer create-project --no-interaction slim/slim-skeleton .',
+  drupal: 'composer create-project --no-interaction drupal/recommended-project .',
+}
+
 /** @type {FrameworkPreset[]} */
 export const FRAMEWORK_PRESETS = [
   { id: 'laravel', suffix: '/public' },
