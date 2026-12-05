@@ -572,8 +572,14 @@ PHP;
             [204, 304, 404],
         ) !== null;
         DockerLiveState::resetCache();
+        if ($stopped) {
+            return true;
+        }
 
-        return $stopped;
+        // Docker may close the response after stopping the container; confirm the live state before failing.
+        $state = DockerLiveState::stateFor($name);
+
+        return $state === 'stopped' || $state === 'not_created';
     }
 
     public static function restartNamedContainer(string $name): bool
