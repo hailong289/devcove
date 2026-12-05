@@ -573,13 +573,7 @@ PHP;
         ) !== null;
         DockerLiveState::resetCache();
 
-        if (!$stopped) {
-            return false;
-        }
-
-        $state = DockerLiveState::stateFor($name);
-
-        return $state === null || $state === 'stopped' || $state === 'not_created';
+        return $stopped;
     }
 
     public static function restartNamedContainer(string $name): bool

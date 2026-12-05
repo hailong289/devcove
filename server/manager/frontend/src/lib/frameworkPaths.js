@@ -55,7 +55,7 @@ const PREPARE_RUNTIME_DIRS = {
 
 function grantRuntimePermissions(directories) {
   const list = directories.join(' ')
-  return `for dir in ${list}; do if [ -d "$dir" ]; then (chown -R www-data:www-data "$dir" 2>/dev/null && chmod -R ug+rwX "$dir" 2>/dev/null) || chmod -R a+rwX "$dir"; fi; done`
+  return `for dir in ${list}; do if [ -d "$dir" ]; then chown -R www-data:www-data "$dir" 2>/dev/null || true; chmod -R a+rwX "$dir" || exit 1; fi; done`
 }
 
 export const CREATE_COMMANDS = Object.fromEntries(

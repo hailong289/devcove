@@ -39,10 +39,7 @@ final class ContainerControl
         if ($action === 'start' || $action === 'restart') {
             return $state === 'running' ? 'running' : null;
         }
-        if ($state === 'running') {
-            return null;
-        }
-
+        // A successful Engine stop response is authoritative; the live list can briefly lag behind it.
         return $state === 'not_created' ? 'not_created' : 'stopped';
     }
 

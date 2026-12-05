@@ -380,7 +380,12 @@ const summaryRows = computed(() => {
 // A new, empty folder with a known framework can be scaffolded in the site's Terminal right after saving.
 const createProject = ref(true)
 const canCreateProject = computed(
-  () => !editingKey.value && !gitUrl.value.trim() && detected.value?.exists === false && Boolean(CREATE_COMMANDS[frameworkId.value]),
+  () =>
+    !editingKey.value &&
+    !gitUrl.value.trim() &&
+    detected.value?.exists === false &&
+    Boolean(CREATE_COMMANDS[frameworkId.value]) &&
+    phpServiceState(form.php_version) === 'running',
 )
 
 // "Not right? Customize" shows every field; editing a site starts there.
@@ -391,15 +396,29 @@ watch(fieldErrors, (errors) => {
 })
 
 async function waitForPhpContainer(service) {
-  const currentState = phpServiceState(service)
-  if (currentState !== 'running') {
-    if (!['stopped', 'not_created', 'error'].includes(currentState)) return false
-    const actionSucceeded = await phpAction(service, currentState === 'stopped' ? 'start' : 'create')
-    if (!actionSucceeded) return false
+  let state = phpServiceState(service)
+  if (state === 'not_created' || state === 'error') {
+    if (!(await phpAction(service, 'create'))) return false
+
+    const createDeadline = Date.now() + 30_000
+    while (Date.now() < createDeadline) {
+      state = phpServiceState(service)
+      if (state !== 'not_created' && state !== 'busy') break
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+    }
+    state = phpServiceState(service)
+    if (state === 'running') return true
+    if (state !== 'stopped') return false
   }
 
-  const deadline = Date.now() + 120_000
-  while (Date.now() < deadline) {
+  if (state === 'stopped') {
+    if (!(await phpAction(service, 'start'))) return false
+  } else if (state !== 'running') {
+    return false
+  }
+
+  const startDeadline = Date.now() + 120_000
+  while (Date.now() < startDeadline) {
     if (phpServiceState(service) === 'running') return true
     await new Promise((resolve) => setTimeout(resolve, 1000))
   }
