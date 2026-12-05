@@ -888,13 +888,13 @@ export function useManager() {
       if (!(await confirmDialog(t('services.delete_confirm', {
             service: target?.label || service,
             container: target?.container || service,
-          }), { acceptLabel: t('action.delete'), rejectLabel: t('action.cancel'), acceptSeverity: 'danger' }))) return
+          }), { acceptLabel: t('action.delete'), rejectLabel: t('action.cancel'), acceptSeverity: 'danger' }))) return false
     }
     if (action === 'delete-image') {
       if (!(await confirmDialog(t('services.delete_image_confirm', {
             service: target?.label || service,
             image: target?.image || service,
-          }), { acceptLabel: t('action.delete'), rejectLabel: t('action.cancel'), acceptSeverity: 'danger' }))) return
+          }), { acceptLabel: t('action.delete'), rejectLabel: t('action.cancel'), acceptSeverity: 'danger' }))) return false
     }
     pendingAction.value = { kind: 'php', service, action }
     try {
@@ -903,7 +903,7 @@ export function useManager() {
       if (result.php_controllers) data.php_controllers = result.php_controllers
       if (action === 'delete' || action === 'delete-image') {
         await loadPhpScreen({ silent: true })
-        return
+        return true
       }
       await waitForPullProgress({
         runtime: 'php',
@@ -911,8 +911,10 @@ export function useManager() {
         action,
         label: target?.label || service,
       })
+      return action === 'start' || (pullProgress.value?.state !== 'error' && !pullProgress.value?.failed)
     } catch (error) {
       showToast('failure', translateApiError(error))
+      return false
     } finally {
       pendingAction.value = null
     }

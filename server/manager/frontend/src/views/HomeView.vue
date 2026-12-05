@@ -59,6 +59,7 @@ const {
   nginxStatusOk,
   isPending,
   phpServiceState,
+  phpAction,
   stateLabel,
   siteUrl,
   readinessKey,
@@ -389,6 +390,22 @@ watch(fieldErrors, (errors) => {
   if (ADVANCED_FIELDS.some((field) => errors?.[field])) advancedOpen.value = true
 })
 
+async function waitForPhpContainer(service) {
+  const currentState = phpServiceState(service)
+  if (currentState !== 'running') {
+    if (!['stopped', 'not_created', 'error'].includes(currentState)) return false
+    const actionSucceeded = await phpAction(service, currentState === 'stopped' ? 'start' : 'create')
+    if (!actionSucceeded) return false
+  }
+
+  const deadline = Date.now() + 120_000
+  while (Date.now() < deadline) {
+    if (phpServiceState(service) === 'running') return true
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+  }
+  return phpServiceState(service) === 'running'
+}
+
 async function onSubmit() {
   form.domain_name = String(form.domain_name || '').trim().toLowerCase()
   syncServerPathFromParts()
@@ -401,12 +418,14 @@ async function onSubmit() {
   const phpId = form.php_version
   const key = await saveServer(editingKey.value ? {} : { framework: frameworkId.value })
   if (!key || !run) return
-  if (phpServiceState(phpId) !== 'running') {
-    // The readiness dialog stays open with its Start PHP button; the clone needs the PHP container.
+
+  readinessKey.value = ''
+  if (!(await waitForPhpContainer(phpId))) {
+    readinessKey.value = key
     showToast('failure', t('git.php_not_running', { command: run }))
     return
   }
-  readinessKey.value = ''
+
   router.push({ name: 'terminal', params: { serverKey: key }, query: { run } })
 }
 

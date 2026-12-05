@@ -242,9 +242,17 @@ async function run(actions) {
 async function pickDir() {
   $('pick-error').hidden = true
   pickError = null
+  const reconcileRunningStack =
+    !!status?.docker_running && (status.services || []).some((service) => service.state === 'running')
   try {
     const dir = await invoke('pick_source_dir')
-    if (dir) await refresh()
+    if (dir && reconcileRunningStack) {
+      // Running containers keep their old bind mount after SOURCE_DIR changes in .env.
+      // `up -d` recreates only services whose configuration (including mounts) changed.
+      await run(['up'])
+    } else if (dir) {
+      await refresh()
+    }
   } catch (error) {
     $('pick').hidden = false
     $('main').hidden = true

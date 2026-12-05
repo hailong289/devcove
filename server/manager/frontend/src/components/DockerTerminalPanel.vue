@@ -204,7 +204,10 @@ function flushWriteQueue() {
     at += chunk.length
   }
   writeQueue = []
-  term.write(merged)
+  const followOutput = term.buffer.active.viewportY >= term.buffer.active.baseY
+  term.write(merged, () => {
+    if (followOutput) term?.scrollToBottom()
+  })
 }
 
 function queueTerminalWrite(bytes) {
@@ -372,6 +375,7 @@ async function flushInput() {
 // Ctrl+U clears whatever is half-typed so the command runs alone.
 function runQuickCommand(cmd) {
   if (status.value !== 'ready') return
+  term?.scrollToBottom()
   queueInput(`\x15${cmd}\r`)
   term?.focus()
 }
