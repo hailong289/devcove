@@ -20,7 +20,7 @@ export const LOG_PRESETS = {
 }
 
 /** Shell command that scaffolds a new project in the (empty) current directory. */
-export const CREATE_COMMANDS = {
+const CREATE_COMMANDS_BASE = {
   laravel: 'composer create-project --no-interaction laravel/laravel .',
   symfony: 'composer create-project --no-interaction symfony/skeleton .',
   wordpress: 'curl -fsSL https://wordpress.org/latest.tar.gz | tar xz --strip-components=1',
@@ -30,6 +30,41 @@ export const CREATE_COMMANDS = {
   slim: 'composer create-project --no-interaction slim/slim-skeleton .',
   drupal: 'composer create-project --no-interaction drupal/recommended-project .',
 }
+
+const RUNTIME_DIRS = {
+  laravel: ['storage', 'bootstrap/cache', 'database'],
+  symfony: ['var'],
+  wordpress: ['wp-content/uploads'],
+  codeigniter: ['writable'],
+  yii: ['runtime', 'web/assets'],
+  cakephp: ['tmp', 'logs'],
+  slim: ['var'],
+  drupal: ['web/sites/default/files'],
+}
+
+const PREPARE_RUNTIME_DIRS = {
+  laravel: 'mkdir -p storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache database && touch database/database.sqlite',
+  symfony: 'mkdir -p var/cache var/log',
+  wordpress: 'mkdir -p wp-content/uploads',
+  codeigniter: 'mkdir -p writable/cache writable/logs writable/session writable/uploads',
+  yii: 'mkdir -p runtime web/assets',
+  cakephp: 'mkdir -p tmp/cache/models tmp/cache/persistent tmp/cache/views logs',
+  slim: 'mkdir -p var',
+  drupal: 'mkdir -p web/sites/default/files',
+}
+
+function grantRuntimePermissions(directories) {
+  const list = directories.join(' ')
+  return `for dir in ${list}; do if [ -d "$dir" ]; then (chown -R www-data:www-data "$dir" 2>/dev/null && chmod -R ug+rwX "$dir" 2>/dev/null) || chmod -R a+rwX "$dir"; fi; done`
+}
+
+export const CREATE_COMMANDS = Object.fromEntries(
+  Object.entries(CREATE_COMMANDS_BASE).map(([framework, command]) => {
+    const prepare = PREPARE_RUNTIME_DIRS[framework]
+    const permissions = grantRuntimePermissions(RUNTIME_DIRS[framework] || [])
+    return [framework, [command, prepare, permissions].filter(Boolean).join(' && ')]
+  }),
+)
 
 /** @type {FrameworkPreset[]} */
 export const FRAMEWORK_PRESETS = [
@@ -49,16 +84,6 @@ const KNOWN_DOC_ROOTS = ['webroot', 'public', 'web']
 
 export function frameworkById(id) {
   return FRAMEWORK_PRESETS.find((item) => item.id === id) || FRAMEWORK_PRESETS[FRAMEWORK_PRESETS.length - 1]
-}
-
-/** App folder name from form app_name (fallback slug). */
-export function appFolderName(appName, fallback = 'my-app') {
-  const raw = String(appName || '').trim()
-  if (!raw) return fallback
-  const cleaned = raw
-    .replace(/[^a-zA-Z0-9._-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-  return cleaned || fallback
 }
 
 /**
