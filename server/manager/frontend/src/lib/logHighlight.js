@@ -69,3 +69,14 @@ export function filterLog(content, { level = 'all', query = '' } = {}) {
   )
   return { text: kept.map((record) => record.lines.join('\n')).join('\n'), shown: kept.length, total: records.length }
 }
+
+// A followed log stays open for hours; keep only the tail so the page doesn't grow without bound.
+const FOLLOW_MAX_CHARS = 500_000
+
+/** Append streamed text, dropping whole lines from the front past FOLLOW_MAX_CHARS. */
+export function appendLog(previous, chunk, max = FOLLOW_MAX_CHARS) {
+  const content = `${previous || ''}${chunk || ''}`
+  if (content.length <= max) return content
+  const cut = content.indexOf('\n', content.length - max)
+  return cut === -1 ? content.slice(-max) : content.slice(cut + 1)
+}

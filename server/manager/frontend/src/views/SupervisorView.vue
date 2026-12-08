@@ -30,6 +30,7 @@ import ToggleSwitch from 'primevue/toggleswitch'
 import { apiGet, apiRelativeUrl, apiSend } from '../api'
 import { useManager } from '../composables/useManager'
 import { confirmDialog } from '../lib/confirm'
+import { appendLog } from '../lib/logHighlight'
 import PinButton from '../components/PinButton.vue'
 
 const MonacoEditor = defineAsyncComponent(() => import('../components/MonacoEditor.vue'))
@@ -333,7 +334,7 @@ async function clearSelectedLog() {
 
 function applyLogFollow(payload, mode) {
   const previous = String(details.value?.log?.content || '')
-  const content = mode === 'append' ? previous + (payload.content || '') : payload.content || ''
+  const content = mode === 'append' ? appendLog(previous, payload.content) : payload.content || ''
   details.value = {
     ...(details.value || {}),
     log: {

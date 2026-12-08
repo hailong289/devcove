@@ -91,7 +91,7 @@ FROM php:{$tag}
 COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
 
 RUN apk add --no-cache \\
-        git curl unzip supervisor \\
+        bash git curl unzip supervisor \\
         freetype libjpeg-turbo libpng libzip libxml2 oniguruma libpq \\
     && apk add --no-cache --virtual .php-build \\
         \$PHPIZE_DEPS \\

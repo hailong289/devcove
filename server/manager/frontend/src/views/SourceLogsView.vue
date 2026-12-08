@@ -11,7 +11,7 @@ import { apiGet, apiRelativeUrl, apiSend } from '../api'
 import { useManager } from '../composables/useManager'
 import { confirmDialog } from '../lib/confirm'
 import { FRAMEWORK_PRESETS, LOG_PRESETS } from '../lib/frameworkPaths'
-import { filterLog, highlightLog } from '../lib/logHighlight'
+import { appendLog, filterLog, highlightLog } from '../lib/logHighlight'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -127,7 +127,7 @@ function stopFollow() {
 
 function applyFollow(payload, mode) {
   const prev = log.value || { available: true, content: '', updated_at: '', size: 0 }
-  const content = mode === 'append' ? `${prev.content || ''}${payload.content || ''}` : payload.content || ''
+  const content = mode === 'append' ? appendLog(prev.content, payload.content) : payload.content || ''
   log.value = {
     available: true,
     content,

@@ -6,7 +6,7 @@ COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
 # Runtime libraries stay. Compilers are installed in a virtual package and removed
 # in this same layer, so they are not part of the image.
 RUN apk add --no-cache \
-        curl unzip \
+        bash curl unzip \
         freetype libjpeg-turbo libpng libzip libxml2 \
     && apk add --no-cache --virtual .php-build \
         $PHPIZE_DEPS \
