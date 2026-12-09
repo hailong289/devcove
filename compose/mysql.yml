@@ -3,8 +3,8 @@ services:
     image: multi-php-local:mysql
     profiles: ["mysql"]
     build:
-      context: .
-      dockerfile: ./docker_files/mysql.Dockerfile
+      context: ./docker_files
+      dockerfile: mysql.Dockerfile
     container_name: mysql_container
     environment:
       MYSQL_ALLOW_EMPTY_PASSWORD: "yes"  # Cho phép mật khẩu trống cho root

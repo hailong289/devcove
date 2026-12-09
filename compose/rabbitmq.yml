@@ -3,8 +3,8 @@ services:
     profiles: ["rabbitmq"]
     image: multi-php-local:rabbitmq-3-management
     build:
-      context: .
-      dockerfile: ./docker_files/rabbitMQ.Dockerfile
+      context: ./docker_files
+      dockerfile: rabbitMQ.Dockerfile
     container_name: rabbitmq_container
     ports:
       - "${RABBITMQ_HOST_PORT:-5672}:5672"

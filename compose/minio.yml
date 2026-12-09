@@ -3,8 +3,8 @@ services:
     image: multi-php-local:minio
     profiles: ["minio"]
     build:
-      context: .
-      dockerfile: ./docker_files/minio.Dockerfile
+      context: ./docker_files
+      dockerfile: minio.Dockerfile
     container_name: minio_container
     hostname: minio
     command: server /data --console-address ":9001"

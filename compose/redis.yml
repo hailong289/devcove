@@ -3,8 +3,8 @@ services:
     profiles: ["redis"]
     image: multi-php-local:redis-alpine
     build:
-      context: .
-      dockerfile: ./docker_files/redis.Dockerfile
+      context: ./docker_files
+      dockerfile: redis.Dockerfile
     container_name: redis_container
     volumes:
       - redis-data:/data

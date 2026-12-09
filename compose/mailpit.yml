@@ -3,8 +3,8 @@ services:
     image: multi-php-local:mailpit
     profiles: ["mailpit"]
     build:
-      context: .
-      dockerfile: ./docker_files/mailpit.Dockerfile
+      context: ./docker_files
+      dockerfile: mailpit.Dockerfile
     container_name: mailpit_container
     hostname: mailpit
     ports:

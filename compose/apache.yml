@@ -3,8 +3,8 @@ services:
     image: multi-php-local:apache
     profiles: ["apache"]
     build:
-      context: .
-      dockerfile: ./docker_files/apache.Dockerfile
+      context: ./docker_files
+      dockerfile: apache.Dockerfile
     container_name: apache_container
     # Own ports, so it can run next to Nginx (80/443). To use Apache alone, stop Nginx and set 80/443 here.
     ports:

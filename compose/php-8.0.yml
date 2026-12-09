@@ -3,8 +3,8 @@ services:
     profiles: ["php-8.0"]
     image: multi-php-local:php-8.0
     build:
-      context: .
-      dockerfile: ./docker_files/php8.0.Dockerfile
+      context: ./docker_files
+      dockerfile: php8.0.Dockerfile
     container_name: php8.0_container
     volumes:
       - ${SOURCE_DIR:-./server/source}:/var/www/source

@@ -3,8 +3,8 @@ services:
     image: multi-php-local:kafka
     profiles: ["kafka"]
     build:
-      context: .
-      dockerfile: ./docker_files/kafka.Dockerfile
+      context: ./docker_files
+      dockerfile: kafka.Dockerfile
     container_name: kafka_container
     hostname: kafka
     environment:

@@ -3,8 +3,8 @@ services:
     profiles: ["php-7.4"]
     image: multi-php-local:php-7.4
     build:
-      context: .
-      dockerfile: ./docker_files/php7.Dockerfile
+      context: ./docker_files
+      dockerfile: php7.Dockerfile
     container_name: php7.4_container
     volumes:
       - ${SOURCE_DIR:-./server/source}:/var/www/source

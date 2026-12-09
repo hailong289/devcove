@@ -3,8 +3,8 @@ services:
     image: multi-php-local:postgres
     profiles: ["postgres"]
     build:
-      context: .
-      dockerfile: ./docker_files/postgres.Dockerfile
+      context: ./docker_files
+      dockerfile: postgres.Dockerfile
     container_name: postgres_container
     environment:
       POSTGRES_USER: postgres
