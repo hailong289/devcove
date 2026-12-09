@@ -1,53 +1,33 @@
 <script setup>
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Popover from 'primevue/popover'
-import Checkbox from 'primevue/checkbox'
 import Column from 'primevue/column'
 import DataTable from 'primevue/datatable'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
-import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import Tag from 'primevue/tag'
 import ActionMenu from '../components/ActionMenu.vue'
 import SiteTunnelDialog from '../components/SiteTunnelDialog.vue'
+import ServerFormDialog from '../components/ServerFormDialog.vue'
 import { useManager } from '../composables/useManager'
 import HomePinnedSection from '../components/HomePinnedSection.vue'
-import DomainNameCombobox from '../components/DomainNameCombobox.vue'
 import { apiGet, apiSend } from '../api'
 import { confirmDialog } from '../lib/confirm'
-import {
-  FRAMEWORK_PRESETS,
-  SOURCE_PREFIX,
-  buildDocRoot,
-  buildProjectDir,
-  buildServerPath,
-  detectFramework,
-  joinServerPath,
-  splitServerPath,
-  CREATE_COMMANDS,
-} from '../lib/frameworkPaths'
+import { SOURCE_PREFIX } from '../lib/frameworkPaths'
 
 const { t } = useI18n()
 const router = useRouter()
 const {
   loading,
   busy,
-  modalOpen,
-  editingKey,
   fieldErrors,
   data,
-  form,
   serverEntries,
-  versionLabel,
-  openAddModal,
-  closeModal,
-  startEdit,
-  saveServer,
   showToast,
   deleteServer,
   regenerateSsl,
@@ -59,15 +39,13 @@ const {
   nginxStatusOk,
   isPending,
   phpServiceState,
-  phpAction,
   stateLabel,
   siteUrl,
-  readinessKey,
   translateApiError,
   applyBootstrap,
 } = useManager()
 
-const frameworkId = ref('laravel')
+const serverDialog = ref(null)
 const siteHealth = ref({})
 // One shared popover for the "IP" toolbar button; ipItem is the row it was opened from.
 const ipPopover = ref(null)
@@ -97,9 +75,6 @@ async function copyIp(ip) {
   }
 }
 let healthTimer = 0
-const pathTouched = ref(false)
-const projectDir = ref('')
-const docRoot = ref('public')
 
 function openTerminal(item) {
   router.push({ name: 'terminal', params: { serverKey: item.key } })
@@ -127,45 +102,7 @@ function serverPhpRunning(server) {
   return serverPhpState(server) === 'running'
 }
 
-const sourcePrefix = computed(() => SOURCE_PREFIX)
-
 const nginxReloadAvailable = computed(() => data.nginx_management?.state === 'running')
-
-const frameworkHint = computed(() => {
-  const key = `form.framework_hint.${frameworkId.value}`
-  const translated = t(key)
-  return translated === key ? t('form.framework_hint.custom') : translated
-})
-
-const pathExample = computed(() => {
-  const joined = joinServerPath(projectDir.value, docRoot.value)
-  if (joined) return joined
-  if (frameworkId.value === 'custom') return form.server_path || '—'
-  return buildServerPath(sourcePrefix.value, form.app_name, frameworkId.value) || '—'
-})
-
-const hostExample = computed(() => {
-  const joined = joinServerPath(projectDir.value, docRoot.value)
-  const container =
-    joined ||
-    (frameworkId.value === 'custom'
-      ? form.server_path
-      : buildServerPath(sourcePrefix.value, form.app_name, frameworkId.value)) ||
-    ''
-  return String(container).replace(/^\/var\/www\//, '') || '—'
-})
-
-const webServerOptions = [
-  { label: 'Nginx', value: 'nginx' },
-  { label: 'Apache', value: 'apache' },
-]
-
-const phpOptions = computed(() =>
-  Object.entries(data.php_versions || {}).map(([id, cfg]) => ({
-    label: versionLabel(cfg),
-    value: id,
-  })),
-)
 
 // Local plus each environment that has a URL; empty when none is set up (no switch shown).
 function targetOptions(server) {
@@ -218,238 +155,16 @@ function removeRemote(index) {
   envForm.remotes.splice(index, 1)
 }
 
-const frameworkOptions = computed(() =>
-  FRAMEWORK_PRESETS.map((item) => ({
-    label: t(`form.framework_${item.id}`),
-    value: item.id,
-  })),
-)
-
-function syncServerPathFromParts() {
-  form.server_path = joinServerPath(projectDir.value, docRoot.value)
-}
-
-function applyFrameworkPath({ force = false } = {}) {
-  if (frameworkId.value === 'custom') return
-  if (pathTouched.value && !force) return
-  projectDir.value = buildProjectDir(sourcePrefix.value, form.app_name)
-  docRoot.value = buildDocRoot(frameworkId.value)
-  syncServerPathFromParts()
-}
-
-function onFrameworkChange() {
-  pathTouched.value = false
-  applyFrameworkPath({ force: true })
-}
-
-function onPathPartsInput() {
-  pathTouched.value = true
-  frameworkId.value = 'custom'
-  syncServerPathFromParts()
-}
-
 function openAdd() {
-  frameworkId.value = 'laravel'
-  pathTouched.value = false
-  openAddModal()
-  form.php_version = newestRunningPhp() || form.php_version
-  applyFrameworkPath({ force: true })
+  serverDialog.value?.openAdd()
 }
 
 function openEdit(key) {
-  startEdit(key)
-  frameworkId.value = detectFramework(form.server_path, sourcePrefix.value)
-  pathTouched.value = frameworkId.value === 'custom'
-  const parts = splitServerPath(form.server_path)
-  projectDir.value = parts.projectDir
-  docRoot.value = parts.docRoot
-  advancedOpen.value = true
+  serverDialog.value?.openEdit(key)
 }
-
-watch(modalOpen, (open) => {
-  if (!open) {
-    frameworkId.value = 'laravel'
-    pathTouched.value = false
-    projectDir.value = ''
-    docRoot.value = 'public'
-    gitUrl.value = ''
-    gitBranch.value = ''
-    createProject.value = true
-    advancedOpen.value = false
-    appNameTouched.value = false
-    frameworkTouched.value = false
-    phpPicked.value = false
-    detected.value = null
-  }
-})
-
-watch(
-  [() => form.app_name, () => form.php_version, frameworkId],
-  () => {
-    if (!modalOpen.value) return
-    applyFrameworkPath()
-  },
-)
 
 function isSslEnabled(server) {
   return server?.ssl_enabled === true || server?.SSL_ENABLED === true
-}
-
-async function onSslFile(kind, event) {
-  const file = event.target.files?.[0]
-  const text = file ? await file.text() : ''
-  if (kind === 'cert') form.ssl_certificate = text
-  else form.ssl_private_key = text
-}
-
-// Optional repo cloned into the new site's folder through its terminal (git and composer live in the PHP image).
-const gitUrl = ref('')
-const gitBranch = ref('')
-const GIT_URL = /^(https?:\/\/|ssh:\/\/|git@[\w.-]+:)\S+$/
-const shellQuote = (value) => `'${value.replace(/'/g, `'\\''`)}'`
-
-function cloneCommand() {
-  const branch = gitBranch.value.trim()
-  return `git clone ${branch ? `--branch ${shellQuote(branch)} ` : ''}-- ${shellQuote(gitUrl.value.trim())} . && if [ -f composer.json ]; then composer install; fi`
-}
-
-// The app name follows the domain's first label until the user types one.
-const appNameTouched = ref(false)
-watch(
-  () => form.domain_name,
-  (domain) => {
-    if (!modalOpen.value || editingKey.value || appNameTouched.value) return
-    form.app_name = String(domain || '').trim().toLowerCase().split('.')[0].replace(/[^a-z0-9_-]+/g, '-').replace(/^[-_]+/, '').slice(0, 64)
-  },
-)
-
-// Add mode only asks for the domain: framework comes from marker files in server/source/<app name>
-// (until the user picks one), PHP from the newest running version. The summary says why.
-const frameworkTouched = ref(false)
-const detected = ref(null)
-let detectTimer = 0
-watch(
-  () => [modalOpen.value, form.app_name],
-  ([open, name]) => {
-    clearTimeout(detectTimer)
-    if (!open || editingKey.value) return
-    detectTimer = setTimeout(async () => {
-      try {
-        const result = await apiGet(`/api/sources/detect?folder=${encodeURIComponent(name || '')}`)
-        if (form.app_name !== name) return
-        detected.value = result
-        if (result.framework && !frameworkTouched.value && result.framework !== frameworkId.value) {
-          frameworkId.value = result.framework
-          onFrameworkChange()
-        }
-      } catch {
-        detected.value = null
-      }
-    }, 250)
-  },
-)
-
-const phpVersionNumber = (id) => String(id).replace(/^php-/, '')
-function newestRunningPhp() {
-  return Object.keys(data.php_versions || {})
-    .filter((id) => phpServiceState(id) === 'running')
-    .sort((x, y) => phpVersionNumber(y).localeCompare(phpVersionNumber(x), undefined, { numeric: true }))[0]
-}
-const phpPicked = ref(false)
-
-const summaryRows = computed(() => {
-  const marker = !frameworkTouched.value && detected.value?.marker
-  const frameworkWhy = frameworkTouched.value
-    ? t('form.reason_chosen')
-    : marker
-      ? t('form.reason_marker', { file: marker })
-      : detected.value && !detected.value.exists
-        ? t('form.reason_new_folder')
-        : t('form.reason_default')
-  const php = data.php_versions?.[form.php_version]
-  return [
-    { id: 'framework', label: t('form.framework'), value: t(`form.framework_${frameworkId.value}`), why: frameworkWhy },
-    {
-      id: 'php',
-      label: 'PHP',
-      value: php ? versionLabel(php) : form.php_version,
-      why: phpPicked.value ? t('form.reason_chosen') : form.php_version === newestRunningPhp() ? t('form.reason_php_running') : t('form.reason_default'),
-    },
-    { id: 'web', label: t('form.web_server'), value: form.web_server === 'apache' ? 'Apache' : 'Nginx', why: '' },
-    { id: 'https', label: 'HTTPS', value: form.ssl_enabled ? t('form.https_on') : t('form.https_off'), why: form.ssl_enabled ? t('form.reason_ssl_local') : '' },
-    { id: 'folder', label: t('form.summary_folder'), value: hostExample.value, why: '' },
-  ]
-})
-
-// A new, empty folder with a known framework can be scaffolded in the site's Terminal right after saving.
-const createProject = ref(true)
-const canCreateProject = computed(
-  () =>
-    !editingKey.value &&
-    !gitUrl.value.trim() &&
-    detected.value?.exists === false &&
-    Boolean(CREATE_COMMANDS[frameworkId.value]) &&
-    phpServiceState(form.php_version) === 'running',
-)
-
-// "Not right? Customize" shows every field; editing a site starts there.
-const advancedOpen = ref(false)
-const ADVANCED_FIELDS = ['app_name', 'php_version', 'web_server', 'server_path', 'git_url', 'ssl_certificate', 'ssl_private_key']
-watch(fieldErrors, (errors) => {
-  if (ADVANCED_FIELDS.some((field) => errors?.[field])) advancedOpen.value = true
-})
-
-async function waitForPhpContainer(service) {
-  let state = phpServiceState(service)
-  if (state === 'not_created' || state === 'error') {
-    if (!(await phpAction(service, 'create'))) return false
-
-    const createDeadline = Date.now() + 30_000
-    while (Date.now() < createDeadline) {
-      state = phpServiceState(service)
-      if (state !== 'not_created' && state !== 'busy') break
-      await new Promise((resolve) => setTimeout(resolve, 1000))
-    }
-    state = phpServiceState(service)
-    if (state === 'running') return true
-    if (state !== 'stopped') return false
-  }
-
-  if (state === 'stopped') {
-    if (!(await phpAction(service, 'start'))) return false
-  } else if (state !== 'running') {
-    return false
-  }
-
-  const startDeadline = Date.now() + 120_000
-  while (Date.now() < startDeadline) {
-    if (phpServiceState(service) === 'running') return true
-    await new Promise((resolve) => setTimeout(resolve, 1000))
-  }
-  return phpServiceState(service) === 'running'
-}
-
-async function onSubmit() {
-  form.domain_name = String(form.domain_name || '').trim().toLowerCase()
-  syncServerPathFromParts()
-  const url = editingKey.value ? '' : gitUrl.value.trim()
-  if (url && !GIT_URL.test(url)) {
-    fieldErrors.value = { ...fieldErrors.value, git_url: t('git.invalid_url') }
-    return
-  }
-  const run = url ? cloneCommand() : canCreateProject.value && createProject.value ? CREATE_COMMANDS[frameworkId.value] : ''
-  const phpId = form.php_version
-  const key = await saveServer(editingKey.value ? {} : { framework: frameworkId.value })
-  if (!key || !run) return
-
-  readinessKey.value = ''
-  if (!(await waitForPhpContainer(phpId))) {
-    readinessKey.value = key
-    showToast('failure', t('git.php_not_running', { command: run }))
-    return
-  }
-
-  router.push({ name: 'terminal', params: { serverKey: key }, query: { run } })
 }
 
 // Sites, access rules and Supervisor programs as one file for another machine (ConfigTransfer).
@@ -976,215 +691,7 @@ onUnmounted(() => window.clearInterval(healthTimer))
     </div>
   </section>
 
-  <Dialog
-    :visible="modalOpen"
-    modal
-    :header="editingKey ? t('form.edit_title') : t('form.add_title')"
-    :closable="!busy"
-    :dismissable-mask="!busy"
-    :style="{ width: 'min(640px, 100%)' }"
-    @update:visible="(v) => { if (!v) closeModal() }"
-  >
-    <form class="home-modal-form" @submit.prevent="onSubmit">
-      <fieldset :disabled="busy" class="modal-fieldset">
-        <label for="mgr-domain" class="site-form-question">{{ t('form.domain_question') }}</label>
-        <div class="site-form-domain">
-          <DomainNameCombobox input-id="mgr-domain" v-model="form.domain_name" />
-        </div>
-        <small v-if="fieldErrors.domain_name" class="p-error">{{ fieldErrors.domain_name }}</small>
-
-        <dl v-if="!editingKey" class="site-form-summary" data-tour="home-framework">
-          <div v-for="row in summaryRows" :key="row.id">
-            <dt>{{ row.label }}</dt>
-            <dd>
-              <span :title="row.id === 'folder' ? pathExample : undefined">{{ row.value }}</span>
-              <small v-if="row.why">{{ row.why }}</small>
-            </dd>
-          </div>
-          <div v-if="canCreateProject">
-            <dt>{{ t('form.summary_source') }}</dt>
-            <dd>
-              <label class="site-form-create" for="form-create-project">
-                <Checkbox v-model="createProject" binary input-id="form-create-project" />
-                <span>{{ t('form.create_project', { framework: t(`form.framework_${frameworkId}`) }) }}</span>
-              </label>
-              <small>{{ t('form.create_project_why') }}</small>
-            </dd>
-          </div>
-        </dl>
-        <Button
-          v-if="!editingKey"
-          type="button"
-          text
-          size="small"
-          class="site-form-customize"
-          :label="advancedOpen ? t('form.customize_hide') : t('form.customize')"
-          :aria-expanded="advancedOpen ? 'true' : 'false'"
-          aria-controls="mgr-advanced"
-          @click="advancedOpen = !advancedOpen"
-        />
-
-        <div v-show="advancedOpen" id="mgr-advanced" class="site-form-custom">
-          <div class="site-form-grid">
-            <div>
-              <label for="mgr-framework">{{ t('form.framework') }}</label>
-              <Select
-                v-model="frameworkId"
-                input-id="mgr-framework"
-                :options="frameworkOptions"
-                option-label="label"
-                option-value="value"
-                fluid
-                @update:model-value="frameworkTouched = true; onFrameworkChange()"
-              />
-            </div>
-            <div>
-              <label for="mgr-php">{{ t('form.php_version') }}</label>
-              <Select
-                v-model="form.php_version"
-                input-id="mgr-php"
-                :options="phpOptions"
-                option-label="label"
-                option-value="value"
-                fluid
-                @update:model-value="phpPicked = true"
-              />
-              <small v-if="fieldErrors.php_version" class="p-error">{{ fieldErrors.php_version }}</small>
-            </div>
-            <div>
-              <label for="mgr-web-server">{{ t('form.web_server') }}</label>
-              <Select
-                v-model="form.web_server"
-                input-id="mgr-web-server"
-                :options="webServerOptions"
-                option-label="label"
-                option-value="value"
-                fluid
-              />
-              <small v-if="fieldErrors.web_server" class="p-error">{{ fieldErrors.web_server }}</small>
-            </div>
-            <div class="follow-toggle form-ssl-toggle">
-              <Checkbox v-model="form.ssl_enabled" binary input-id="form-ssl-enabled" />
-              <label for="form-ssl-enabled">HTTPS</label>
-            </div>
-          </div>
-
-          <label for="mgr-app-name">{{ t('form.app_name') }}</label>
-          <InputText
-            id="mgr-app-name"
-            v-model="form.app_name"
-            :placeholder="t('form.app_placeholder')"
-            required
-            fluid
-            @update:model-value="appNameTouched = true"
-          />
-          <small v-if="fieldErrors.app_name" class="p-error">{{ fieldErrors.app_name }}</small>
-
-          <div class="site-form-grid">
-            <div>
-              <label for="mgr-project-dir">{{ t('form.project_dir') }}</label>
-              <InputText
-                id="mgr-project-dir"
-                v-model="projectDir"
-                :placeholder="t('form.project_dir_placeholder')"
-                autocomplete="off"
-                fluid
-                @update:model-value="onPathPartsInput"
-              />
-            </div>
-            <div>
-              <label for="mgr-doc-root">{{ t('form.doc_root') }}</label>
-              <InputText
-                id="mgr-doc-root"
-                v-model="docRoot"
-                :placeholder="t('form.doc_root_placeholder')"
-                autocomplete="off"
-                fluid
-                @update:model-value="onPathPartsInput"
-              />
-            </div>
-          </div>
-          <p class="form-path-hint">{{ frameworkHint }}</p>
-          <small v-if="fieldErrors.server_path" class="p-error">{{ fieldErrors.server_path }}</small>
-          <div class="form-path-guide" data-tour="home-path-guide">
-            <div>
-              <span class="form-path-guide-label">{{ t('form.path_in_container') }}</span>
-              <code>{{ pathExample }}</code>
-            </div>
-            <div>
-              <span class="form-path-guide-label">{{ t('form.path_on_host') }}</span>
-              <code>{{ hostExample }}</code>
-            </div>
-          </div>
-
-          <template v-if="!editingKey">
-            <label for="mgr-git-url">{{ t('git.url') }}</label>
-            <InputText
-              id="mgr-git-url"
-              v-model="gitUrl"
-              placeholder="https://github.com/user/repo.git"
-              autocomplete="off"
-              :invalid="!!fieldErrors.git_url"
-              fluid
-            />
-            <small v-if="fieldErrors.git_url" class="p-error">{{ fieldErrors.git_url }}</small>
-            <p v-else-if="gitUrl.trim()" class="form-path-hint">{{ t('git.hint') }}</p>
-            <template v-if="gitUrl.trim()">
-              <label for="mgr-git-branch">{{ t('git.branch') }}</label>
-              <InputText
-                id="mgr-git-branch"
-                v-model="gitBranch"
-                :placeholder="t('git.branch_placeholder')"
-                autocomplete="off"
-                fluid
-              />
-            </template>
-          </template>
-
-          <template v-if="form.ssl_enabled">
-            <label>{{ t('form.ssl_cert') }}</label>
-            <input
-              type="file"
-              accept=".crt,.pem,.cer,application/x-pem-file,application/x-x509-ca-cert"
-              @change="onSslFile('cert', $event)"
-            />
-            <small v-if="fieldErrors.ssl_certificate" class="p-error">{{ fieldErrors.ssl_certificate }}</small>
-            <label>{{ t('form.ssl_key') }}</label>
-            <input
-              type="file"
-              accept=".key,.pem,application/x-pem-file"
-              @change="onSslFile('key', $event)"
-            />
-            <small v-if="fieldErrors.ssl_private_key" class="p-error">{{ fieldErrors.ssl_private_key }}</small>
-            <p class="form-path-hint">{{ t('form.ssl_upload_hint') }}</p>
-          </template>
-        </div>
-      </fieldset>
-
-      <div class="form-actions">
-        <Button
-          type="submit"
-          :label="
-            isPending('save')
-              ? t('action.working')
-              : editingKey
-                ? t('form.save')
-                : t('form.add')
-          "
-          :loading="isPending('save')"
-          :disabled="busy"
-        />
-        <Button
-          type="button"
-          severity="secondary"
-          outlined
-          :label="t('action.cancel')"
-          :disabled="busy"
-          @click="closeModal"
-        />
-      </div>
-    </form>
-  </Dialog>
+  <ServerFormDialog ref="serverDialog" />
 
   <Dialog
     :visible="envKey !== null"

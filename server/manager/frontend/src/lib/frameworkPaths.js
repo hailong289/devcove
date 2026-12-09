@@ -86,6 +86,16 @@ export function frameworkById(id) {
   return FRAMEWORK_PRESETS.find((item) => item.id === id) || FRAMEWORK_PRESETS[FRAMEWORK_PRESETS.length - 1]
 }
 
+/** App folder name from form app_name (fallback slug). */
+export function appFolderName(appName, fallback = 'my-app') {
+  const raw = String(appName || '').trim()
+  if (!raw) return fallback
+  const cleaned = raw
+    .replace(/[^a-zA-Z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  return cleaned || fallback
+}
+
 /**
  * @param {string} sourcePrefix e.g. /var/www/source
  * @param {string} appName
