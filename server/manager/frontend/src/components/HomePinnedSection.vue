@@ -355,42 +355,71 @@ function onDrop(toIndex) {
   list.splice(toIndex, 0, item)
   reorderPins(list)
 }
+function extraKindLabel(name) {
+  if (name === 'dns_container') return 'Core'
+  if (name === 'nginx_container' || name === 'apache_container') return 'Web'
+  if (String(name || '').startsWith('php')) return 'PHP'
+  return 'Stack'
+}
 </script>
 
 <template>
-  <!-- Home's container dock: pinned containers first (with quick actions), then the rest of the stack. -->
-  <section class="home-dock" data-tour="home-pinned" :aria-label="t('pin.section_title')">
-    <ul class="home-dock-cells">
+  <!-- Home's container dock: dedicated card with startup sequence in header, then pinned + stack cards. -->
+  <section class="panel home-dock-card" data-tour="home-pinned" :aria-label="t('pin.section_title')">
+    <div class="home-dock-head">
+      <div class="home-dock-head-copy">
+        <h3>{{ t('home.dock_title') }}</h3>
+        <p class="home-dock-hint">{{ pins.length ? t('pin.dock_hint') : t('pin.empty') }}</p>
+      </div>
+      <StartupSequenceSection />
+    </div>
+
+    <ul v-if="rows.length || extras.length" class="home-dock-cells">
       <li
         v-for="(row, index) in rows"
         :key="row.key"
         class="home-dock-cell is-pinned"
-        :class="{ 'is-unavailable': !row.available, 'is-dragging': dragKey === row.key }"
+        :class="{
+          'is-running': row.available && row.state === 'running',
+          'is-unavailable': !row.available,
+          'is-dragging': dragKey === row.key,
+        }"
         @dragover.prevent
         @drop.prevent="onDrop(index)"
       >
-        <div class="home-dock-top">
-          <span
-            class="home-dock-handle"
-            role="button"
-            tabindex="0"
-            :aria-label="t('pin.drag_handle')"
-            :title="t('pin.drag_handle')"
-            draggable="true"
-            @dragstart="onDragStart(row, $event)"
-            @dragend="onDragEnd"
-          >
-            <i class="pi pi-thumbtack" aria-hidden="true" />
-          </span>
-          <strong class="home-dock-name" :title="`${t(`pin.kind_${row.kind}`)}: ${row.label}`">{{ row.label }}</strong>
-          <PinButton :kind="row.kind" :id="row.id" />
+        <div class="home-dock-body">
+          <div class="home-dock-top">
+            <span
+              class="home-dock-handle"
+              role="button"
+              tabindex="0"
+              :aria-label="t('pin.drag_handle')"
+              :title="t('pin.drag_handle')"
+              draggable="true"
+              @dragstart="onDragStart(row, $event)"
+              @dragend="onDragEnd"
+            >
+              <i class="pi pi-thumbtack" aria-hidden="true" />
+            </span>
+            <strong class="home-dock-name" :title="`${t(`pin.kind_${row.kind}`)}: ${row.label}`">{{ row.label }}</strong>
+            <span class="home-dock-kind">{{ t(`pin.kind_${row.kind}`) }}</span>
+            <PinButton :kind="row.kind" :id="row.id" />
+          </div>
+
+          <div class="home-dock-meta">
+            <span v-if="row.available" class="state-word" :class="`is-${row.state}`">
+              <span class="state-dot" aria-hidden="true" />{{ stateLabel(row.state) }}
+            </span>
+            <span v-else class="state-word is-error"><span class="state-dot" aria-hidden="true" />{{ t('pin.unavailable') }}</span>
+            <code class="home-dock-ip">{{ ipOf(row.container) || '—' }}</code>
+          </div>
+
+          <div class="home-dock-stats">
+            <ContainerStatsBadge v-if="containerStats[row.container]" :stats="containerStats[row.container]" />
+            <span v-else class="home-dock-idle">{{ row.state === 'running' ? '—' : t('home.dock_idle') }}</span>
+          </div>
         </div>
-        <span v-if="row.available" class="state-word" :class="`is-${row.state}`">
-          <span class="state-dot" aria-hidden="true" />{{ stateLabel(row.state) }}
-        </span>
-        <span v-else class="state-word is-error"><span class="state-dot" aria-hidden="true" />{{ t('pin.unavailable') }}</span>
-        <code class="home-dock-ip">{{ ipOf(row.container) }}</code>
-        <ContainerStatsBadge v-if="containerStats[row.container]" :stats="containerStats[row.container]" />
+
         <div v-if="row.available" class="home-dock-actions">
           <template v-for="qa in [rowActions(row)]" :key="`${row.key}-qa`">
             <Button
@@ -433,22 +462,30 @@ function onDrop(toIndex) {
               :disabled="!!qa.stop.disabled"
               @click="runQuick(qa.stop)"
             />
+            <span class="home-dock-actions-spacer" />
             <ActionMenu compact :items="[...qa.more, ...moveItems(row, index)]" :label="t('pin.details')" />
           </template>
         </div>
       </li>
-      <li v-for="item in extras" :key="item.name" class="home-dock-cell">
-        <div class="home-dock-top">
-          <strong class="home-dock-name">{{ item.label }}</strong>
+
+      <li
+        v-for="item in extras"
+        :key="item.name"
+        class="home-dock-cell"
+        :class="{ 'is-running': item.state === 'running' }"
+      >
+        <div class="home-dock-body">
+          <div class="home-dock-top">
+            <strong class="home-dock-name">{{ item.label }}</strong>
+            <span class="home-dock-kind">{{ extraKindLabel(item.name) }}</span>
+          </div>
+          <div class="home-dock-meta">
+            <span class="state-word" :class="`is-${item.state}`"><span class="state-dot" aria-hidden="true" />{{ item.stateText }}</span>
+            <code class="home-dock-ip">{{ item.ip || '—' }}</code>
+          </div>
         </div>
-        <span class="state-word" :class="`is-${item.state}`"><span class="state-dot" aria-hidden="true" />{{ item.stateText }}</span>
-        <code class="home-dock-ip">{{ item.ip }}</code>
       </li>
     </ul>
-    <div class="home-dock-foot">
-      <p class="home-dock-hint">{{ pins.length ? t('pin.dock_hint') : t('pin.empty') }}</p>
-      <StartupSequenceSection />
-    </div>
 
     <ServiceConnectionDialog
       v-model:visible="connectionOpen"

@@ -300,6 +300,22 @@ function healthTone(key) {
   return 'bad'
 }
 
+const HOME_VIEW_KEY = 'manager-home-view'
+function readHomeView() {
+  try {
+    return localStorage.getItem(HOME_VIEW_KEY) === 'grid' ? 'grid' : 'list'
+  } catch {
+    return 'list'
+  }
+}
+const viewMode = ref(readHomeView())
+function setViewMode(mode) {
+  viewMode.value = mode === 'grid' ? 'grid' : 'list'
+  try {
+    localStorage.setItem(HOME_VIEW_KEY, viewMode.value)
+  } catch {}
+}
+
 const statusFilter = ref('all')
 const siteQuery = ref('')
 
@@ -310,17 +326,61 @@ function rowTone(item) {
 }
 
 const filterOptions = computed(() => {
-  const counts = { all: serverEntries.value.length, bad: 0, warn: 0, ok: 0 }
+  const counts = { all: serverEntries.value.length, ok: 0, warn: 0, bad: 0, off: 0 }
   for (const item of serverEntries.value) {
     const tone = rowTone(item)
     if (tone in counts) counts[tone] += 1
   }
-  return ['all', 'bad', 'warn', 'ok'].map((id) => ({
+  const order = counts.off > 0 ? ['all', 'ok', 'warn', 'bad', 'off'] : ['all', 'ok', 'warn', 'bad']
+  return order.map((id) => ({
     id,
-    label: t(`servers.filter_${id}`),
+    label: id === 'off' ? t('servers.disabled_badge') : t(`servers.filter_${id}`),
     count: counts[id],
   }))
 })
+
+const kpi = computed(() => {
+  const totalSites = serverEntries.value.length
+  let upSites = 0
+  let badSites = 0
+  for (const item of serverEntries.value) {
+    const tone = rowTone(item)
+    if (tone === 'ok') upSites += 1
+    else if (tone === 'bad') badSites += 1
+  }
+  const totalContainers = stackItems.value.length
+  const runningContainers = stackItems.value.filter((item) => item.state === 'running').length
+  const dnsItem = stackItems.value.find((item) => item.name === 'dns_container') || null
+  const dnsRunning = dnsState.value ? dnsState.value === 'running' : dnsItem?.state === 'running'
+  const dnsDown = Boolean(dnsState.value && dnsState.value !== 'running')
+  const nginxErr = Boolean(!loading.value && !isPending('reload') && data.nginx_status && !nginxStatusOk())
+  const issues = badSites + (dnsDown ? 1 : 0) + (nginxErr ? 1 : 0)
+  return {
+    totalSites,
+    upSites,
+    badSites,
+    totalContainers,
+    runningContainers,
+    dnsIp: dnsItem?.ip || '—',
+    dnsRunning,
+    issues,
+  }
+})
+
+function focusIssues() {
+  if (kpi.value.badSites > 0) {
+    statusFilter.value = statusFilter.value === 'bad' ? 'all' : 'bad'
+  }
+}
+
+function frameworkBadge(server) {
+  const raw = String(server?.FRAMEWORK || '').trim().toLowerCase()
+  if (!raw || raw === 'custom' || raw === 'plain') return ''
+  const key = `form.framework_${raw}`
+  const translated = t(key)
+  if (translated === key) return raw
+  return translated.replace(/\s*\([^)]*\)\s*$/, '').trim()
+}
 
 const visibleEntries = computed(() => {
   const query = siteQuery.value.trim().toLowerCase()
@@ -329,7 +389,8 @@ const visibleEntries = computed(() => {
     if (!query) return true
     const name = String(item.server.APP_NAME || '').toLowerCase()
     const domain = String(item.server.DOMAIN_NAME || '').toLowerCase()
-    return name.includes(query) || domain.includes(query)
+    const fw = frameworkBadge(item.server).toLowerCase()
+    return name.includes(query) || domain.includes(query) || fw.includes(query)
   })
 })
 
@@ -402,19 +463,29 @@ onUnmounted(() => window.clearInterval(healthTimer))
 </script>
 
 <template>
-  <section class="panel" data-tour="home-panel">
-    <div class="panel-heading">
-      <div class="panel-heading-row">
+  <div class="home-page" data-tour="home-panel">
+    <!-- 1. Hero Header + Alert Banners + KPI Strip -->
+    <div class="home-hero">
+      <div class="home-hero-top">
         <div class="home-servers-title">
-          <h2>{{ t('servers.title') }}</h2>
-          <p v-if="!loading && isPending('reload')" class="status-line">
-            {{ t('reload.waiting') }}
-          </p>
-          <p v-else-if="!loading && data.nginx_status && nginxStatusOk()" class="home-nginx-ok">
-            <i class="pi pi-check" aria-hidden="true" />
-            {{ nginxStatusText() }}
-          </p>
+          <div class="home-hero-title-row">
+            <h2>{{ t('servers.title') }}</h2>
+            <span v-if="!loading && isPending('reload')" class="home-status-pill is-info">
+              <i class="pi pi-spin pi-spinner" aria-hidden="true" />
+              {{ t('reload.waiting') }}
+            </span>
+            <span
+              v-else-if="!loading && data.nginx_status && nginxStatusOk()"
+              class="home-status-pill is-ok"
+              :title="nginxStatusText()"
+            >
+              <span class="home-status-pill-dot" aria-hidden="true" />
+              {{ nginxStatusText() }}
+            </span>
+          </div>
+          <p class="home-hero-subtitle">{{ t('home.subtitle') }}</p>
         </div>
+
         <div class="panel-heading-actions">
           <Button
             v-if="nginxReloadAvailable"
@@ -422,6 +493,7 @@ onUnmounted(() => window.clearInterval(healthTimer))
             data-tour="home-reload"
             severity="secondary"
             outlined
+            icon="pi pi-refresh"
             :label="isPending('reload') ? t('reload.waiting') : t('reload.button')"
             :loading="isPending('reload')"
             :disabled="busy || loading"
@@ -439,6 +511,7 @@ onUnmounted(() => window.clearInterval(healthTimer))
           />
         </div>
       </div>
+
       <Message
         v-if="!loading && !isPending('reload') && data.nginx_status && !nginxStatusOk()"
         severity="error"
@@ -457,239 +530,379 @@ onUnmounted(() => window.clearInterval(healthTimer))
         {{ t('dns.home_down') }}
         <a href="#" @click.prevent="router.push({ name: 'domains' })">{{ t('dns.home_open') }}</a>
       </Message>
-    </div>
 
-    <HomePinnedSection :stack="stackItems" />
-
-    <DataTable
-      v-if="loading"
-      data-tour="home-table"
-      :value="[{}, {}, {}, {}]"
-      :loading="true"
-    >
-      <Column :header="t('table.app_domain')" />
-      <Column :header="t('table.php')" />
-      <Column :header="t('table.document_root')" />
-    </DataTable>
-    <div v-else-if="serverEntries.length === 0" class="empty" data-tour="home-table">
-      {{ t('servers.empty') }}
-    </div>
-    <div v-else data-tour="home-table">
-      <div class="home-site-tools">
-        <div class="home-site-filters" role="group" :aria-label="t('servers.filter_label')">
-          <button
-            v-for="option in filterOptions"
-            :key="option.id"
-            type="button"
-            class="home-site-filter"
-            :class="`is-${option.id}`"
-            :aria-pressed="statusFilter === option.id ? 'true' : 'false'"
-            @click="statusFilter = option.id"
-          >
-            <span class="home-site-filter-dot" aria-hidden="true" />
-            {{ option.label }}
-            <span class="home-site-filter-count">{{ option.count }}</span>
-          </button>
+      <div class="home-kpi-grid">
+        <div class="home-kpi-card">
+          <div class="home-kpi-copy">
+            <span class="home-kpi-label">{{ t('home.kpi_sites') }}</span>
+            <strong class="home-kpi-value">{{ kpi.upSites }} / {{ kpi.totalSites }}</strong>
+          </div>
+          <span class="home-kpi-icon is-ok" aria-hidden="true">
+            <i class="pi pi-globe" />
+          </span>
         </div>
-        <span class="home-site-search">
-          <i class="pi pi-search" aria-hidden="true" />
-          <InputText
-            v-model="siteQuery"
-            type="search"
-            size="small"
-            :placeholder="t('servers.search')"
-            :aria-label="t('servers.search')"
-            autocomplete="off"
-          />
-        </span>
-      </div>
 
-      <ul class="home-site-list">
-        <li
-          v-for="item in visibleEntries"
-          :key="item.key"
-          class="home-site"
-          :class="{ 'is-disabled': !isServerEnabled(item.server) }"
-        >
-          <div class="home-site-tile" :class="`is-${rowTone(item)}`" :title="tileTitle(item)">
-            <strong>{{ tileCode(item) }}</strong>
-            <small>{{ tileSub(item) }}</small>
+        <div class="home-kpi-card">
+          <div class="home-kpi-copy">
+            <span class="home-kpi-label">{{ t('home.kpi_containers') }}</span>
+            <strong class="home-kpi-value">{{ kpi.runningContainers }} / {{ kpi.totalContainers }}</strong>
           </div>
+          <span class="home-kpi-icon is-primary" aria-hidden="true">
+            <i class="pi pi-box" />
+          </span>
+        </div>
 
-          <div class="home-site-main">
-            <div class="home-site-name">
-              <strong>{{ item.server.APP_NAME }}</strong>
-              <Tag
-                v-if="!isServerEnabled(item.server)"
-                :value="t('servers.disabled_badge')"
-                severity="secondary"
-                rounded
-              />
-            </div>
-            <a
-              v-if="item.server.DOMAIN_NAME"
-              :href="siteUrl(item.server.DOMAIN_NAME, false, item.server)"
-              target="_blank"
-              rel="noreferrer"
-            >{{ siteUrl(item.server.DOMAIN_NAME, false, item.server) }}</a>
-            <span v-else class="home-site-muted">{{ t('servers.no_domain') }}</span>
-            <div v-if="item.server.DOMAIN_NAME && targetOptions(item.server).length" class="home-site-target">
-              <SelectButton
-                :model-value="item.server.TARGET || 'local'"
-                :options="targetOptions(item.server)"
-                option-label="label"
-                option-value="value"
-                :allow-empty="false"
-                :disabled="busy"
-                size="small"
-                :aria-label="t('form.target')"
-                @update:model-value="(value) => setServerTarget(item.key, value)"
-              />
-              <Button type="button" link size="small" :label="t('env.edit')" :disabled="busy" @click="openEnv(item.key)" />
-              <span v-if="remoteUrl(item.server)" class="home-site-remote">
-                <i class="pi pi-arrow-right" aria-hidden="true" />
-                {{ t('servers.remote_to', { url: remoteUrl(item.server) }) }}
-              </span>
-            </div>
-            <div v-if="item.server.DOMAIN_NAME && isSslEnabled(item.server)" class="home-site-ssl">
-              <a :href="siteUrl(item.server.DOMAIN_NAME, true, item.server)" target="_blank" rel="noreferrer">
-                {{ siteUrl(item.server.DOMAIN_NAME, true, item.server) }}
-              </a>
-              <Button
-                type="button"
-                link
-                size="small"
-                :label="t('ssl.open')"
-                @click="openHttps(item.server.DOMAIN_NAME)"
-              />
-              <Button
-                v-if="item.server.ssl_mode !== 'uploaded'"
-                type="button"
-                link
-                size="small"
-                :label="t('ssl.trust')"
-                :disabled="busy"
-                @click="trustSsl(item.key)"
-              />
-              <Tag
-                :value="
-                  item.server.ssl_mode === 'uploaded'
-                    ? t('ssl.badge_uploaded')
-                    : t('ssl.badge_generated')
-                "
-                :severity="item.server.ssl_mode === 'uploaded' ? 'success' : 'info'"
-                rounded
-              />
-              <p v-if="item.server.ssl_files_present === false" class="ssl-warn">
-                {{ t('ssl.files_missing') }}
-                <Button
-                  v-if="item.server.ssl_mode !== 'uploaded'"
-                  type="button"
-                  link
-                  size="small"
-                  :label="t('action.ssl_regenerate')"
-                  :loading="isPending('ssl-regenerate', { key: item.key })"
-                  :disabled="busy"
-                  @click="regenerateSsl(item.key)"
-                />
-              </p>
-              <p v-else-if="item.server.ssl_names_match === false" class="ssl-warn">
-                {{ t('ssl.names_mismatch') }}
-              </p>
-            </div>
-          </div>
-
-          <!-- The request path: web server, then the site's PHP container (red when it cannot answer). -->
-          <div class="home-route" :title="item.server.CONTAINER_PHP_VERSION" :aria-label="t('servers.route')">
-            <span class="home-route-node">{{ webServerLabel(item.server) }}</span>
-            <i class="pi pi-arrow-right" aria-hidden="true" />
-            <span class="home-route-node" :class="`is-${serverPhpState(item.server)}`">{{ serverPhpLabel(item.server) }}</span>
-            <span v-if="serverPhpState(item.server) !== 'running'" class="home-route-note">
-              {{ stateLabel(serverPhpState(item.server)) }}
+        <div class="home-kpi-card is-dns">
+          <div class="home-kpi-dns-head">
+            <span class="home-kpi-label">{{ t('home.kpi_dns') }}</span>
+            <span class="home-kpi-pill" :class="kpi.dnsRunning ? 'is-ok' : 'is-bad'">
+              {{ kpi.dnsRunning ? stateLabel('running') : stateLabel('stopped') }}
             </span>
           </div>
+          <strong class="home-kpi-value is-mono">{{ kpi.dnsIp }}</strong>
+        </div>
 
-          <div class="home-site-path">
-            <i class="pi pi-folder" aria-hidden="true" />
-            <code class="home-doc-root" :title="item.server.SERVER_PATH"><span
-                v-if="docRootParts(item.server.SERVER_PATH).prefix"
-                class="home-doc-root-prefix"
-              >{{ docRootParts(item.server.SERVER_PATH).prefix }}</span>{{ docRootParts(item.server.SERVER_PATH).rest }}</code>
+        <button
+          type="button"
+          class="home-kpi-card home-kpi-button"
+          :class="{ 'is-clickable': kpi.badSites > 0 }"
+          :disabled="kpi.badSites === 0"
+          @click="focusIssues"
+        >
+          <div class="home-kpi-copy">
+            <span class="home-kpi-label">{{ t('home.kpi_attention') }}</span>
+            <strong class="home-kpi-value">
+              {{ kpi.issues > 0 ? t('home.kpi_issues_count', { count: kpi.issues }) : t('home.kpi_healthy') }}
+            </strong>
           </div>
-          <div class="home-row-toolbar">
-            <Button
-              type="button"
-              text
-              size="small"
-              icon="pi pi-sitemap"
-              label="IP"
-              :title="t('servers.ip_toggle')"
-              aria-haspopup="dialog"
-              @click="toggleIps($event, item)"
-            />
-            <Button
-              type="button"
-              text
-              size="small"
-              icon="pi pi-desktop"
-              :label="t('action.terminal')"
-              :title="serverPhpRunning(item.server) ? '' : t('terminal.container_not_running')"
-              :disabled="busy || !serverPhpRunning(item.server)"
-              @click="openTerminal(item)"
-            />
-            <Button
-              type="button"
-              text
-              size="small"
-              icon="pi pi-file"
-              :label="t('action.logs')"
-              :disabled="busy"
-              @click="openSourceLogs(item)"
-            />
-            <Button
-              v-if="item.server.has_env"
-              type="button"
-              text
-              size="small"
-              icon="pi pi-sliders-h"
-              label=".env"
-              :disabled="busy"
-              @click="openSiteEnv(item)"
-            />
-            <Button
-              type="button"
-              text
-              size="small"
-              icon="pi pi-pencil"
-              :label="t('action.edit')"
-              :disabled="busy"
-              @click="openEdit(item.key)"
-            />
-            <Button
-              v-if="item.server.DOMAIN_NAME"
-              type="button"
-              text
-              size="small"
-              icon="pi pi-globe"
-              :severity="tunnels[item.key]?.state === 'on' ? 'warn' : undefined"
-              :label="tunnels[item.key]?.state === 'on' ? t('tunnel.button_on') : t('tunnel.button')"
-              :disabled="busy"
-              @click="tunnelKey = item.key"
-            />
-            <ActionMenu compact :label="t('action.more')" :items="serverMenuItems(item)" />
-          </div>
-        </li>
-      </ul>
-      <p v-if="!visibleEntries.length" class="home-site-empty">{{ t('servers.no_match') }}</p>
-      <SiteTunnelDialog
-        :server-key="tunnelKey"
-        :domain="data.servers?.[tunnelKey]?.DOMAIN_NAME || ''"
-        :tunnel="tunnels[tunnelKey]"
-        @close="tunnelKey = ''"
-        @refresh="loadTunnels"
-      />
+          <span class="home-kpi-icon" :class="kpi.issues > 0 ? 'is-bad' : 'is-ok'" aria-hidden="true">
+            <i class="pi" :class="kpi.issues > 0 ? 'pi-exclamation-triangle' : 'pi-check-circle'" />
+          </span>
+        </button>
+      </div>
     </div>
-  </section>
+
+    <!-- 2. Infrastructure Stack Dock -->
+    <HomePinnedSection :stack="stackItems" />
+
+    <!-- 3. Sites Workspace -->
+    <section class="panel home-sites-card" data-tour="home-table">
+      <DataTable
+        v-if="loading"
+        :value="[{}, {}, {}, {}]"
+        :loading="true"
+      >
+        <Column :header="t('table.app_domain')" />
+        <Column :header="t('table.php')" />
+        <Column :header="t('table.document_root')" />
+      </DataTable>
+
+      <div v-else-if="serverEntries.length === 0" class="home-empty-state">
+        <span class="home-empty-icon" aria-hidden="true">
+          <i class="pi pi-server" />
+        </span>
+        <h3>{{ t('servers.empty') }}</h3>
+        <p>{{ t('home.empty_desc') }}</p>
+        <div class="home-empty-actions">
+          <Button
+            type="button"
+            icon="pi pi-plus"
+            :label="t('home.empty_add')"
+            :disabled="busy"
+            @click="openAdd"
+          />
+          <Button
+            type="button"
+            severity="secondary"
+            outlined
+            icon="pi pi-upload"
+            :label="t('transfer.import')"
+            :disabled="busy"
+            @click="importInput?.click()"
+          />
+        </div>
+      </div>
+
+      <template v-else>
+        <div class="home-site-tools">
+          <div class="home-site-filters" role="group" :aria-label="t('servers.filter_label')">
+            <button
+              v-for="option in filterOptions"
+              :key="option.id"
+              type="button"
+              class="home-site-filter"
+              :class="`is-${option.id}`"
+              :aria-pressed="statusFilter === option.id ? 'true' : 'false'"
+              @click="statusFilter = option.id"
+            >
+              <span class="home-site-filter-dot" aria-hidden="true" />
+              {{ option.label }}
+              <span class="home-site-filter-count">{{ option.count }}</span>
+            </button>
+          </div>
+
+          <div class="home-site-tools-right">
+            <span class="home-site-search">
+              <i class="pi pi-search" aria-hidden="true" />
+              <InputText
+                v-model="siteQuery"
+                type="search"
+                size="small"
+                :placeholder="t('servers.search')"
+                :aria-label="t('servers.search')"
+                autocomplete="off"
+              />
+            </span>
+
+            <div class="home-view-switch" role="group" :aria-label="t('home.view_mode')">
+              <button
+                type="button"
+                class="home-view-btn"
+                :aria-pressed="viewMode === 'list' ? 'true' : 'false'"
+                :title="t('home.view_list')"
+                :aria-label="t('home.view_list')"
+                @click="setViewMode('list')"
+              >
+                <i class="pi pi-bars" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                class="home-view-btn"
+                :aria-pressed="viewMode === 'grid' ? 'true' : 'false'"
+                :title="t('home.view_grid')"
+                :aria-label="t('home.view_grid')"
+                @click="setViewMode('grid')"
+              >
+                <i class="pi pi-th-large" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="home-sites-body">
+          <ul class="home-site-list" :class="{ 'is-grid': viewMode === 'grid' }">
+            <li
+              v-for="item in visibleEntries"
+              :key="item.key"
+              class="home-site"
+              :class="[`is-rail-${rowTone(item)}`, { 'is-disabled': !isServerEnabled(item.server) }]"
+            >
+              <div class="home-site-left">
+                <div class="home-site-tile" :class="`is-${rowTone(item)}`" :title="tileTitle(item)">
+                  <strong>{{ tileCode(item) }}</strong>
+                  <small>{{ tileSub(item) }}</small>
+                </div>
+
+                <div class="home-site-main">
+                  <div class="home-site-name">
+                    <strong>{{ item.server.APP_NAME }}</strong>
+                    <span v-if="frameworkBadge(item.server)" class="home-site-fw">
+                      {{ frameworkBadge(item.server) }}
+                    </span>
+                    <Tag
+                      v-if="!isServerEnabled(item.server)"
+                      :value="t('servers.disabled_badge')"
+                      severity="secondary"
+                      rounded
+                    />
+                    <Tag
+                      v-if="item.server.DOMAIN_NAME && isSslEnabled(item.server)"
+                      :value="
+                        item.server.ssl_mode === 'uploaded'
+                          ? `HTTPS · ${t('ssl.badge_uploaded')}`
+                          : `HTTPS · ${t('ssl.badge_generated')}`
+                      "
+                      :severity="item.server.ssl_mode === 'uploaded' ? 'success' : 'info'"
+                      rounded
+                    />
+                    <Tag
+                      v-if="tunnels[item.key]?.state === 'on'"
+                      :value="t('tunnel.button_on')"
+                      severity="warn"
+                      rounded
+                    />
+                  </div>
+
+                  <div class="home-site-links">
+                    <a
+                      v-if="item.server.DOMAIN_NAME"
+                      :href="siteUrl(item.server.DOMAIN_NAME, isSslEnabled(item.server), item.server)"
+                      target="_blank"
+                      rel="noreferrer"
+                      class="home-site-url"
+                    >
+                      <i
+                        v-if="isSslEnabled(item.server)"
+                        class="pi pi-lock home-site-lock"
+                        aria-hidden="true"
+                      />
+                      {{ siteUrl(item.server.DOMAIN_NAME, isSslEnabled(item.server), item.server) }}
+                    </a>
+                    <span v-else class="home-site-muted">{{ t('servers.no_domain') }}</span>
+
+                    <div class="home-site-path">
+                      <i class="pi pi-folder" aria-hidden="true" />
+                      <code class="home-doc-root" :title="item.server.SERVER_PATH"><span
+                          v-if="docRootParts(item.server.SERVER_PATH).prefix"
+                          class="home-doc-root-prefix"
+                        >{{ docRootParts(item.server.SERVER_PATH).prefix }}</span>{{ docRootParts(item.server.SERVER_PATH).rest }}</code>
+                    </div>
+                  </div>
+
+                  <div v-if="item.server.DOMAIN_NAME && targetOptions(item.server).length" class="home-site-target">
+                    <SelectButton
+                      :model-value="item.server.TARGET || 'local'"
+                      :options="targetOptions(item.server)"
+                      option-label="label"
+                      option-value="value"
+                      :allow-empty="false"
+                      :disabled="busy"
+                      size="small"
+                      :aria-label="t('form.target')"
+                      @update:model-value="(value) => setServerTarget(item.key, value)"
+                    />
+                    <Button type="button" link size="small" :label="t('env.edit')" :disabled="busy" @click="openEnv(item.key)" />
+                    <span v-if="remoteUrl(item.server)" class="home-site-remote">
+                      <i class="pi pi-arrow-right" aria-hidden="true" />
+                      {{ t('servers.remote_to', { url: remoteUrl(item.server) }) }}
+                    </span>
+                  </div>
+
+                  <div v-if="item.server.DOMAIN_NAME && isSslEnabled(item.server)" class="home-site-ssl">
+                    <a :href="siteUrl(item.server.DOMAIN_NAME, false, item.server)" target="_blank" rel="noreferrer" class="home-site-http-alt">
+                      HTTP
+                    </a>
+                    <Button
+                      type="button"
+                      link
+                      size="small"
+                      :label="t('ssl.open')"
+                      @click="openHttps(item.server.DOMAIN_NAME)"
+                    />
+                    <Button
+                      v-if="item.server.ssl_mode !== 'uploaded'"
+                      type="button"
+                      link
+                      size="small"
+                      :label="t('ssl.trust')"
+                      :disabled="busy"
+                      @click="trustSsl(item.key)"
+                    />
+                    <p v-if="item.server.ssl_files_present === false" class="ssl-warn">
+                      {{ t('ssl.files_missing') }}
+                      <Button
+                        v-if="item.server.ssl_mode !== 'uploaded'"
+                        type="button"
+                        link
+                        size="small"
+                        :label="t('action.ssl_regenerate')"
+                        :loading="isPending('ssl-regenerate', { key: item.key })"
+                        :disabled="busy"
+                        @click="regenerateSsl(item.key)"
+                      />
+                    </p>
+                    <p v-else-if="item.server.ssl_names_match === false" class="ssl-warn">
+                      {{ t('ssl.names_mismatch') }}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div class="home-site-right">
+                <!-- The request path: web server, then the site's PHP container -->
+                <div class="home-route" :title="item.server.CONTAINER_PHP_VERSION" :aria-label="t('servers.route')">
+                  <span class="home-route-node">{{ webServerLabel(item.server) }}</span>
+                  <i class="pi pi-arrow-right" aria-hidden="true" />
+                  <span class="home-route-node" :class="`is-${serverPhpState(item.server)}`">
+                    <span class="home-route-dot" :class="`is-${serverPhpState(item.server)}`" aria-hidden="true" />
+                    {{ serverPhpLabel(item.server) }}
+                  </span>
+                  <span v-if="serverPhpState(item.server) !== 'running'" class="home-route-note">
+                    {{ stateLabel(serverPhpState(item.server)) }}
+                  </span>
+                </div>
+
+                <div class="home-row-toolbar">
+                  <Button
+                    type="button"
+                    severity="secondary"
+                    outlined
+                    size="small"
+                    icon="pi pi-desktop"
+                    :label="t('action.terminal')"
+                    :title="serverPhpRunning(item.server) ? '' : t('terminal.container_not_running')"
+                    :disabled="busy || !serverPhpRunning(item.server)"
+                    @click="openTerminal(item)"
+                  />
+                  <Button
+                    type="button"
+                    severity="secondary"
+                    outlined
+                    size="small"
+                    icon="pi pi-file"
+                    :label="t('action.logs')"
+                    :disabled="busy"
+                    @click="openSourceLogs(item)"
+                  />
+                  <Button
+                    v-if="item.server.has_env"
+                    type="button"
+                    severity="secondary"
+                    outlined
+                    size="small"
+                    icon="pi pi-sliders-h"
+                    label=".env"
+                    :disabled="busy"
+                    @click="openSiteEnv(item)"
+                  />
+                  <Button
+                    type="button"
+                    text
+                    size="small"
+                    icon="pi pi-sitemap"
+                    :title="t('servers.ip_toggle')"
+                    aria-label="IP"
+                    aria-haspopup="dialog"
+                    @click="toggleIps($event, item)"
+                  />
+                  <Button
+                    type="button"
+                    text
+                    size="small"
+                    icon="pi pi-pencil"
+                    :label="t('action.edit')"
+                    :disabled="busy"
+                    @click="openEdit(item.key)"
+                  />
+                  <Button
+                    v-if="item.server.DOMAIN_NAME"
+                    type="button"
+                    text
+                    size="small"
+                    icon="pi pi-globe"
+                    :severity="tunnels[item.key]?.state === 'on' ? 'warn' : undefined"
+                    :label="tunnels[item.key]?.state === 'on' ? t('tunnel.button_on') : t('tunnel.button')"
+                    :disabled="busy"
+                    @click="tunnelKey = item.key"
+                  />
+                  <ActionMenu compact :label="t('action.more')" :items="serverMenuItems(item)" />
+                </div>
+              </div>
+            </li>
+          </ul>
+          <p v-if="!visibleEntries.length" class="home-site-empty">{{ t('servers.no_match') }}</p>
+        </div>
+
+        <SiteTunnelDialog
+          :server-key="tunnelKey"
+          :domain="data.servers?.[tunnelKey]?.DOMAIN_NAME || ''"
+          :tunnel="tunnels[tunnelKey]"
+          @close="tunnelKey = ''"
+          @refresh="loadTunnels"
+        />
+      </template>
+    </section>
+  </div>
 
   <ServerFormDialog ref="serverDialog" />
 
