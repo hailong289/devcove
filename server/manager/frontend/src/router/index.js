@@ -23,6 +23,7 @@ const ServiceLogsView = () => import('../views/ServiceLogsView.vue')
 const SourceLogsView = () => import('../views/SourceLogsView.vue')
 const SupervisorView = () => import('../views/SupervisorView.vue')
 const TerminalView = () => import('../views/TerminalView.vue')
+const SiteEnvView = () => import('../views/SiteEnvView.vue')
 
 const BASE = '/server-manage/'
 
@@ -40,6 +41,12 @@ const router = createRouter({
       name: 'terminal',
       component: TerminalView,
       meta: { titleKey: 'terminal.page_title', manager: true },
+    },
+    {
+      path: '/sites/:serverKey/env',
+      name: 'site-env',
+      component: SiteEnvView,
+      meta: { titleKey: 'site_tools.title', manager: true },
     },
     {
       path: '/domains',

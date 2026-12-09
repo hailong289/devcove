@@ -13,6 +13,8 @@ final class DockerLiveState
     private static ?array $cache = null;
     /** @var array<string, string> container name => IP on the stack network, filled with the states */
     private static array $ips = [];
+    /** @var array<string, int> container name => creation time (unix seconds) */
+    private static array $created = [];
 
     private static int $cacheAtMs = 0;
 
@@ -131,6 +133,14 @@ final class DockerLiveState
         return self::$ips[$containerName] ?? '';
     }
 
+    /** When the container was created (unix seconds), 0 when unknown. */
+    public static function createdAt(string $containerName): int
+    {
+        self::statesByName();
+
+        return self::$created[$containerName] ?? 0;
+    }
+
     /** Picks the app-network address (the stack's), else the first one a container has. */
     public static function stackIp(array $networks): string
     {
@@ -181,6 +191,7 @@ final class DockerLiveState
 
         $states = [];
         $ips = [];
+        $created = [];
         foreach ($list as $item) {
             if (!is_array($item)) {
                 continue;
@@ -197,10 +208,12 @@ final class DockerLiveState
                 }
                 $states[ltrim($name, '/')] = $normalized;
                 $ips[ltrim($name, '/')] = $normalized === 'running' ? self::stackIp((array) ($item['NetworkSettings']['Networks'] ?? [])) : '';
+                $created[ltrim($name, '/')] = (int) ($item['Created'] ?? 0);
             }
         }
 
         self::$ips = $ips;
+        self::$created = $created;
         self::$lastFetchOk = true;
 
         return $states;

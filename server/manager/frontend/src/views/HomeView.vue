@@ -105,6 +105,10 @@ function openTerminal(item) {
   router.push({ name: 'terminal', params: { serverKey: item.key } })
 }
 
+function openSiteEnv(item) {
+  router.push({ name: 'site-env', params: { serverKey: item.key } })
+}
+
 function openSourceLogs(item) {
   router.push({ name: 'logs', params: { serverKey: item.key } })
 }
@@ -926,6 +930,16 @@ onUnmounted(() => window.clearInterval(healthTimer))
               :label="t('action.logs')"
               :disabled="busy"
               @click="openSourceLogs(item)"
+            />
+            <Button
+              v-if="item.server.has_env"
+              type="button"
+              text
+              size="small"
+              icon="pi pi-sliders-h"
+              label=".env"
+              :disabled="busy"
+              @click="openSiteEnv(item)"
             />
             <Button
               type="button"

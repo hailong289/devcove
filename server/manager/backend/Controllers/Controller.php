@@ -14,6 +14,7 @@ use Manager\Models\NginxManagement;
 use Manager\Models\NginxReload;
 use Manager\Models\PhpRuntime;
 use Manager\Models\PhpVersionCatalog;
+use Manager\Models\SiteTools;
 use Manager\Models\SslCertificates;
 use Manager\Models\SupervisorRuntime;
 use Manager\Support\HostPorts;
@@ -30,7 +31,8 @@ abstract class Controller
         $ssl = new SslCertificates(Config::projectPath());
         $serversOut = [];
         foreach ($servers as $key => $server) {
-            $serversOut[$key] = $ssl->enrich(is_array($server) ? $server : []);
+            $server = is_array($server) ? $server : [];
+            $serversOut[$key] = $ssl->enrich($server) + SiteTools::projectFlags($server);
         }
 
         return [

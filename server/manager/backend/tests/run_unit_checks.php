@@ -23,6 +23,7 @@ use Manager\Models\ContainerStats;
 use Manager\Models\EnvConfig;
 use Manager\Models\HostsSync;
 use Manager\Models\ComposeFileParser;
+use Manager\Models\DockerDisk;
 use Manager\Models\PhpXdebug;
 use Manager\Models\SiteCron;
 use Manager\Models\DnsConfig;
@@ -398,6 +399,27 @@ YAML;
 $both = ComposeFileParser::services($bothYaml);
 assert_true(($both[0]['has_build'] ?? true) === false, 'image plus build uses pull not build button');
 assert_true(($parsed[0]['profile'] ?? '') === 'kafka', 'parser profile');
+assert_true(array_key_exists('dockerfile', $parsed[0]) && $parsed[0]['dockerfile'] === null, 'image-only service has no dockerfile');
+assert_true(($built[0]['dockerfile'] ?? '') === './Dockerfile', 'build context defaults dockerfile');
+$phpBuild = ComposeFileParser::services("services:\n  php-8.3:\n    build:\n      context: ./docker_files\n      dockerfile: php8.3.Dockerfile\n    image: multi-php-local:php-8.3\n    container_name: php8.3_container\n");
+assert_true(($phpBuild[0]['dockerfile'] ?? '') === './docker_files/php8.3.Dockerfile', 'dockerfile joined to context');
+assert_true(\Manager\Models\SiteTools::isEnvName('.env') && \Manager\Models\SiteTools::isEnvName('.env.testing') && \Manager\Models\SiteTools::isEnvName('.env.local.backup'), 'env file names accepted');
+assert_true(!\Manager\Models\SiteTools::isEnvName('.envrc') && !\Manager\Models\SiteTools::isEnvName('.env/../x') && !\Manager\Models\SiteTools::isEnvName('.env.') && !\Manager\Models\SiteTools::isEnvName('a.env'), 'env file names rejected');
+$df = DockerDisk::summarize([
+    'LayersSize' => 900,
+    'Images' => [
+        ['RepoTags' => ['multi-php-local:php-8.2'], 'Size' => 500, 'SharedSize' => 100, 'Containers' => 1],
+        ['RepoTags' => ['<none>:<none>'], 'Size' => 300, 'SharedSize' => 100, 'Containers' => 0],
+        ['RepoTags' => [], 'Size' => 50, 'SharedSize' => -1, 'Containers' => 0],
+        ['RepoTags' => [], 'Size' => 70, 'SharedSize' => 0, 'Containers' => 1],
+    ],
+    'Volumes' => [['UsageData' => ['Size' => -1]], ['UsageData' => ['Size' => 40]]],
+    'BuildCache' => [['Size' => 10, 'InUse' => false, 'Shared' => false], ['Size' => 5, 'InUse' => true, 'Shared' => false]],
+]);
+assert_true($df['images']['dangling_count'] === 2 && $df['images']['dangling_size'] === 250, 'disk usage counts dangling images without shared layers');
+assert_true($df['volumes']['size'] === 40 && $df['build_cache']['reclaimable'] === 10 && $df['build_cache']['size'] === 15, 'disk usage volumes and build cache');
+$shortBuild = ComposeFileParser::services("services:\n  app:\n    build: ./app\n    container_name: app\n");
+assert_true(($shortBuild[0]['dockerfile'] ?? '') === './app/Dockerfile', 'short build form dockerfile');
 assert_true(($parsed[0]['container'] ?? '') === 'kafka_container', 'parser container');
 $withNetworks = <<<'YAML'
 services:

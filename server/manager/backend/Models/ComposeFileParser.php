@@ -10,7 +10,7 @@ namespace Manager\Models;
 final class ComposeFileParser
 {
     /**
-     * @return list<array{name: string, profile: ?string, container: ?string, image: ?string, has_build: bool}>
+     * @return list<array{name: string, profile: ?string, container: ?string, image: ?string, has_build: bool, dockerfile: ?string}>
      */
     public static function services(string $content): array
     {
@@ -41,6 +41,7 @@ final class ComposeFileParser
                 'container' => self::containerFromBlock($block),
                 'image' => self::imageFromBlock($block),
                 'has_build' => self::needsBuild($block),
+                'dockerfile' => self::dockerfileFromBlock($block),
             ];
         }
 
@@ -75,6 +76,21 @@ final class ComposeFileParser
         }
 
         return null;
+    }
+
+    /** Dockerfile path relative to the compose project root, or null without build:. */
+    private static function dockerfileFromBlock(string $block): ?string
+    {
+        if (preg_match('/^ {4}build:[ \t]*([^\s#]+)[ \t]*$/m', $block, $m)) {
+            return rtrim(trim($m[1], "\"'"), '/') . '/Dockerfile';
+        }
+        if (!preg_match('/^ {4}build:[ \t]*\n((?: {6,}.*\n?)*)/m', $block, $m)) {
+            return null;
+        }
+        $context = preg_match('/^ {6}context:[ \t]*([^\s#]+)/m', $m[1], $c) ? trim($c[1], "\"'") : '.';
+        $file = preg_match('/^ {6}dockerfile:[ \t]*([^\s#]+)/m', $m[1], $d) ? trim($d[1], "\"'") : 'Dockerfile';
+
+        return rtrim($context, '/') . '/' . $file;
     }
 
     /** True when the service must be built locally (build: without a pre-set image:). */

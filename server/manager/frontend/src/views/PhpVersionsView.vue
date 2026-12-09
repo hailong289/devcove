@@ -19,6 +19,9 @@ const {
   data,
   stateLabel,
   phpServiceState,
+  phpAction,
+  phpActionEnabled,
+  isPending,
   showCreateHint,
   busy,
 } = mgr
@@ -172,6 +175,22 @@ const { stats: containerStats } = useContainerStats(computed(() => phpRows.value
             class="create-hint"
           >
             {{ t('php_controller.create_hint') }}
+          </p>
+
+          <p
+            v-if="data.php_controllers.statuses[row.service]?.image_outdated && phpServiceState(row.service) !== 'busy'"
+            class="create-hint"
+          >
+            {{ t('php_controller.image_outdated') }}
+            <Button
+              type="button"
+              :label="t('services.recreate')"
+              size="small"
+              link
+              :disabled="!phpActionEnabled(row.service, 'recreate')"
+              :loading="isPending('php', { service: row.service, action: 'recreate' })"
+              @click="phpAction(row.service, 'recreate')"
+            />
           </p>
 
           <div class="resource-card-footer">

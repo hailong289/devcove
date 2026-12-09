@@ -14,12 +14,15 @@ const { data, loading, loadBootstrap, bootstrapped, showToast, serverEntries } =
 
 const serverKey = computed(() => String(route.params.serverKey || ''))
 // ?run= is consumed once so a reload or a later visit does not run it again.
+// A kept-alive panel is already mounted, so it gets the command directly.
 const initialCommand = ref('')
+const panelRef = ref(null)
 watch(
   () => route.query.run,
   (run) => {
     if (!run) return
-    initialCommand.value = String(run)
+    if (panelRef.value) panelRef.value.runCommand(String(run))
+    else initialCommand.value = String(run)
     router.replace({ query: {} })
   },
   { immediate: true },
@@ -143,6 +146,7 @@ watch(
     <div class="panel-body terminal-page-body">
       <DockerTerminalPanel
         v-if="serverEntry"
+        ref="panelRef"
         :key="serverKey"
         :server-key="serverKey"
         :initial-command="initialCommand"

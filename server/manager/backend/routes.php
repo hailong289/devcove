@@ -18,6 +18,7 @@ use Manager\Controllers\PhpControllerController;
 use Manager\Controllers\ServerController;
 use Manager\Controllers\SourceLogController;
 use Manager\Controllers\SessionController;
+use Manager\Controllers\SiteToolsController;
 use Manager\Controllers\StatusController;
 use Manager\Controllers\SupervisorController;
 use Manager\Controllers\TerminalController;
@@ -125,6 +126,12 @@ return [
     ['POST', '/php-controllers/(?P<service>php-[0-9.]+(?:-alpine|-trixie)?)/extensions/(?P<name>[a-z0-9_]+)/uninstall', [PhpControllerController::class, 'uninstallExtension']],
     ['POST', '/php-controllers/(?P<service>php-[0-9.]+(?:-alpine|-trixie)?)/extensions/(?P<name>[a-z0-9_]+)/enable', [PhpControllerController::class, 'enableExtension']],
     ['POST', '/php-controllers/(?P<service>php-[0-9.]+(?:-alpine|-trixie)?)/extensions/(?P<name>[a-z0-9_]+)/disable', [PhpControllerController::class, 'disableExtension']],
+    ['GET', '/sites/(?P<key>SERVER_NAME\d+)/artisan', [SiteToolsController::class, 'artisan']],
+    ['GET', '/sites/(?P<key>SERVER_NAME\d+)/env', [SiteToolsController::class, 'envFiles']],
+    ['GET', '/sites/(?P<key>SERVER_NAME\d+)/env/(?P<file>\.env(?:\.[A-Za-z0-9_-]+)*)', [SiteToolsController::class, 'envFile']],
+    ['PUT', '/sites/(?P<key>SERVER_NAME\d+)/env/(?P<file>\.env(?:\.[A-Za-z0-9_-]+)*)', [SiteToolsController::class, 'updateEnvFile']],
+    ['GET', '/docker/disk-usage', [SiteToolsController::class, 'diskUsage']],
+    ['POST', '/docker/prune/(?P<target>images|build-cache)', [SiteToolsController::class, 'prune']],
     ['GET', '/sources/logs', [SourceLogController::class, 'index']],
     ['GET', '/sources/detect', [SourceLogController::class, 'detect']],
     ['PUT', '/sources/(?P<key>SERVER_NAME\d+)/log-config', [SourceLogController::class, 'updateConfig']],
@@ -155,6 +162,7 @@ return [
     ['GET', '/terminal/sessions/(?P<id>[a-f0-9]{16,64})/stream', [TerminalController::class, 'stream']],
     ['GET', '/terminal/sessions/(?P<id>[a-f0-9]{16,64})/output', [TerminalController::class, 'output']],
     ['POST', '/terminal/sessions/(?P<id>[a-f0-9]{16,64})/input', [TerminalController::class, 'input']],
+    ['POST', '/terminal/sessions/(?P<id>[a-f0-9]{16,64})/script', [TerminalController::class, 'script']],
     ['POST', '/terminal/sessions/(?P<id>[a-f0-9]{16,64})/resize', [TerminalController::class, 'resize']],
     ['DELETE', '/terminal/sessions/(?P<id>[a-f0-9]{16,64})', [TerminalController::class, 'destroy']],
 ];

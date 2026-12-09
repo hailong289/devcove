@@ -306,6 +306,34 @@ final class TerminalSession
         fclose($fp);
     }
 
+    /**
+     * Saves a script into the session's container so a long command runs as `. <path>`;
+     * the shell's line editor (busybox ash: ~2 KB per line) never sees the long line.
+     */
+    public static function writeScript(string $id, string $script): string
+    {
+        $dir = self::requireDir($id);
+        $meta = self::readMeta($dir);
+        if (!empty($meta['closed'])) {
+            throw new HttpException('terminal.disconnected', 409);
+        }
+        $script = str_replace(["\r\n", "\r"], "\n", $script);
+        if (trim($script) === '' || strlen($script) > 1048576) {
+            throw new HttpException('error.validation', 422);
+        }
+        $containerId = DockerExec::containerIdByName((string) ($meta['container'] ?? ''));
+        if ($containerId === null) {
+            throw new HttpException('terminal.container_not_running', 409);
+        }
+        $path = '/tmp/stackyard-' . $id . '.sh';
+        $result = DockerExec::run($containerId, ['sh', '-c', 'cat > "$1"', 'sh', $path], rtrim($script, "\n") . "\n");
+        if ($result['exit_code'] !== 0) {
+            throw new HttpException('terminal.unavailable', 500);
+        }
+
+        return $path;
+    }
+
     public static function resize(string $id, int $cols, int $rows): void
     {
         $dir = self::requireDir($id);
