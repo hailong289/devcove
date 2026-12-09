@@ -163,6 +163,10 @@ const hostsManual = ref(null)
 const hostsProgress = ref(null)
 const pullProgress = ref(null)
 let pullProgressTimer = null
+let pullPollInFlight = null
+let bootstrapInFlight = null
+let phpScreenInFlight = null
+let infraScreenInFlight = null
 
 const PULL_TRACKED_ACTIONS = new Set(['create', 'pull-recreate', 'recreate', 'install-version', 'install-ext', 'uninstall-ext'])
 const PULL_PROGRESS_POLL_MS = 2000
@@ -487,26 +491,31 @@ export function useManager() {
   }
 
   async function loadBootstrap({ silent = false } = {}) {
+    if (bootstrapInFlight) return bootstrapInFlight
     if (!silent) {
       loading.value = true
       fatalError.value = ''
     }
-    try {
-      const payload = await apiGet('/api/bootstrap')
-      applyBootstrap(payload)
-      bootstrapped.value = true
-      fullLoaded.value = true
-      phpScreenLoaded.value = true
-      infraScreenLoaded.value = true
-    } catch (error) {
-      if (!silent) {
-        fatalError.value = translateApiError(error)
+    bootstrapInFlight = (async () => {
+      try {
+        const payload = await apiGet('/api/bootstrap')
+        applyBootstrap(payload)
+        bootstrapped.value = true
+        fullLoaded.value = true
+        phpScreenLoaded.value = true
+        infraScreenLoaded.value = true
+      } catch (error) {
+        if (!silent) {
+          fatalError.value = translateApiError(error)
+        }
+      } finally {
+        bootstrapInFlight = null
+        if (!silent) {
+          loading.value = false
+        }
       }
-    } finally {
-      if (!silent) {
-        loading.value = false
-      }
-    }
+    })()
+    return bootstrapInFlight
   }
 
   function screenScope(routeName) {
@@ -516,36 +525,46 @@ export function useManager() {
   }
 
   async function loadPhpScreen({ silent = false } = {}) {
+    if (phpScreenInFlight) return phpScreenInFlight
     if (!silent) {
       loading.value = true
       fatalError.value = ''
     }
-    try {
-      applySubsystem('php', await apiGet('/api/php-controllers'))
-      bootstrapped.value = true
-      phpScreenLoaded.value = true
-    } catch (error) {
-      if (!silent) fatalError.value = translateApiError(error)
-    } finally {
-      if (!silent) loading.value = false
-    }
+    phpScreenInFlight = (async () => {
+      try {
+        applySubsystem('php', await apiGet('/api/php-controllers'))
+        bootstrapped.value = true
+        phpScreenLoaded.value = true
+      } catch (error) {
+        if (!silent) fatalError.value = translateApiError(error)
+      } finally {
+        phpScreenInFlight = null
+        if (!silent) loading.value = false
+      }
+    })()
+    return phpScreenInFlight
   }
 
   async function loadInfraScreen({ silent = false } = {}) {
+    if (infraScreenInFlight) return infraScreenInFlight
     if (!silent) {
       loading.value = true
       fatalError.value = ''
     }
-    try {
-      const payload = await apiGet('/api/infra-services')
-      applySubsystem('infra', payload)
-      bootstrapped.value = true
-      infraScreenLoaded.value = true
-    } catch (error) {
-      if (!silent) fatalError.value = translateApiError(error)
-    } finally {
-      if (!silent) loading.value = false
-    }
+    infraScreenInFlight = (async () => {
+      try {
+        const payload = await apiGet('/api/infra-services')
+        applySubsystem('infra', payload)
+        bootstrapped.value = true
+        infraScreenLoaded.value = true
+      } catch (error) {
+        if (!silent) fatalError.value = translateApiError(error)
+      } finally {
+        infraScreenInFlight = null
+        if (!silent) loading.value = false
+      }
+    })()
+    return infraScreenInFlight
   }
 
   async function loadForRoute(routeName) {
@@ -1080,7 +1099,7 @@ export function useManager() {
 
   function stopPullProgressTimer() {
     if (pullProgressTimer) {
-      clearInterval(pullProgressTimer)
+      clearTimeout(pullProgressTimer)
       pullProgressTimer = null
     }
   }
@@ -1102,35 +1121,77 @@ export function useManager() {
     return logState || liveState || 'busy'
   }
 
-  async function pollPullProgress() {
+  async function refreshPullSubsystem(job, { full = false } = {}) {
+    if (full) {
+      await loadBootstrap({ silent: true })
+      return
+    }
+    if (job.runtime === 'php') {
+      await loadPhpScreen({ silent: true })
+    } else if (job.runtime === 'infra' || job.runtime === 'compose') {
+      await loadInfraScreen({ silent: true })
+    } else if (statusFallbackTimer) {
+      // Only fall back to full bootstrap if SSE is down and runtime has no dedicated light endpoint.
+      await loadBootstrap({ silent: true })
+    }
+  }
+
+  async function pollPullProgress({ refreshState = false } = {}) {
+    if (pullPollInFlight) return pullPollInFlight
     const job = pullProgress.value
     if (!job) return
 
-    await loadBootstrap({ silent: true })
-    const liveState = pullProgressBootstrapState(job)
-
-    const url = pullProgressLogsUrl(job)
-    let logState = ''
-    if (url) {
+    pullPollInFlight = (async () => {
       try {
-        const result = await apiGet(url)
-        const logs = result.logs || {}
-        if (job.action === 'install-ext') {
-          job.content = logs.extension_install_log || ''
-        } else if (job.action === 'uninstall-ext') {
-          job.content = logs.extension_uninstall_log || ''
-        } else {
-          job.content = logs.content || logs.recreate_log || logs.create_log || ''
+        if (refreshState) {
+          await refreshPullSubsystem(job, { full: false })
         }
-        if (logs.message_key === 'php_controller.action_failed') job.failed = true
-        logState = logs.state || ''
-      } catch (_) {
-        // keep previous output
-      }
-    }
+        const liveState = pullProgressBootstrapState(job)
 
-    job.state = resolvePullProgressState(job, liveState, logState)
-    job.loading = false
+        const url = pullProgressLogsUrl(job)
+        let logState = ''
+        if (url) {
+          try {
+            const result = await apiGet(url)
+            const logs = result.logs || {}
+            if (job.action === 'install-ext') {
+              job.content = logs.extension_install_log || ''
+            } else if (job.action === 'uninstall-ext') {
+              job.content = logs.extension_uninstall_log || ''
+            } else {
+              job.content = logs.content || logs.recreate_log || logs.create_log || ''
+            }
+            if (logs.message_key === 'php_controller.action_failed') job.failed = true
+            logState = logs.state || ''
+          } catch (_) {
+            // keep previous output
+          }
+        }
+
+        const nextState = resolvePullProgressState(job, liveState, logState)
+        job.state = nextState
+        job.loading = false
+
+        if (nextState !== 'busy') {
+          stopPullProgressTimer()
+        }
+      } finally {
+        pullPollInFlight = null
+      }
+    })()
+
+    return pullPollInFlight
+  }
+
+  function schedulePullProgressPoll() {
+    stopPullProgressTimer()
+    const job = pullProgress.value
+    if (!job || job.state !== 'busy' || job.dismissed) return
+    pullProgressTimer = setTimeout(async () => {
+      pullProgressTimer = null
+      await pollPullProgress({ refreshState: Boolean(statusFallbackTimer) })
+      schedulePullProgressPoll()
+    }, PULL_PROGRESS_POLL_MS)
   }
 
   function startPullProgress({ runtime, service = '', action, label, composeFile = '', extension = '' }) {
@@ -1148,12 +1209,12 @@ export function useManager() {
       loading: true,
       sawBusy: false,
     }
-    pollPullProgress()
-    pullProgressTimer = setInterval(pollPullProgress, PULL_PROGRESS_POLL_MS)
+    pollPullProgress().then(() => schedulePullProgressPoll())
   }
 
   function dismissPullProgress() {
     if (pullProgress.value) pullProgress.value.dismissed = true
+    stopPullProgressTimer()
   }
 
   async function waitForPullProgress(job) {
@@ -1164,20 +1225,16 @@ export function useManager() {
     const deadline = Date.now() + 15 * 60_000
     while (Date.now() < deadline) {
       const current = pullProgress.value
-      if (!current) break
-      if (current.state !== 'busy') break
+      if (!current || current.state !== 'busy') break
       await sleep(PULL_PROGRESS_POLL_MS)
-      await pollPullProgress()
+      // If dismissed, keep checking lightweight logs without hammering /api/bootstrap.
+      if (current.dismissed) {
+        await pollPullProgress({ refreshState: false })
+      }
     }
-    await pollPullProgress()
     stopPullProgressTimer()
-    for (let i = 0; i < 4; i += 1) {
-      if (!pullProgress.value || pullProgress.value.dismissed) break
-      if (pullProgress.value.state !== 'busy') break
-      await sleep(1200)
-      await pollPullProgress()
-    }
-    await pollPullProgress()
+    await refreshPullSubsystem(job, { full: true })
+    await pollPullProgress({ refreshState: false })
   }
 
   function waitForHostsStream({ previousUpdatedAt, requestId }) {
