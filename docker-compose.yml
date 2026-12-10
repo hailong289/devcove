@@ -68,7 +68,8 @@ services:
     restart: "no"
 
   nginx:
-    image: multi-php-local:nginx
+    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:nginx
+    pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
     build:
       context: .
       dockerfile: ./docker_files/nginx.Dockerfile
@@ -117,7 +118,8 @@ services:
         ipv4_address: ${APP_DNS_IP:-10.213.53.53}
 
   manager:
-    image: multi-php-local:manager
+    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:manager
+    pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
     build:
       context: .
       dockerfile: ./docker_files/manager.Dockerfile

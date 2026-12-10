@@ -1,7 +1,8 @@
 services:
   php-8.0:
     profiles: ["php-8.0"]
-    image: multi-php-local:php-8.0
+    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:php-8.0
+    pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
     build:
       context: ./docker_files
       dockerfile: php8.0.Dockerfile
@@ -29,7 +30,8 @@ services:
 
   supervisor-8.0:
     profiles: ["supervisor-8.0"]
-    image: multi-php-local:php-8.0
+    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:php-8.0
+    pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
     container_name: supervisor80_container
     volumes:
       - ${SOURCE_DIR:-./server/source}:/var/www/source

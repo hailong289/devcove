@@ -1,7 +1,8 @@
 services:
   redis:
     profiles: ["redis"]
-    image: multi-php-local:redis-alpine
+    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:redis-alpine
+    pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
     build:
       context: ./docker_files
       dockerfile: redis.Dockerfile

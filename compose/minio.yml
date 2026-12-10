@@ -1,6 +1,7 @@
 services:
   minio:
-    image: multi-php-local:minio
+    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:minio
+    pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
     profiles: ["minio"]
     build:
       context: ./docker_files

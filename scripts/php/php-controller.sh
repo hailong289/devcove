@@ -332,7 +332,13 @@ run_compose_pull_create() {
     service="$4"
 
     service_file="$(dirname "$compose_file")/compose/${service}.yml"
+    local_build_only=0
     if [ -f "$service_file" ] && grep -q 'image: multi-php-local:' "$service_file"; then
+        local_build_only=1
+    elif [ -f /project/.env ] && grep -Eq '^[[:space:]]*(DEVCOVE_IMAGE_REPO=multi-php-local|DEVCOVE_PULL_POLICY=build)[[:space:]]*$' /project/.env; then
+        local_build_only=1
+    fi
+    if [ "$local_build_only" -eq 1 ]; then
         run_compose_create "$project_name" "$compose_file" "$profile" "$service"
         return $?
     fi

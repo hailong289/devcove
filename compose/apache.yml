@@ -1,6 +1,7 @@
 services:
   apache:
-    image: multi-php-local:apache
+    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:apache
+    pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
     profiles: ["apache"]
     build:
       context: ./docker_files

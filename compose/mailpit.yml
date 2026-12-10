@@ -1,6 +1,7 @@
 services:
   mailpit:
-    image: multi-php-local:mailpit
+    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:mailpit
+    pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
     profiles: ["mailpit"]
     build:
       context: ./docker_files

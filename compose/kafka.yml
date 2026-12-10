@@ -1,6 +1,7 @@
 services:
   kafka:
-    image: multi-php-local:kafka
+    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:kafka
+    pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
     profiles: ["kafka"]
     build:
       context: ./docker_files

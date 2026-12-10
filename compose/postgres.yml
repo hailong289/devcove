@@ -1,6 +1,7 @@
 services:
   postgres:
-    image: multi-php-local:postgres
+    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:postgres
+    pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
     profiles: ["postgres"]
     build:
       context: ./docker_files

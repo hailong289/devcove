@@ -29,7 +29,7 @@ assert.equal(parseProgress(' Container redis_container Creating ').percent, 90)
 
 // compose image pull (php-7.4 log shape)
 const composePull = parseProgress(
-  ' Image long301001/multi-php-docker:php-7.4 Pulling \n 8b69b75bf99e Pulling fs layer 0B\n 1e95c511fb12 Downloading 8.389MB',
+  ' Image long301001/devcove:php-7.4 Pulling \n 8b69b75bf99e Pulling fs layer 0B\n 1e95c511fb12 Downloading 8.389MB',
 )
 assert.equal(composePull.phase, 'pull')
 assert.equal(composePull.percent, 5)
