@@ -99,12 +99,15 @@ final class TerminalSession
             $shell = 'mkdir -p ' . escapeshellarg($cwd) . ' 2>/dev/null; cd ' . escapeshellarg($cwd) . ' 2>/dev/null || true; ' . $shell;
         }
 
+        // `php artisan` in this terminal follows the site's env file (scripts/php/env-prepend.php).
+        $envFile = EnvConfig::envFilePath($server);
         $execId = DockerExec::createExec(
             $containerId,
             ['sh', '-c', $shell],
             $cols,
             $rows,
             '',
+            env: $envFile !== '' ? ['APP_ENV_FILE=' . $envFile] : [],
         );
 
         $sessionId = bin2hex(random_bytes(16));

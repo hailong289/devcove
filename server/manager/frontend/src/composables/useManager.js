@@ -69,6 +69,7 @@ const form = reactive({
   server_path: `${SOURCE_PREFIX}/`,
   php_version: 'php-8.5',
   web_server: 'nginx',
+  env_file: '',
   enabled: true,
   ssl_enabled: false,
   ssl_certificate: '',
@@ -457,6 +458,7 @@ export function useManager() {
     form.server_path = `${SOURCE_PREFIX}/`
     form.php_version = 'php-8.5'
     form.web_server = 'nginx'
+    form.env_file = ''
     form.enabled = true
     form.ssl_enabled = false
     form.ssl_certificate = ''
@@ -483,6 +485,7 @@ export function useManager() {
     form.server_path = server.SERVER_PATH || ''
     form.php_version = versionFromContainer(server.CONTAINER_PHP_VERSION || '')
     form.web_server = server.WEB_SERVER === 'apache' ? 'apache' : 'nginx'
+    form.env_file = server.ENV_FILE || ''
     form.enabled = isServerEnabled(server)
     form.ssl_enabled = server.ssl_enabled === true || server.SSL_ENABLED === true
     form.ssl_certificate = ''
@@ -596,6 +599,7 @@ export function useManager() {
         server_path: form.server_path,
         php_version: form.php_version,
         web_server: form.web_server,
+        env_file: form.env_file,
         enabled: form.enabled,
         ssl_enabled: !!form.ssl_enabled,
       }
@@ -1172,6 +1176,18 @@ export function useManager() {
         job.state = nextState
         job.loading = false
 
+        if (nextState !== 'busy' && job.finishedAt == null) {
+          job.finishedAt = Date.now()
+          // Extension callers toast their own result.
+          if (job.minimized && job.action !== 'install-ext' && job.action !== 'uninstall-ext') {
+            const failed = job.failed || nextState === 'error'
+            showToast(
+              failed ? 'failure' : 'success',
+              t(failed ? 'progress.toast_failed' : 'progress.toast_done', { service: job.label }),
+            )
+          }
+        }
+
         if (nextState !== 'busy') {
           stopPullProgressTimer()
         }
@@ -1204,6 +1220,9 @@ export function useManager() {
       extension,
       label: label || pullProgressLabel(runtime, service, composeFile),
       dismissed: false,
+      minimized: false,
+      startedAt: Date.now(),
+      finishedAt: null,
       state: 'busy',
       content: '',
       loading: true,
@@ -1213,8 +1232,19 @@ export function useManager() {
   }
 
   function dismissPullProgress() {
-    if (pullProgress.value) pullProgress.value.dismissed = true
+    const job = pullProgress.value
+    if (!job) return
+    // Closing a running job only minimizes it; polling keeps feeding the pill.
+    if (job.state === 'busy' && !job.timedOut) {
+      job.minimized = true
+      return
+    }
+    job.dismissed = true
     stopPullProgressTimer()
+  }
+
+  function restorePullProgress() {
+    if (pullProgress.value) pullProgress.value.minimized = false
   }
 
   async function waitForPullProgress(job) {
@@ -1235,6 +1265,12 @@ export function useManager() {
     stopPullProgressTimer()
     await refreshPullSubsystem(job, { full: true })
     await pollPullProgress({ refreshState: false })
+    // Gave up while still busy: nothing polls any more, so let the user close it.
+    const last = pullProgress.value
+    if (last?.state === 'busy') {
+      last.timedOut = true
+      last.finishedAt ??= Date.now()
+    }
   }
 
   function waitForHostsStream({ previousUpdatedAt, requestId }) {
@@ -1734,6 +1770,7 @@ export function useManager() {
     hostsProgress,
     pullProgress,
     dismissPullProgress,
+    restorePullProgress,
     serverEntries,
     domainEntries,
     isDomainDeleteHolding,

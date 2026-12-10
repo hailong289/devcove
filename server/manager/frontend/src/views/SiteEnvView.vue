@@ -10,6 +10,7 @@ import MonacoEditor from '../components/MonacoEditor.vue'
 import { apiGet, apiSend } from '../api'
 import { useManager } from '../composables/useManager'
 import { confirmDialog } from '../lib/confirm'
+import { splitServerPath } from '../lib/frameworkPaths'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -25,6 +26,24 @@ const siteOptions = computed(() =>
     label: [server.DOMAIN_NAME || server.APP_NAME || key, server.CONTAINER_PHP_VERSION].filter(Boolean).join(' · '),
   })),
 )
+
+// Supervisor programs written by hand do not get the site's env file; show the line to add.
+const supervisorEnvLine = computed(() => {
+  const server = data.servers?.[serverKey.value]
+  const name = server?.ENV_FILE || ''
+  if (!name || name === '.env') return ''
+  const { projectDir } = splitServerPath(server.SERVER_PATH || '')
+  return projectDir ? `environment=APP_ENV_FILE="${projectDir}/${name}"` : ''
+})
+
+async function copySupervisorLine() {
+  try {
+    await navigator.clipboard.writeText(supervisorEnvLine.value)
+    showToast('success', t('services.connection_copied'))
+  } catch {
+    showToast('error', t('services.connection_copy_failed'))
+  }
+}
 
 function switchSite(key) {
   if (key && key !== serverKey.value) router.replace({ name: 'site-env', params: { serverKey: key } })
@@ -181,6 +200,11 @@ watch(
         <p v-if="configCached" class="create-hint">
           {{ t('site_tools.env_config_cached') }}
           <Button type="button" :label="'php artisan config:clear'" size="small" link @click="runInTerminal('php artisan config:clear')" />
+        </p>
+        <p v-if="supervisorEnvLine" class="create-hint">
+          {{ t('site_tools.env_supervisor_hint') }}
+          <code>{{ supervisorEnvLine }}</code>
+          <Button type="button" icon="pi pi-copy" size="small" text rounded :aria-label="t('services.connection_copy')" :title="t('services.connection_copy')" @click="copySupervisorLine" />
         </p>
         <MonacoEditor v-if="envFile" v-model="envDraft" language="ini" min-height="460px" :read-only="envLoading || envSaving" />
         <p v-else-if="!envLoading" class="muted">{{ t('site_tools.env_empty') }}</p>

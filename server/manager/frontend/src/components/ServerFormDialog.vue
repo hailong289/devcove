@@ -403,6 +403,49 @@ watch(
   },
 )
 
+// Env file of a shared source (scripts/php/env-prepend.php); '' is the default .env.
+const envInfo = ref(null)
+let envInfoTimer = 0
+watch(
+  () => [modalOpen.value, form.server_path, form.php_version],
+  ([open, path, version]) => {
+    clearTimeout(envInfoTimer)
+    if (!open) {
+      envInfo.value = null
+      return
+    }
+    envInfoTimer = setTimeout(async () => {
+      try {
+        const result = await apiGet(
+          `/api/sources/env-files?path=${encodeURIComponent(path || '')}&php_version=${encodeURIComponent(version || '')}`,
+        )
+        if (form.server_path === path && form.php_version === version) envInfo.value = result.info
+      } catch {
+        envInfo.value = null
+      }
+    }, 400)
+  },
+  { immediate: true },
+)
+
+const envFileOptions = computed(() => {
+  const names = (envInfo.value?.files || []).filter((name) => name !== '.env')
+  if (form.env_file && !names.includes(form.env_file)) names.push(form.env_file)
+  return [{ label: t('form.env_default'), value: '' }, ...names.map((name) => ({ label: name, value: name }))]
+})
+
+const envFileWarnings = computed(() => {
+  const info = envInfo.value
+  if (!info || !form.env_file) return []
+  return [
+    !info.files.includes(form.env_file) && t('form.env_file_missing'),
+    info.config_cached && t('form.env_config_cached'),
+    !info.has_dotenv && t('form.env_no_dotenv'),
+    info.prepend_conflict && t('form.env_prepend_conflict'),
+    info.restart_needed && t('form.env_restart_needed'),
+  ].filter(Boolean)
+})
+
 watch(fieldErrors, (errors) => {
   if (ADVANCED_FIELDS.some((field) => errors?.[field])) {
     advancedOpen.value = true
@@ -664,6 +707,20 @@ async function onSubmit() {
                 class="server-form-web-select"
               />
               <small v-if="fieldErrors.web_server" class="p-error">{{ fieldErrors.web_server }}</small>
+            </div>
+
+            <div v-if="envFileOptions.length > 1" class="server-form-field">
+              <label for="form-env-file">{{ t('form.env_file') }}</label>
+              <Select
+                v-model="form.env_file"
+                input-id="form-env-file"
+                :options="envFileOptions"
+                option-label="label"
+                option-value="value"
+                fluid
+              />
+              <small v-for="warning in envFileWarnings" :key="warning" class="ssl-warn">{{ warning }}</small>
+              <small v-if="fieldErrors.env_file" class="p-error">{{ fieldErrors.env_file }}</small>
             </div>
 
             <div class="server-form-field">

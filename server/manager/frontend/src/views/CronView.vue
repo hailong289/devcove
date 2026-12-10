@@ -19,6 +19,7 @@ const directoryPreset = ref('')
 const directory = ref('')
 const command = ref('')
 const minutes = ref(1)
+const envFile = ref('')
 const jobs = ref([])
 const busy = ref(false)
 
@@ -47,6 +48,23 @@ const siteByDirectory = computed(() => {
   }
   return names
 })
+
+// Sites sharing the chosen directory with their own ENV_FILE (scripts/php/env-prepend.php).
+const envFileOptions = computed(() => {
+  const dir = directory.value.trim().replace(/\/+$/, '')
+  const options = []
+  for (const { server } of serverEntries.value) {
+    const name = server.ENV_FILE || ''
+    if (!name || name === '.env' || splitServerPath(server.SERVER_PATH || '').projectDir !== dir) continue
+    const value = `${dir}/${name}`
+    if (!options.some((item) => item.value === value)) options.push({ label: name, value })
+  }
+  return options.length ? [{ label: t('cron.env_default'), value: '' }, ...options] : []
+})
+
+function envFileName(path) {
+  return String(path || '').split('/').pop()
+}
 
 function intervalLabel(value) {
   const n = Number(value)
@@ -83,6 +101,7 @@ async function createJob() {
       directory: directory.value,
       command: command.value,
       minutes: Number(minutes.value),
+      env_file: envFile.value,
     })
     toast('success', t(result.message_key || 'cron.saved'))
     await load()
@@ -117,6 +136,9 @@ watch(directoryOptions, (options) => {
     directoryPreset.value = options.find((item) => item.value === directory.value)?.value || ''
   }
 }, { immediate: true })
+watch(envFileOptions, (options) => {
+  if (!options.some((item) => item.value === envFile.value)) envFile.value = ''
+})
 watch(directory, (value) => {
   directoryPreset.value = directoryOptions.value.find((item) => item.value === value)?.value || ''
 })
@@ -181,6 +203,10 @@ onMounted(load)
             />
           </div>
         </label>
+        <label v-if="envFileOptions.length" class="cron-field cron-field-wide">
+          <span>{{ t('cron.env_file') }}</span>
+          <Select v-model="envFile" :options="envFileOptions" option-label="label" option-value="value" fluid />
+        </label>
         <label class="cron-field cron-field-wide">
           <span>{{ t('cron.command') }}</span>
           <InputText
@@ -199,6 +225,7 @@ onMounted(load)
             <span class="cron-row-meta">
               <span v-if="siteByDirectory[job.directory]">{{ siteByDirectory[job.directory] }}</span>
               <code>{{ job.directory }}</code>
+              <code v-if="job.env_file">{{ envFileName(job.env_file) }}</code>
             </span>
           </div>
           <span class="cron-row-interval">{{ intervalLabel(job.minutes) }}</span>

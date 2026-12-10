@@ -19,7 +19,7 @@ final class SiteTools
 
     private const ENV_MAX_BYTES = 262144;
 
-    public function __construct(private readonly ?EnvConfig $env = null)
+    public function __construct(private readonly ?EnvConfig $env = null, private readonly ?string $projectPath = null)
     {
     }
 
@@ -166,6 +166,60 @@ final class SiteTools
         return ['has_env' => $hasEnv, 'has_artisan' => is_file($dir . '/artisan')];
     }
 
+    /**
+     * Env files a site on this source can pick, plus what would stop the choice from working.
+     *
+     * @return array{files: list<string>, config_cached: bool, has_dotenv: bool, prepend_conflict: bool}
+     */
+    public function envFileInfo(string $serverPath, string $phpVersion): array
+    {
+        $dir = str_contains($serverPath, '..') ? '' : (new SourceLogs($this->projectPath))->hostProjectDir($serverPath);
+        $files = [];
+        if ($dir !== '' && is_dir($dir)) {
+            foreach (scandir($dir) ?: [] as $name) {
+                if ($name !== '.env.example' && self::isEnvName($name) && is_file($dir . '/' . $name)) {
+                    $files[] = $name;
+                }
+            }
+        }
+        usort($files, static fn (string $a, string $b): int => [$a !== '.env', $a] <=> [$b !== '.env', $b]);
+
+        $conflict = false;
+        $restart = false;
+        if (PhpVersionId::isValidService($phpVersion)) {
+            try {
+                $editor = new PhpIniEditor($this->projectPath ?? '');
+                $ini = $editor->read($phpVersion);
+                // FPM reads php.ini only at start: an ini newer than the container is not active yet.
+                $started = (string) (DockerExec::inspectNamedContainer(PhpVersionId::container($phpVersion))['State']['StartedAt'] ?? '');
+                $restart = self::restartNeeded($started, (int) filemtime($editor->absolutePath($phpVersion)));
+                // Any other non-empty value may win over ours; no line of ours means the feature is off.
+                preg_match_all('/^[ \t]*auto_prepend_file[ \t]*=[ \t]*"?([^"\r\n]*?)"?[ \t]*$/m', $ini, $m);
+                $values = array_filter(array_map('trim', $m[1]), static fn (string $v): bool => $v !== '');
+                $conflict = $values === [] || array_diff($values, ['/var/scripts/php/env-prepend.php']) !== [];
+            } catch (HttpException) {
+                // No ini for this version: nothing to conflict with.
+            }
+        }
+
+        return [
+            'files' => $files,
+            'config_cached' => $dir !== '' && is_file($dir . '/bootstrap/cache/config.php'),
+            'has_dotenv' => $dir !== '' && is_dir($dir . '/vendor/vlucas/phpdotenv'),
+            'prepend_conflict' => $conflict,
+            'restart_needed' => $restart,
+        ];
+    }
+
+    /** $startedAt: Docker State.StartedAt ('' or zero time when not running). */
+    public static function restartNeeded(string $startedAt, int $iniMtime): bool
+    {
+        // Docker gives nanoseconds; keep whole seconds for strtotime.
+        $started = strtotime(substr($startedAt, 0, 19) . 'Z');
+
+        return $started !== false && $started > 0 && $iniMtime > $started;
+    }
+
     /** `.env` or `.env.<suffix>`; never a path. */
     public static function isEnvName(string $name): bool
     {
@@ -230,7 +284,9 @@ final class SiteTools
         }
         $cwd = TerminalSession::projectDirFromServerPath((string) ($server['SERVER_PATH'] ?? ''));
 
-        return DockerExec::run($containerId, $cmd, '', $timeout, 1048576, $cwd);
+        $envFile = EnvConfig::envFilePath($server);
+
+        return DockerExec::run($containerId, $cmd, '', $timeout, 1048576, $cwd, $envFile !== '' ? ['APP_ENV_FILE=' . $envFile] : []);
     }
 
     /** @param array{stdout: string, stderr: string, timed_out: bool} $result */

@@ -716,6 +716,13 @@ onUnmounted(() => window.clearInterval(healthTimer))
                       rounded
                     />
                     <Tag
+                      v-if="item.server.ENV_FILE && item.server.ENV_FILE !== '.env'"
+                      :value="item.server.ENV_FILE"
+                      :title="t('form.env_file')"
+                      severity="secondary"
+                      rounded
+                    />
+                    <Tag
                       v-if="tunnels[item.key]?.state === 'on'"
                       :value="t('tunnel.button_on')"
                       severity="warn"

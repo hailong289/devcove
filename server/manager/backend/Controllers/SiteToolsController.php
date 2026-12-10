@@ -21,6 +21,14 @@ final class SiteToolsController extends Controller
         return Response::json((new SiteTools())->envFiles((string) ($params['key'] ?? '')));
     }
 
+    public function envFileInfo(Request $request, array $params = []): Response
+    {
+        return Response::json(['info' => (new SiteTools())->envFileInfo(
+            (string) $request->queryParam('path', ''),
+            (string) $request->queryParam('php_version', ''),
+        )]);
+    }
+
     public function envFile(Request $request, array $params = []): Response
     {
         return Response::json((new SiteTools())->readEnvFile((string) ($params['key'] ?? ''), (string) ($params['file'] ?? '')));

@@ -18,16 +18,26 @@ final class SiteCron
         return $command;
     }
 
-    public function render(string $id, string $directory, string $command, int $minutes): string
+    /** $envFile: container path `<directory>/.env.<name>` exported as APP_ENV_FILE (scripts/php/env-prepend.php). */
+    public function render(string $id, string $directory, string $command, int $minutes, string $envFile = ''): string
     {
         if (!preg_match('/^[a-f0-9]{12}$/', $id)) {
             throw new HttpException('cron.invalid_command', 400);
         }
+        $directory = rtrim(trim($directory), '/');
+        $envFile = trim($envFile);
         if (!preg_match('#^/var/www/source/[A-Za-z0-9._/-]+$#', $directory) || str_contains($directory, '..')) {
             throw new HttpException('cron.invalid_directory', 400);
         }
         if ($minutes < 1 || $minutes > 60) {
             throw new HttpException('cron.invalid_interval', 400);
+        }
+        $environment = '';
+        if ($envFile !== '') {
+            if (dirname($envFile) !== $directory || !SiteTools::isEnvName(basename($envFile))) {
+                throw new HttpException('cron.invalid_env_file', 400);
+            }
+            $environment = "\nenvironment=APP_ENV_FILE=\"{$envFile}\"";
         }
         $command = $this->assertCommand($command);
         $seconds = $minutes * 60;
@@ -37,7 +47,7 @@ final class SiteCron
 ; manager-cron minutes={$minutes}
 [program:cron_{$id}]
 directory={$directory}
-command=/bin/sh -c {$loop}
+command=/bin/sh -c {$loop}{$environment}
 autostart=true
 autorestart=true
 startsecs=3
@@ -52,7 +62,7 @@ stdout_logfile_backups=5
 CONF;
     }
 
-    /** @return array{id: string, directory: string, command: string, minutes: int} */
+    /** @return array{id: string, directory: string, command: string, minutes: int, env_file: string} */
     public function parse(string $conf): array
     {
         if (!preg_match('/; manager-cron minutes=(\d+)/', $conf, $minutes)) {
@@ -73,6 +83,7 @@ CONF;
             'directory' => trim($directory[1]),
             'command' => $command[1],
             'minutes' => (int) $minutes[1],
+            'env_file' => preg_match('/^environment=APP_ENV_FILE="([^"]+)"$/m', $conf, $env) ? $env[1] : '',
         ];
     }
 }

@@ -252,6 +252,19 @@ final class EnvConfig
             $errors['web_server'] = ['key' => 'validation.web_server'];
         }
 
+        // Env file of a shared source (.env.<name>), loaded by scripts/php/env-prepend.php. Omitted input keeps the previous value.
+        $envFile = trim((string) (array_key_exists('env_file', $input) || array_key_exists('ENV_FILE', $input)
+            ? ($input['env_file'] ?? $input['ENV_FILE'] ?? '')
+            : ($previous['ENV_FILE'] ?? '')));
+        if ($envFile !== '' && !SiteTools::isEnvName($envFile)) {
+            $errors['env_file'] = ['key' => 'validation.env_file'];
+            $envFile = '';
+        } elseif ($envFile !== '' && $envFile !== '.env' && TerminalSession::projectDirFromServerPath($serverPath) === '') {
+            // nginx/apache/prepend only handle sources under /var/www/source.
+            $errors['env_file'] = ['key' => 'validation.env_file_outside_source'];
+            $envFile = '';
+        }
+
         // Request limit (Nginx only; Apache uses access.json) and blocked IPs. Omitted input keeps the previous value.
         $rateLimit = AccessConfig::normalizeRate(array_key_exists('rate_limit', $input) || array_key_exists('RATE_LIMIT', $input)
             ? ($input['rate_limit'] ?? $input['RATE_LIMIT'] ?? 0)
@@ -347,6 +360,9 @@ final class EnvConfig
         if ($webServer === 'apache') {
             $server['WEB_SERVER'] = 'apache';
         }
+        if ($envFile !== '' && $envFile !== '.env') {
+            $server['ENV_FILE'] = $envFile;
+        }
         if ($rateLimit > 0) {
             $server['RATE_LIMIT'] = $rateLimit;
         }
@@ -361,6 +377,18 @@ final class EnvConfig
             'ssl_certificate' => $certificatePem,
             'ssl_private_key' => $privateKeyPem,
         ];
+    }
+
+    /** Container path of the site's ENV_FILE; '' when it uses the default `.env`. */
+    public static function envFilePath(array $server): string
+    {
+        $name = (string) ($server['ENV_FILE'] ?? '');
+        $dir = TerminalSession::projectDirFromServerPath((string) ($server['SERVER_PATH'] ?? ''));
+        if ($name === '' || $name === '.env' || !SiteTools::isEnvName($name) || $dir === '') {
+            return '';
+        }
+
+        return $dir . '/' . $name;
     }
 
     public static function isEnabled(array $server): bool

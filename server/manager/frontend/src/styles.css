@@ -1754,6 +1754,147 @@ button:not([class*='p-']):not(.appearance-swatch):not(.route-tab-close):not(.wor
   color: color-mix(in srgb, var(--log-fg, #e2e8f0) 88%, var(--p-primary-color, #58a6ff) 12%);
 }
 
+.pull-progress-elapsed {
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--p-text-muted-color, var(--muted));
+}
+
+.pull-progress-summary {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.6rem 0.75rem 0.7rem;
+}
+
+.pull-progress-phase {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--p-text-color, var(--text));
+}
+
+.pull-progress-bar.p-progressbar {
+  height: 0.9rem;
+  font-size: 0.65rem;
+}
+
+.pull-progress-dialog.is-done .pull-progress-bar .p-progressbar-value,
+.pull-progress-pill.is-done .p-progressbar-value {
+  background: var(--p-green-500, #22c55e);
+}
+
+.pull-progress-dialog.is-error .pull-progress-bar .p-progressbar-value,
+.pull-progress-pill.is-error .p-progressbar-value {
+  background: var(--p-red-500, #ef4444);
+}
+
+.pull-progress-phases {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.7rem;
+  color: var(--p-text-muted-color, var(--muted));
+}
+
+.pull-progress-phases li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.pull-progress-phases .pi {
+  font-size: 0.65rem;
+}
+
+.pull-progress-phases .is-done {
+  color: var(--p-green-600, #16a34a);
+}
+
+.pull-progress-phases .is-active {
+  font-weight: 600;
+  color: var(--p-primary-color, var(--primary));
+}
+
+.pull-progress-pill {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+  max-width: min(22rem, calc(100vw - 2rem));
+  padding: 0.2rem 0.25rem 0.2rem 0.2rem;
+  border: 1px solid var(--p-content-border-color, var(--line));
+  border-radius: 999px;
+  background: var(--p-dialog-background, var(--panel));
+  box-shadow: var(--p-dialog-shadow, 0 12px 32px rgba(15, 23, 42, 0.16));
+  animation: pull-progress-in 0.22s ease-out;
+}
+
+.pull-progress-pill.is-busy {
+  border-color: color-mix(in srgb, var(--p-primary-color, var(--primary)) 42%, var(--p-content-border-color, var(--line)));
+}
+
+.pull-progress-pill.is-done {
+  border-color: color-mix(in srgb, var(--p-green-500, #22c55e) 50%, var(--p-content-border-color, var(--line)));
+}
+
+.pull-progress-pill.is-error {
+  border-color: color-mix(in srgb, var(--p-red-500, #ef4444) 50%, var(--p-content-border-color, var(--line)));
+}
+
+.pull-progress-pill-main {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0.2rem 0.5rem;
+  min-width: 0;
+  padding: 0.35rem 0.6rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--p-text-color, var(--text));
+  font: inherit;
+  font-size: 0.78rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pull-progress-pill-main:hover,
+.pull-progress-pill-main:focus-visible {
+  background: color-mix(in srgb, var(--p-primary-color, var(--primary)) 8%, transparent);
+}
+
+.pull-progress-pill.is-done .pull-progress-pill-main > .pi {
+  color: var(--p-green-500, #22c55e);
+}
+
+.pull-progress-pill.is-error .pull-progress-pill-main > .pi {
+  color: var(--p-red-500, #ef4444);
+}
+
+.pull-progress-pill-label {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.pull-progress-pill-time {
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--p-text-muted-color, var(--muted));
+}
+
+.pull-progress-pill-bar.p-progressbar {
+  grid-column: 1 / -1;
+  height: 0.25rem;
+}
+
 .manager-confirm-dialog.p-confirmdialog {
   width: min(26rem, calc(100vw - 2rem));
 }
@@ -3807,7 +3948,8 @@ select:focus:not([class*='p-']) {
   margin: 0;
 }
 
-.source-logs-pre .log-line {
+.source-logs-pre .log-line,
+.pull-progress-log .log-line {
   display: block;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -3815,20 +3957,24 @@ select:focus:not([class*='p-']) {
   margin: 0 -0.35rem;
 }
 
-.source-logs-pre .log-line-debug {
+.source-logs-pre .log-line-debug,
+.pull-progress-log .log-line-debug {
   color: #94a3b8;
 }
 
-.source-logs-pre .log-line-info {
+.source-logs-pre .log-line-info,
+.pull-progress-log .log-line-info {
   color: #7dd3fc;
 }
 
-.source-logs-pre .log-line-warning {
+.source-logs-pre .log-line-warning,
+.pull-progress-log .log-line-warning {
   color: #fcd34d;
   background: rgba(251, 191, 36, 0.08);
 }
 
-.source-logs-pre .log-line-error {
+.source-logs-pre .log-line-error,
+.pull-progress-log .log-line-error {
   color: #fca5a5;
   background: rgba(248, 113, 113, 0.1);
 }

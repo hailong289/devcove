@@ -43,6 +43,7 @@ final class CronController extends Controller
             (string) ($body['directory'] ?? ''),
             (string) ($body['command'] ?? ''),
             (int) ($body['minutes'] ?? 0),
+            (string) ($body['env_file'] ?? ''),
         );
         $name = 'cron-' . $id . '.conf';
         (new SupervisorConfigs())->write($service, $name, $content, true);
