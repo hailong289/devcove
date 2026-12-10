@@ -328,7 +328,7 @@ final class TerminalSession
         if ($containerId === null) {
             throw new HttpException('terminal.container_not_running', 409);
         }
-        $path = '/tmp/stackyard-' . $id . '.sh';
+        $path = '/tmp/devcove-' . $id . '.sh';
         $result = DockerExec::run($containerId, ['sh', '-c', 'cat > "$1"', 'sh', $path], rtrim($script, "\n") . "\n");
         if ($result['exit_code'] !== 0) {
             throw new HttpException('terminal.unavailable', 500);

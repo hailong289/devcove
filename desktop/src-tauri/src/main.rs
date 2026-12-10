@@ -255,7 +255,7 @@ async fn status(app: AppHandle) -> Status {
 /// The user picks the folder with their PHP projects; the stack itself is bundled in the app.
 #[tauri::command]
 async fn pick_source_dir(app: AppHandle) -> Result<Option<String>, String> {
-    let Some(picked) = app.dialog().file().set_title("Stackyard").blocking_pick_folder() else {
+    let Some(picked) = app.dialog().file().set_title("Devcove").blocking_pick_folder() else {
         return Ok(None);
     };
     let dir = picked.into_path().map_err(|e| e.to_string())?;
@@ -364,7 +364,7 @@ fn notify_done(app: &AppHandle, action: &str, result: &Result<i32, String>) {
     }
     let lang = current_lang(app);
     let body = format!("{} {}", tray::tr(&lang, &format!("action_{action}")), tray::tr(&lang, if ok { "done" } else { "failed" }));
-    let _ = app.notification().builder().title("Stackyard").body(body).show();
+    let _ = app.notification().builder().title("Devcove").body(body).show();
 }
 
 /// Marks the app busy for the duration of `f` (one docker command at a time). Errors with "busy" otherwise.
@@ -389,7 +389,7 @@ fn log_emitter(app: &AppHandle) -> impl Fn(String) + Send + Sync + 'static {
 /// A container that was running went down without the app asking (crash, OOM, stopped elsewhere).
 fn notify_stopped(app: &AppHandle, service: &str) {
     let body = tray::tr(&current_lang(app), "container_stopped").replace("{name}", service);
-    let _ = app.notification().builder().title("Stackyard").body(body).show();
+    let _ = app.notification().builder().title("Devcove").body(body).show();
 }
 
 #[tauri::command]
@@ -541,7 +541,7 @@ fn build_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let opener_new = app.clone();
     let launcher_state = app.clone();
     WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-        .title("Stackyard")
+        .title("Devcove")
         // Started at login: stay in the menu bar / tray until the user opens the window.
         .visible(!std::env::args().any(|a| a == HIDDEN_ARG))
         .inner_size(1280.0, 840.0)

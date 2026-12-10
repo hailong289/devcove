@@ -1,4 +1,4 @@
-# Stackyard Desktop (Tauri)
+# Devcove Desktop (Tauri)
 
 > Trạng thái: **bản đầu (macOS)** đã build được. Windows dùng cùng code, chưa build thử.
 
@@ -35,7 +35,7 @@ Manager vẫn là backend PHP trong `manager_container` (`http://127.0.0.1:8080/
 
 ```
 ┌──────────────────────────────────────────────┐
-│ Stackyard                                     │
+│ Devcove                                       │
 │                                               │
 │ ● Docker   Đang tắt   [Khởi động Docker]      │
 │ ○ Manager       Chưa chạy    [Khởi động]      │
@@ -72,7 +72,7 @@ Khi Manager sẵn sàng (và người dùng bấm **Mở Manager**, hoặc app m
 ### 4. Menu trên thanh menu / khay
 
 ```
-Stackyard
+Devcove
 ├─ Mở Manager
 ├─ Màn hình khởi động
 ├─ Sites ▸                (domain trong env.json, mở bằng trình duyệt)

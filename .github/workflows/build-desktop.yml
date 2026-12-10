@@ -97,7 +97,7 @@ jobs:
           projectPath: desktop
           args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
           tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
-          releaseName: Stackyard Desktop __VERSION__
+          releaseName: Devcove Desktop __VERSION__
           releaseDraft: false
           prerelease: false
           releaseBody: |
@@ -110,7 +110,7 @@ jobs:
             - Linux: `Multi.PHP_*_amd64.AppImage` (hoặc `.deb`)
 
             **macOS: app chưa ký số Apple.** Lần đầu mở, macOS sẽ chặn. Vào **System Settings → Privacy & Security** và bấm **Open Anyway**, hoặc chạy:
-            `xattr -dr com.apple.quarantine "/Applications/Stackyard.app"`
+            `xattr -dr com.apple.quarantine "/Applications/Devcove.app"`
 
             **Windows:** SmartScreen có thể cảnh báo, bấm **More info → Run anyway**.
 

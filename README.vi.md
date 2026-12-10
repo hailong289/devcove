@@ -1,6 +1,6 @@
 [English](README.md) | [Tiếng Việt](README.vi.md)
 
-# Stackyard
+# Devcove
 
 Môi trường phát triển PHP với Docker.
 
