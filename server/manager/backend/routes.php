@@ -2,9 +2,15 @@
 
 declare(strict_types=1);
 
+use Manager\Controllers\AccessController;
+use Manager\Controllers\ApacheController;
 use Manager\Controllers\BootstrapController;
 use Manager\Controllers\DockerConnectionController;
+use Manager\Controllers\CronController;
+use Manager\Controllers\DnsController;
 use Manager\Controllers\DomainController;
+use Manager\Controllers\HealthController;
+use Manager\Controllers\SslTrustController;
 use Manager\Controllers\HostsController;
 use Manager\Controllers\InfraController;
 use Manager\Controllers\NginxController;
@@ -12,9 +18,11 @@ use Manager\Controllers\PhpControllerController;
 use Manager\Controllers\ServerController;
 use Manager\Controllers\SourceLogController;
 use Manager\Controllers\SessionController;
+use Manager\Controllers\SiteToolsController;
 use Manager\Controllers\StatusController;
 use Manager\Controllers\SupervisorController;
 use Manager\Controllers\TerminalController;
+use Manager\Controllers\TunnelController;
 
 return [
     ['GET', '/session', [SessionController::class, 'show']],
@@ -39,8 +47,23 @@ return [
     ['POST', '/nginx/actions/(?P<action>start|stop|restart|create)', [NginxController::class, 'action']],
     ['PUT', '/nginx/ports', [NginxController::class, 'ports']],
     ['POST', '/nginx/reload', [NginxController::class, 'reload']],
+    ['GET', '/web-access', [AccessController::class, 'show']],
+    ['PUT', '/web-access', [AccessController::class, 'update']],
+    ['GET', '/apache', [ApacheController::class, 'show']],
+    ['PUT', '/apache/vhosts/(?P<name>[A-Za-z0-9][A-Za-z0-9._-]{0,120}\\.conf)', [ApacheController::class, 'saveVhost']],
+    ['POST', '/apache/vhosts/(?P<name>[A-Za-z0-9][A-Za-z0-9._-]{0,120}\\.conf)/reset', [ApacheController::class, 'resetVhost']],
+    ['GET', '/apache/domain-logs', [ApacheController::class, 'domainLogIndex']],
+    ['GET', '/apache/domain-logs/(?P<domain>[a-zA-Z0-9][a-zA-Z0-9._-]{0,253})', [ApacheController::class, 'domainLogShow']],
+    ['POST', '/apache/domain-logs/(?P<domain>[a-zA-Z0-9][a-zA-Z0-9._-]{0,253})/clear', [ApacheController::class, 'domainLogClear']],
+    ['POST', '/apache/reload', [ApacheController::class, 'reload']],
+    ['PUT', '/apache/ports', [ApacheController::class, 'ports']],
     ['GET', '/hosts/status', [HostsController::class, 'status']],
     ['POST', '/hosts/sync', [HostsController::class, 'sync']],
+    ['GET', '/dns', [DnsController::class, 'show']],
+    ['POST', '/dns/restart', [DnsController::class, 'restart']],
+    ['POST', '/dns/test', [DnsController::class, 'test']],
+    ['PUT', '/dns/records', [DnsController::class, 'records']],
+    ['PUT', '/dns/settings', [DnsController::class, 'settings']],
     ['GET', '/domains', [DomainController::class, 'index']],
     ['POST', '/domains', [DomainController::class, 'store']],
     ['POST', '/domains/restore', [DomainController::class, 'restore']],
@@ -78,6 +101,10 @@ return [
     ['PUT', '/docker-connection', [DockerConnectionController::class, 'update']],
     ['POST', '/docker-connection/test', [DockerConnectionController::class, 'test']],
     ['GET', '/php-controllers', [PhpControllerController::class, 'index']],
+    ['GET', '/php-controllers/composer', [PhpControllerController::class, 'composerShow']],
+    ['POST', '/php-controllers/composer/versions', [PhpControllerController::class, 'composerDownload']],
+    ['DELETE', '/php-controllers/composer/versions/(?P<version>\d+\.\d+\.\d+)', [PhpControllerController::class, 'composerRemove']],
+    ['PUT', '/php-controllers/composer/assign', [PhpControllerController::class, 'composerAssign']],
     ['GET', '/php-controllers/available-versions', [PhpControllerController::class, 'availableVersions']],
     ['POST', '/php-controllers/install-version', [PhpControllerController::class, 'installVersion']],
     ['DELETE', '/php-controllers/(?P<service>php-[0-9.]+(?:-alpine|-trixie)?)/version', [PhpControllerController::class, 'removeVersion']],
@@ -86,6 +113,8 @@ return [
     ['GET', '/php-controllers/(?P<service>php-[0-9.]+(?:-alpine|-trixie)?)/action-logs', [PhpControllerController::class, 'actionLogs']],
     ['GET', '/php-controllers/(?P<service>php-[0-9.]+(?:-alpine|-trixie)?)/logs', [PhpControllerController::class, 'logs']],
     ['PUT', '/php-controllers/(?P<service>php-[0-9.]+(?:-alpine|-trixie)?)/ini', [PhpControllerController::class, 'saveIni']],
+    ['GET', '/php-controllers/(?P<service>php-[0-9.]+(?:-alpine|-trixie)?)/xdebug', [PhpControllerController::class, 'xdebugShow']],
+    ['PUT', '/php-controllers/(?P<service>php-[0-9.]+(?:-alpine|-trixie)?)/xdebug', [PhpControllerController::class, 'xdebugSave']],
     ['POST', '/php-controllers/(?P<service>php-[0-9.]+(?:-alpine|-trixie)?)/run', [PhpControllerController::class, 'runSnippet']],
     ['GET', '/php-controllers/(?P<service>php-[0-9.]+(?:-alpine|-trixie)?)/scratch', [PhpControllerController::class, 'showScratch']],
     ['POST', '/php-controllers/(?P<service>php-[0-9.]+(?:-alpine|-trixie)?)/scratch', [PhpControllerController::class, 'createScratch']],
@@ -97,20 +126,44 @@ return [
     ['POST', '/php-controllers/(?P<service>php-[0-9.]+(?:-alpine|-trixie)?)/extensions/(?P<name>[a-z0-9_]+)/uninstall', [PhpControllerController::class, 'uninstallExtension']],
     ['POST', '/php-controllers/(?P<service>php-[0-9.]+(?:-alpine|-trixie)?)/extensions/(?P<name>[a-z0-9_]+)/enable', [PhpControllerController::class, 'enableExtension']],
     ['POST', '/php-controllers/(?P<service>php-[0-9.]+(?:-alpine|-trixie)?)/extensions/(?P<name>[a-z0-9_]+)/disable', [PhpControllerController::class, 'disableExtension']],
+    ['GET', '/sites/(?P<key>SERVER_NAME\d+)/artisan', [SiteToolsController::class, 'artisan']],
+    ['GET', '/sites/(?P<key>SERVER_NAME\d+)/env', [SiteToolsController::class, 'envFiles']],
+    ['GET', '/sites/(?P<key>SERVER_NAME\d+)/env/(?P<file>\.env(?:\.[A-Za-z0-9_-]+)*)', [SiteToolsController::class, 'envFile']],
+    ['PUT', '/sites/(?P<key>SERVER_NAME\d+)/env/(?P<file>\.env(?:\.[A-Za-z0-9_-]+)*)', [SiteToolsController::class, 'updateEnvFile']],
+    ['GET', '/docker/disk-usage', [SiteToolsController::class, 'diskUsage']],
+    ['POST', '/docker/prune/(?P<target>images|build-cache)', [SiteToolsController::class, 'prune']],
+    ['GET', '/sources/env-files', [SiteToolsController::class, 'envFileInfo']],
     ['GET', '/sources/logs', [SourceLogController::class, 'index']],
+    ['GET', '/sources/detect', [SourceLogController::class, 'detect']],
     ['PUT', '/sources/(?P<key>SERVER_NAME\d+)/log-config', [SourceLogController::class, 'updateConfig']],
     ['POST', '/sources/(?P<key>SERVER_NAME\d+)/logs/clear', [SourceLogController::class, 'clear']],
     ['PUT', '/sources/(?P<key>SERVER_NAME\d+)/logs', [SourceLogController::class, 'update']],
     ['DELETE', '/sources/(?P<key>SERVER_NAME\d+)/logs', [SourceLogController::class, 'destroy']],
     ['GET', '/sources/(?P<key>SERVER_NAME\d+)/logs/stream', [SourceLogController::class, 'stream']],
     ['GET', '/sources/(?P<key>SERVER_NAME\d+)/logs', [SourceLogController::class, 'show']],
+    ['GET', '/health/sites', [HealthController::class, 'sites']],
+    ['GET', '/health/ports', [HealthController::class, 'ports']],
+    ['GET', '/health/containers', [HealthController::class, 'containers']],
+    ['GET', '/health/history', [HealthController::class, 'history']],
+    ['POST', '/ssl/trust', [SslTrustController::class, 'store']],
+    ['GET', '/ssl/trust', [SslTrustController::class, 'show']],
+    ['GET', '/crons/(?P<service>supervisor(?:-[0-9.]+(?:-alpine|-trixie)?))', [CronController::class, 'index']],
+    ['POST', '/crons/(?P<service>supervisor(?:-[0-9.]+(?:-alpine|-trixie)?))', [CronController::class, 'store']],
+    ['DELETE', '/crons/(?P<service>supervisor(?:-[0-9.]+(?:-alpine|-trixie)?))/(?P<name>cron-[a-f0-9]{12}\\.conf)', [CronController::class, 'destroy']],
+    ['GET', '/config/export', [ServerController::class, 'export']],
+    ['POST', '/config/import', [ServerController::class, 'import']],
     ['POST', '/servers', [ServerController::class, 'store']],
     ['PUT', '/servers/(?P<key>SERVER_NAME\d+)', [ServerController::class, 'update']],
     ['DELETE', '/servers/(?P<key>SERVER_NAME\d+)', [ServerController::class, 'destroy']],
+    ['GET', '/servers/(?P<key>SERVER_NAME\d+)/readiness', [ServerController::class, 'readiness']],
+    ['GET', '/tunnels', [TunnelController::class, 'index']],
+    ['POST', '/servers/(?P<key>SERVER_NAME\d+)/tunnel', [TunnelController::class, 'start']],
+    ['DELETE', '/servers/(?P<key>SERVER_NAME\d+)/tunnel', [TunnelController::class, 'stop']],
     ['POST', '/terminal/sessions', [TerminalController::class, 'create']],
     ['GET', '/terminal/sessions/(?P<id>[a-f0-9]{16,64})/stream', [TerminalController::class, 'stream']],
     ['GET', '/terminal/sessions/(?P<id>[a-f0-9]{16,64})/output', [TerminalController::class, 'output']],
     ['POST', '/terminal/sessions/(?P<id>[a-f0-9]{16,64})/input', [TerminalController::class, 'input']],
+    ['POST', '/terminal/sessions/(?P<id>[a-f0-9]{16,64})/script', [TerminalController::class, 'script']],
     ['POST', '/terminal/sessions/(?P<id>[a-f0-9]{16,64})/resize', [TerminalController::class, 'resize']],
     ['DELETE', '/terminal/sessions/(?P<id>[a-f0-9]{16,64})', [TerminalController::class, 'destroy']],
 ];

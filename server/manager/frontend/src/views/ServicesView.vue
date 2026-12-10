@@ -8,6 +8,8 @@ import ActionMenu from '../components/ActionMenu.vue'
 import PinButton from '../components/PinButton.vue'
 import ServiceConnectionDialog from '../components/ServiceConnectionDialog.vue'
 import { useManager } from '../composables/useManager'
+import ContainerStatsBadge from '../components/ContainerStatsBadge.vue'
+import { useContainerStats } from '../composables/useContainerStats'
 import { usePinnedContainers } from '../composables/usePinnedContainers'
 import {
   buildComposeMenuItems,
@@ -15,6 +17,7 @@ import {
   buildPinMenuItem,
 } from '../lib/containerMenus'
 import {
+  getInfraDockerAddress,
   getServiceRowWebUrl,
   openInfraWeb,
 } from '../lib/infraConnectionDetails'
@@ -40,14 +43,6 @@ const connectionLabel = ref('')
 
 const targets = computed(() => data.infra_services?.targets || {})
 
-function stateSeverity(state) {
-  if (state === 'running') return 'success'
-  if (state === 'stopped') return 'secondary'
-  if (state === 'error') return 'danger'
-  if (state === 'busy') return 'warn'
-  return 'contrast'
-}
-
 function openConnectionDetails(service) {
   const target = targets.value[service]
   connectionService.value = service
@@ -65,6 +60,26 @@ const menuCtx = computed(() => ({
 function pinKindId(row) {
   if (row.kind === 'compose') return { kind: 'compose', id: row.item.name }
   return { kind: 'infra', id: row.service }
+}
+
+// Lifecycle actions shown as card buttons for the current state; the rest stay in the menu.
+function quickActionIds(row) {
+  const state = rowState(row)
+  if (state === 'running') return ['restart', 'stop', 'logs']
+  if (state === 'stopped') return ['start', 'logs']
+  if (state === 'error') return ['create', 'logs']
+  if (state === 'not_created') return ['create']
+  return []
+}
+
+function quickActions(row) {
+  const ids = quickActionIds(row)
+  return rowMenuItems(row).filter((item) => ids.includes(item.id))
+}
+
+function menuItems(row) {
+  const ids = quickActionIds(row)
+  return rowMenuItems(row).filter((item) => !ids.includes(item.id))
 }
 
 function rowMenuItems(row) {
@@ -110,6 +125,8 @@ const serviceRows = computed(() => {
   return rows
 })
 
+const { stats: containerStats } = useContainerStats(computed(() => serviceRows.value.map((row) => row.container)))
+
 function openComposeYaml() {
   router.push({ name: 'compose-yaml' })
 }
@@ -154,6 +171,8 @@ function rowDescription(row) {
         <div class="panel-heading-actions">
           <Button
             type="button"
+            severity="secondary"
+            outlined
             data-tour="services-compose-yaml"
             :label="t('services.manage_compose_yaml')"
             @click="openComposeYaml"
@@ -213,11 +232,9 @@ function rowDescription(row) {
                 rounded
               />
             </div>
-            <Tag
-              :value="stateLabel(rowState(row))"
-              :severity="stateSeverity(rowState(row))"
-              rounded
-            />
+            <span class="state-word" :class="`is-${rowState(row)}`">
+              <span class="state-dot" aria-hidden="true" />{{ stateLabel(rowState(row)) }}
+            </span>
           </div>
 
           <p v-if="rowDescription(row)" class="resource-card-desc">
@@ -229,14 +246,26 @@ function rowDescription(row) {
               <dt>{{ t('services.container') }}</dt>
               <dd><code>{{ row.container }}</code></dd>
             </div>
+            <div v-if="containerStats[row.container]">
+              <dt>{{ t('services.resources') }}</dt>
+              <dd><ContainerStatsBadge :stats="containerStats[row.container]" /></dd>
+            </div>
             <div>
               <dt>{{ t('services.profile') }}</dt>
               <dd><code>{{ row.profile }}</code></dd>
             </div>
-            <div v-if="row.kind === 'infra'">
-              <dt>{{ t('services.ports') }}</dt>
-              <dd>{{ row.ports }}</dd>
-            </div>
+            <template v-if="row.kind === 'infra'">
+              <div v-if="getInfraDockerAddress(row.service)">
+                <dt>{{ t('services.from_php') }}</dt>
+                <dd><code>{{ getInfraDockerAddress(row.service) }}</code></dd>
+              </div>
+              <div>
+                <dt>{{ t('services.from_host') }}</dt>
+                <dd class="service-host-ports">
+                  <code v-for="port in Object.values(row.target.host_ports || {})" :key="port">127.0.0.1:{{ port }}</code>
+                </dd>
+              </div>
+            </template>
             <div v-else>
               <dt>{{ t('pin.kind_compose') }}</dt>
               <dd>
@@ -252,7 +281,19 @@ function rowDescription(row) {
             {{ t('services.create_hint') }}
           </p>
 
-          <div class="resource-card-footer">
+          <div class="resource-card-footer service-card-footer">
+            <Button
+              v-for="action in quickActions(row)"
+              :key="action.id"
+              type="button"
+              size="small"
+              severity="secondary"
+              outlined
+              :label="action.loading ? t('action.working') : action.label"
+              :loading="action.loading"
+              :disabled="action.disabled"
+              @click="action.run()"
+            />
             <Button
               v-if="rowWebUrl(row)"
               type="button"
@@ -270,7 +311,7 @@ function rowDescription(row) {
                 :kind="pinKindId(row).kind"
                 :id="pinKindId(row).id"
               />
-              <ActionMenu :items="rowMenuItems(row)" />
+              <ActionMenu :items="menuItems(row)" />
             </div>
           </div>
         </article>

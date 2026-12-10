@@ -1,0 +1,322 @@
+name: Release Devcove (CLI + Desktop + Homebrew)
+
+# Push tag vX.Y.Z matching both cli/Cargo.toml and desktop/src-tauri/tauri.conf.json
+# to build CLI binaries (5 targets), Desktop installers (4 targets), checksums.txt,
+# and update Homebrew Formula/Cask in hailong289/homebrew-tap.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  validate-version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate version across CLI and Desktop
+        id: ver
+        shell: bash
+        run: |
+          desktop_ver=$(node -p "require('./desktop/src-tauri/tauri.conf.json').version")
+          cli_ver=$(sed -n 's/^version = "\([^"]*\)"/\1/p' cli/Cargo.toml | head -n 1)
+          if [ "$desktop_ver" != "$cli_ver" ]; then
+            echo "::error::Version mismatch: desktop/src-tauri/tauri.conf.json=${desktop_ver}, cli/Cargo.toml=${cli_ver}"
+            exit 1
+          fi
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            expected="v${desktop_ver}"
+            if [ "${GITHUB_REF_NAME}" != "$expected" ]; then
+              echo "::error::Tag ${GITHUB_REF_NAME} does not match version ${desktop_ver} (expected ${expected})."
+              exit 1
+            fi
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=v${desktop_ver}" >> "$GITHUB_OUTPUT"
+          fi
+          echo "version=${desktop_ver}" >> "$GITHUB_OUTPUT"
+
+  build-cli:
+    needs: validate-version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            ext: tar.gz
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            ext: tar.gz
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            ext: tar.gz
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            ext: tar.gz
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            ext: zip
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Rust build
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+          key: cli-${{ matrix.target }}
+
+      - name: Bundle embedded stack archive
+        run: node scripts/bundle-stack.mjs --tar target/devcove-stack.tar.gz
+
+      - name: Run Rust tests
+        if: matrix.target != 'x86_64-apple-darwin'
+        env:
+          DEVCOVE_STACK_TAR: ${{ github.workspace }}/target/devcove-stack.tar.gz
+        run: cargo test -p devcove-core -p devcove-cli
+
+      - name: Build CLI release binary
+        env:
+          DEVCOVE_STACK_TAR: ${{ github.workspace }}/target/devcove-stack.tar.gz
+        run: cargo build --release -p devcove-cli --target ${{ matrix.target }}
+
+      - name: Package Unix archive
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          mkdir -p dist
+          tar -czf "dist/devcove-${{ matrix.target }}.tar.gz" -C "target/${{ matrix.target }}/release" devcove
+
+      - name: Package Windows archive
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          Compress-Archive -Path "target/${{ matrix.target }}/release/devcove.exe" -DestinationPath "dist/devcove-${{ matrix.target }}.zip" -Force
+
+      - name: Upload CLI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: devcove-cli-${{ matrix.target }}
+          path: dist/devcove-${{ matrix.target }}.${{ matrix.ext }}
+          if-no-files-found: error
+          retention-days: 14
+
+  build-desktop:
+    needs: validate-version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            bundles: app,dmg
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            bundles: app,dmg
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bundles: nsis,msi
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            bundles: appimage,deb
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Rust build
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+          key: desktop-${{ matrix.target }}
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Stage bundled stack for Rust tests
+        run: node scripts/copy-stack.mjs
+
+      - name: Rust tests
+        if: matrix.target != 'x86_64-apple-darwin'
+        working-directory: .
+        run: cargo test -p devcove-core -p multi-php-desktop
+
+      - name: Build Desktop (and create draft Release on v* tag)
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: desktop
+          args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+          tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
+          releaseName: Devcove __VERSION__
+          releaseDraft: true
+          prerelease: false
+          releaseBody: |
+            **Devcove __VERSION__** — môi trường phát triển PHP bằng Docker (không cần `git clone`, kéo sẵn pre-built images từ `long301001/devcove`).
+
+            ### Cài nhanh (khuyến nghị)
+            - **Homebrew (macOS / Linux):**
+              ```bash
+              brew tap hailong289/tap
+              brew install devcove          # CLI
+              brew install --cask devcove   # Desktop App (macOS)
+              ```
+            - **1-line CLI installer (macOS / Linux / WSL):**
+              ```bash
+              curl -fsSL https://raw.githubusercontent.com/hailong289/multi-php-docker/master/scripts/install.sh | sh
+              ```
+            - **1-line CLI installer (Windows PowerShell):**
+              ```powershell
+              irm https://raw.githubusercontent.com/hailong289/multi-php-docker/master/scripts/install.ps1 | iex
+              ```
+
+            ### Tải trực tiếp Desktop App
+            - macOS Apple Silicon (M1/M2/…): `Devcove___VERSION___aarch64.dmg`
+            - macOS Intel: `Devcove___VERSION___x64.dmg`
+            - Windows: `Devcove___VERSION___x64-setup.exe` (hoặc `.msi`)
+            - Linux: `Devcove___VERSION___amd64.AppImage` (hoặc `.deb`)
+
+            **macOS (app chưa ký số Apple):** nếu bị chặn khi mở lần đầu, vào **System Settings → Privacy & Security → Open Anyway**, hoặc chạy:
+            ```bash
+            xattr -dr com.apple.quarantine "/Applications/Devcove.app"
+            ```
+            **Windows:** nếu SmartScreen cảnh báo, bấm **More info → Run anyway**.
+
+      - name: Upload macOS DMG for Homebrew checksums
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: devcove-desktop-dmg-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-cli-and-homebrew:
+    needs: [validate-version, build-cli, build-desktop]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Download CLI and DMG artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: downloaded
+
+      - name: Collect assets and generate checksums.txt
+        shell: bash
+        run: |
+          mkdir -p release-assets cli-assets
+          find downloaded -type f \( -name 'devcove-*.tar.gz' -o -name 'devcove-*.zip' \) -exec cp {} cli-assets/ \;
+          find downloaded -type f \( -name 'devcove-*.tar.gz' -o -name 'devcove-*.zip' -o -name '*.dmg' \) -exec cp {} release-assets/ \;
+          (cd release-assets && LC_ALL=C sha256sum -- * > ../checksums.txt)
+          cat checksums.txt
+
+      - name: Upload CLI binaries, checksums.txt, and publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ needs.validate-version.outputs.tag }}" \
+            cli-assets/* \
+            checksums.txt \
+            --clobber
+          gh release edit "${{ needs.validate-version.outputs.tag }}" --draft=false
+
+      - name: Generate Homebrew Formula and Cask
+        run: |
+          node packaging/homebrew/generate.mjs \
+            --version "${{ needs.validate-version.outputs.version }}" \
+            --checksums checksums.txt \
+            --repo "${{ github.repository }}" \
+            --out homebrew-tap
+
+      - name: Upload generated Homebrew tap files
+        uses: actions/upload-artifact@v4
+        with:
+          name: homebrew-tap-${{ needs.validate-version.outputs.tag }}
+          path: |
+            homebrew-tap/Formula/devcove.rb
+            homebrew-tap/Casks/devcove.rb
+            checksums.txt
+          retention-days: 14
+
+      - name: Push to Homebrew tap repository (optional)
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAP_REPO: ${{ vars.HOMEBREW_TAP_REPO || 'hailong289/homebrew-tap' }}
+          VERSION: ${{ needs.validate-version.outputs.version }}
+        shell: bash
+        run: |
+          if [ -z "$TAP_TOKEN" ]; then
+            echo "::notice::HOMEBREW_TAP_TOKEN is not configured; skipped pushing Formula/Casks to ${TAP_REPO}. Download them from the workflow artifact or configure the secret (see packaging/homebrew/README.md)."
+            exit 0
+          fi
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/${TAP_REPO}.git" tap-repo
+          mkdir -p tap-repo/Formula tap-repo/Casks
+          cp homebrew-tap/Formula/devcove.rb tap-repo/Formula/devcove.rb
+          cp homebrew-tap/Casks/devcove.rb tap-repo/Casks/devcove.rb
+          cd tap-repo
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/devcove.rb Casks/devcove.rb
+          if git diff --cached --quiet; then
+            echo "Homebrew tap already up to date."
+          else
+            git commit -m "chore: update devcove to v${VERSION}"
+            git push origin HEAD
+          fi

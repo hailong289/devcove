@@ -1,8 +1,10 @@
 [English](README.md) | [Tiếng Việt](README.vi.md)
 
-# Môi trường phát triển PHP với Docker
+# Devcove
 
-Repository cung cấp môi trường phát triển cục bộ gồm Nginx, PHP 7.4, PHP 8.0–8.5, MySQL, PostgreSQL, Redis, RabbitMQ, Kafka, Mailpit và MinIO. Các service của môi trường phát triển dùng image local `multi-php-local` (Compose build từ Dockerfile trong repo). Giao diện Server Manager nằm trong `multi-php-local:manager` (frontend được build khi build image). `docker compose up -d` khởi động Server Manager và PHP Controller, đồng thời chạy service một lần `env-init` (tạo `env.json` khi file chưa có, rồi thoát). Nginx, mọi phiên bản PHP (kể cả 8.5) và các service khác dùng Compose profile và mặc định tắt cho đến khi bạn bật chúng. Nginx tự tạo virtual host từ file `env.json` local dựa trên mẫu [`env.example.json`](env.example.json), cho phép chạy nhiều project với domain và phiên bản PHP khác nhau.
+Môi trường phát triển PHP với Docker.
+
+Repository cung cấp môi trường phát triển cục bộ gồm Nginx, Apache, PHP 7.4, PHP 8.0–8.5, MySQL, PostgreSQL, Redis, RabbitMQ, Kafka, Mailpit và MinIO. Mặc định các service kéo sẵn pre-built multi-arch image (`amd64` + `arm64`) từ Docker Hub (`long301001/devcove:<tag>`, có thể đổi qua `DEVCOVE_IMAGE_REPO` hoặc dùng `docker-compose.dev.yml` để build local). Bạn **không cần `git clone` repository** — chỉ cần cài **Devcove Desktop App** hoặc **`devcove` CLI** (qua Homebrew hoặc script 1 dòng) rồi trỏ tới thư mục chứa source code PHP của mình. `docker compose up -d` khởi động Server Manager, DNS và chạy service một lần `env-init` (tạo `env.json` khi file chưa có, rồi thoát). Nginx, mọi phiên bản PHP (kể cả 8.5) và các service khác dùng Compose profile và mặc định tắt cho đến khi bạn bật chúng từ Server Manager.
 
 ## Video hướng dẫn
 
@@ -37,27 +39,28 @@ Repository cung cấp môi trường phát triển cục bộ gồm Nginx, PHP 7
 
 `docker compose up -d` khởi động Server Manager và PHP Controller, và chạy `env-init` một lần trước đó (chỉ tạo `env.json` khi file chưa có). PHP 8.5 (`php-8.5`), các bản PHP còn lại, MySQL, PostgreSQL, Redis, RabbitMQ, Kafka, Mailpit, MinIO và Supervisor đều nằm trong profile riêng và mặc định không chạy cho đến khi bạn bật từ Server Manager hoặc bằng `--profile`. `docker compose pull` vẫn tải image Nginx nhưng không tạo container Nginx cho đến khi bạn nhấn **Cài đặt** ở trang **Nginx**; thao tác này ghi `NGINX_SCALE=1` vào `.env` để các lần `docker compose up -d` sau giữ Nginx. Nếu bạn đã chạy Nginx trước thay đổi này, hãy thêm `NGINX_SCALE=1` vào `.env` (hoặc mở Server Manager một lần) trước khi chạy `docker compose up -d`, nếu không Compose sẽ xóa container hiện có.
 
-Image local (`multi-php-local`):
+Pre-built images trên Docker Hub (`${DEVCOVE_IMAGE_REPO:-long301001/devcove}`):
 
 | Service | Image |
 | --- | --- |
-| `nginx` | `multi-php-local:nginx` |
-| `php-8.0`, `supervisor-8.0` | `multi-php-local:php-8.0` |
-| `php-8.1`, `supervisor-8.1` | `multi-php-local:php-8.1` |
-| `php-8.5`, `supervisor-8.5` | `multi-php-local:php-8.5` |
-| `manager` | `multi-php-local:manager` |
-| `php-8.4`, `supervisor-8.4` | `multi-php-local:php-8.4` |
-| `php-8.3`, `supervisor-8.3` | `multi-php-local:php-8.3` |
-| `php-8.2`, `supervisor-8.2` | `multi-php-local:php-8.2` |
-| `php-7.4` | `multi-php-local:php-7.4` |
-| `php-controller` | `docker:cli` |
-| `mysql` | `multi-php-local:mysql` |
-| `postgres` | `multi-php-local:postgres` |
-| `redis` | `multi-php-local:redis-alpine` |
-| `rabbitmq` | `multi-php-local:rabbitmq-3-management` |
-| `kafka` | `multi-php-local:kafka` |
-| `mailpit` | `multi-php-local:mailpit` |
-| `minio` | `multi-php-local:minio` |
+| `nginx` | `long301001/devcove:nginx` |
+| `apache` | `long301001/devcove:apache` |
+| `manager` | `long301001/devcove:manager` |
+| `php-8.5`, `supervisor-8.5` | `long301001/devcove:php-8.5` |
+| `php-8.4`, `supervisor-8.4` | `long301001/devcove:php-8.4` |
+| `php-8.3`, `supervisor-8.3` | `long301001/devcove:php-8.3` |
+| `php-8.2`, `supervisor-8.2` | `long301001/devcove:php-8.2` |
+| `php-8.1`, `supervisor-8.1` | `long301001/devcove:php-8.1` |
+| `php-8.0`, `supervisor-8.0` | `long301001/devcove:php-8.0` |
+| `php-7.4`, `supervisor-7.4` | `long301001/devcove:php-7.4` |
+| `mysql` | `long301001/devcove:mysql` |
+| `postgres` | `long301001/devcove:postgres` |
+| `redis` | `long301001/devcove:redis-alpine` |
+| `rabbitmq` | `long301001/devcove:rabbitmq-3-management` |
+| `kafka` | `long301001/devcove:kafka` |
+| `mailpit` | `long301001/devcove:mailpit` |
+| `minio` | `long301001/devcove:minio` |
+| `dns` | `coredns/coredns:1.11.3` |
 | `env-init` | `alpine:latest` |
 
 ## Yêu cầu
@@ -74,13 +77,57 @@ docker --version
 docker compose version
 ```
 
-## Cài đặt và sử dụng
+## Cài đặt nhanh (không cần `git clone`)
+
+Devcove đóng gói sẵn toàn bộ Docker stack và tự động kéo pre-built image từ `long301001/devcove`. Bạn chỉ cần cài sẵn Docker (Docker Desktop, OrbStack, Colima hoặc Docker Engine) và chọn một trong các cách sau:
+
+### Cách 1: Homebrew (macOS / Linux)
+
+```bash
+brew tap hailong289/tap
+brew install devcove          # Cài CLI `devcove`
+brew install --cask devcove   # Cài Desktop App (macOS)
+```
+
+### Cách 2: Cài nhanh CLI bằng 1 lệnh (macOS / Linux / WSL / Windows)
+
+macOS / Linux / WSL:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/hailong289/multi-php-docker/master/scripts/install.sh | sh
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/hailong289/multi-php-docker/master/scripts/install.ps1 | iex
+```
+
+Sau khi cài CLI, khởi tạo thư mục chứa các project PHP và bật Devcove:
+
+```bash
+devcove init ~/code    # Giải nén stack vào ~/.devcove/stack và gắn SOURCE_DIR
+devcove up             # Kéo pre-built image và khởi động Server Manager
+devcove open           # Mở http://127.0.0.1:8080/server-manage/
+```
+
+Các lệnh CLI thường dùng: `devcove status`, `devcove stop`, `devcove restart`, `devcove update`, `devcove logs [service] -f`, `devcove shell php-8.5`, `devcove config set source <dir>`, `devcove doctor`.
+
+### Cách 3: Tải trực tiếp Desktop App
+
+Tải bộ cài mới nhất tại trang **GitHub Releases** (`.dmg` cho macOS Apple Silicon/Intel, `-setup.exe`/`.msi` cho Windows, `.AppImage`/`.deb` cho Linux), mở app, chọn thư mục chứa các project PHP rồi bấm **Khởi động**. Xem thêm [`desktop/README.md`](desktop/README.md).
+
+---
+
+## Cài đặt từ source (Contributor / phát triển cục bộ)
+
+Dành cho contributor muốn chỉnh sửa Dockerfile, Compose hoặc mã nguồn Manager.
 
 ### 1. Clone repository
 
 ```bash
-git clone <repository-url>
-cd <repository-folder>
+git clone https://github.com/hailong289/multi-php-docker.git
+cd multi-php-docker
 ```
 
 `env.json` là cấu hình riêng của từng máy và không được push lên Git. Chỉ `env.example.json` được commit làm mẫu. Lần `docker compose up` đầu tiên, `env-init` copy `env.example.json` thành `env.json` nếu file chưa có; file đã tồn tại không bị ghi đè. Sau khi stack chạy, thêm và sửa project trong Server Manager thay vì sửa `env.json` bằng tay.
@@ -103,20 +150,18 @@ server/
     └── my-php7-app/
 ```
 
-### 3. Build image local và khởi động
+### 3. Khởi động (kéo pre-built image hoặc build local)
 
-Lần chạy đầu tiên, build image `multi-php-local` rồi khởi động. Không cần tạo `.env`:
+Mặc định `docker compose up -d` kéo sẵn pre-built image `long301001/devcove:*` (không cần chờ build):
 
-```powershell
-docker compose build
+```bash
 docker compose up -d
 ```
 
-macOS / Linux / WSL:
+Khi phát triển cục bộ và muốn build lại image từ Dockerfile trong repo:
 
 ```bash
-docker compose build
-docker compose up -d
+DEVCOVE_IMAGE_REPO=multi-php-local DEVCOVE_PULL_POLICY=build docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 ```
 
 Lệnh này khởi động Server Manager và PHP Controller. `env-init` chạy trước rồi thoát sau khi đảm bảo có `env.json`. Nginx, PHP (kể cả 8.5), MySQL, PostgreSQL, Redis, RabbitMQ, Kafka, Mailpit, MinIO và Supervisor mặc định tắt — bật chúng từ Server Manager.
@@ -166,7 +211,18 @@ chmod +x scripts/hosts/add_hostname.sh
 
 Trình duyệt mở `multi-php-hosts:write` rồi ghi hosts (UAC trên Windows / hộp thoại admin trên macOS). Cho phép mở ứng dụng nếu trình duyệt hỏi.
 
-4. Nhấn **Apply & Reload Nginx**.
+### Tin cậy HTTPS local
+
+Cài [mkcert](https://github.com/FiloSottile/mkcert) trên máy. macOS, một lần:
+
+```bash
+chmod +x scripts/ssl/ensure_ssl_protocol_macos.sh scripts/ssl/trust_local_ca.sh scripts/ssl/ssl_protocol_macos.sh
+./scripts/ssl/ensure_ssl_protocol_macos.sh
+```
+
+Trong Server Manager bấm **Tin cậy HTTPS** trên site dùng chứng chỉ do Manager tạo. Windows: sau `choco install mkcert`, chạy `bash scripts/ssl/trust_local_ca.sh APP DOMAIN` trong shell quyền quản trị.
+
+4. Nhấn **Tải lại cấu hình Nginx**.
 5. Mở domain, ví dụ `http://my-php85-app.test`.
 
 Mục tiếp theo liệt kê toàn bộ thao tác trong Server Manager. Định dạng `env.json` thủ công, CLI hosts và lệnh Compose profile là tùy chọn, nằm phía sau.
@@ -195,7 +251,7 @@ Server Manager cho phép:
 - Kiểm tra trùng application name và domain.
 - Giới hạn document root trong thư mục source của PHP version đã chọn.
 - Hiển thị profile cần bật và lệnh áp dụng cấu hình.
-- Gửi yêu cầu tạo lại virtual host và reload Nginx bằng nút **Apply & Reload Nginx**.
+- Gửi yêu cầu tạo lại virtual host và reload Nginx bằng nút **Tải lại cấu hình Nginx**.
 - Hỗ trợ giao diện Tiếng Việt và English; lần truy cập đầu tiên tự nhận ngôn ngữ trình duyệt, sau đó ghi nhớ lựa chọn trong session.
 - Hỗ trợ giao diện **Hệ thống**, **Sáng** và **Tối**; lựa chọn được lưu trong trình duyệt và chế độ Hệ thống tự đi theo cài đặt của hệ điều hành.
 - Quản lý trực tiếp trạng thái các PHP container bằng các nút **Tạo**, **Khởi động**, **Dừng** và **Khởi động lại**.
@@ -203,8 +259,8 @@ Server Manager cho phép:
 - Mở **Chi tiết** từng phiên bản PHP để xem extension đã tải, bật/tắt dòng `extension=` trong `php.ini` đã mount, cài một số extension curated vào container đang chạy, và sửa nội dung `php.ini` (sau khi lưu có thể chọn Restart PHP-FPM).
 - Đổi port host của Nginx (HTTP/HTTPS) ở trang **Nginx**. Port được lưu thành `NGINX_HTTP_PORT` / `NGINX_HTTPS_PORT` trong `.env` và Nginx được tạo lại để áp dụng. Link site trong UI tự kèm port khi khác 80/443.
 - Đổi port host của MySQL, PostgreSQL, Redis, RabbitMQ, Kafka, Mailpit và MinIO ở **Services** → **Chi tiết**. Port được lưu thành các biến `<SERVICE>_HOST_PORT` trong `.env` (xem `.env.example`) và container được tạo lại; dữ liệu trong volume được giữ nguyên. Các container trong `app-network` vẫn dùng port gốc (`mysql_container:3306`, …). Port đang được service khác trong Manager dùng sẽ bị từ chối.
-- Quản lý Nginx tại menu riêng: **Khởi động**, **Dừng**, **Khởi động lại**, **Apply & Reload**, và xem tối đa 200 dòng log reload, error, access gần nhất.
-- Bật **HTTPS** từng site (opt-in). Để trống file chứng chỉ để tự sinh self-signed, hoặc upload cặp `.crt`/`.pem` và `.key`. HTTP (cổng 80) và HTTPS (cổng 443) cùng phục vụ; trình duyệt sẽ cảnh báo cert tự ký. Sau khi đổi SSL, nhấn **Apply & Reload Nginx**. Cert nằm trong `nginx/ssl/<app-name>/` và không commit lên Git. Sau khi cập nhật code này, tạo lại Nginx một lần (`docker compose up -d nginx`) để mount `./nginx/ssl`.
+- Quản lý Nginx tại menu riêng: **Khởi động**, **Dừng**, **Khởi động lại**, **Tải lại cấu hình**, và xem tối đa 200 dòng log reload, error, access gần nhất.
+- Bật **HTTPS** từng site (opt-in). Để trống file chứng chỉ để tự sinh self-signed, hoặc upload cặp `.crt`/`.pem` và `.key`. HTTP (cổng 80) và HTTPS (cổng 443) cùng phục vụ; trình duyệt sẽ cảnh báo cert tự ký. Sau khi đổi SSL, nhấn **Tải lại cấu hình Nginx**. Cert nằm trong `nginx/ssl/<app-name>/` và không commit lên Git. Sau khi cập nhật code này, tạo lại Nginx một lần (`docker compose up -d nginx`) để mount `./nginx/ssl`.
 
 Card **Các phiên bản PHP** hiển thị trạng thái `Đang chạy`, `Đã dừng`, `Chưa được tạo` hoặc `Đang xử lý`. `docker compose up -d` không tạo container PHP nào. Bấm **Tạo** trong UI (tương đương `docker compose --profile … create …`), rồi dùng **Khởi động**. Vẫn có thể tạo thủ công:
 
@@ -223,11 +279,11 @@ Service `php-controller` không public cổng và mount `/var/run/docker.sock` �
 
 Trang **Quản lý Docker CLI** có thể chuyển endpoint sang **TCP+TLS** hoặc **SSH** (cấu hình lưu trong `runtime/docker-connection.json`, env cho controller trong `php-controller-runtime/docker.env`). Cert/key hoặc identity file nên đặt dưới `.docker-remote/` (đã mount vào controller). Khi dùng remote, **bind mount Compose chạy trên daemon remote** — `remote_project_path` phải tồn tại trên máy remote (cùng layout repo); path chỉ có trên máy local sẽ thất bại. Sau khi Lưu, Manager cố gắng restart `php-controller` để nạp `DOCKER_*`.
 
-Thao tác PHP/Nginx vẫn đi qua allowlist của `php-controller` qua thư mục runtime dùng chung. Khi nhấn **Apply & Reload Nginx**, UI ghi tín hiệu trong `runtime/`; watcher trong Nginx sinh lại template, chạy `nginx -t` và chỉ reload khi hợp lệ. Nếu kiểm tra thất bại, cấu hình trước đó được khôi phục.
+Thao tác PHP/Nginx vẫn đi qua allowlist của `php-controller` qua thư mục runtime dùng chung. Khi nhấn **Tải lại cấu hình Nginx**, UI ghi tín hiệu trong `runtime/`; watcher trong Nginx sinh lại template, chạy `nginx -t` và chỉ reload khi hợp lệ. Nếu kiểm tra thất bại, cấu hình trước đó được khôi phục.
 
 UI chỉ publish trên `127.0.0.1:8080` (có CSRF, không bắt login).
 
-Sau khi thêm, sửa hoặc xóa server, nhấn **Apply & Reload Nginx**. Hãy **Tạo** rồi **Khởi động** Nginx và phiên bản PHP của site trong UI trước (hoặc chạy lệnh profile mà UI hiển thị). Kết quả gần nhất hiện ngay dưới nút sau khi tải lại trang. Chi tiết lỗi nằm trong `runtime/nginx.reload.log`; `runtime/` là dữ liệu tạm và đã được Git bỏ qua.
+Sau khi thêm, sửa hoặc xóa server, nhấn **Tải lại cấu hình Nginx**. Hãy **Tạo** rồi **Khởi động** Nginx và phiên bản PHP của site trong UI trước (hoặc chạy lệnh profile mà UI hiển thị). Kết quả gần nhất hiện ngay dưới nút sau khi tải lại trang. Chi tiết lỗi nằm trong `runtime/nginx.reload.log`; `runtime/` là dữ liệu tạm và đã được Git bỏ qua.
 
 Nếu không cần UI, có thể dừng riêng service này:
 
@@ -598,7 +654,7 @@ RabbitMQ Management UI: [http://localhost:15672](http://localhost:15672).
 ## Thêm hoặc thay đổi project
 
 1. Đặt source vào `server/source/<project-name>`.
-2. Trong Server Manager, thêm hoặc sửa server, ghi hosts nếu domain mới, rồi **Apply & Reload Nginx**.
+2. Trong Server Manager, thêm hoặc sửa server, ghi hosts nếu domain mới, rồi **Tải lại cấu hình Nginx**.
 
 Cách CLI (không dùng UI):
 
@@ -763,6 +819,28 @@ Tùy chọn: chạy một lần `scripts\hosts\ensure_hosts_env.ps1` để `.env
 ### Windows: `env.json` thành thư mục
 
 Nếu Docker từng bind-mount khi chưa có `env.json` và tạo ra **thư mục** cùng tên, hãy xóa thư mục đó rồi để `env-init` tạo lại file (`docker compose up -d` hoặc copy từ `env.example.json`). Compose mount cả thư mục project (không mount riêng file) để tránh lỗi này.
+
+### Lỗi `networks.app-network conflicts with imported resource`
+
+**Nguyên nhân:** Root `docker-compose.yml` khai báo `networks.app-network` kèm cấu hình `ipam` (subnet cố định `10.213.53.0/24` cho DNS), trong khi các file fragment được include (`compose/*.yml`) lại khai báo `networks: app-network: driver: bridge` không có `ipam`. Docker Compose v2 phát hiện xung đột cấu hình giữa file root và các file con import.
+
+**Cách xử lý:** Chỉ khai báo `networks: app-network:` duy nhất tại root `docker-compose.yml`. Trong các file `compose/*.yml`, dịch vụ chỉ cần chỉ định `networks: - app-network` mà không cần khai báo lại block `networks:` ở cuối file.
+
+### Lỗi `no configured subnet or ip-range contain the IP address 10.213.53.53`
+
+**Nguyên nhân:** Network `multi-php-docker-serve_app-network` đã được tạo trên Docker daemon từ trước khi project cấu hình subnet cố định `10.213.53.0/24` (Docker daemon lúc trước tự cấp dải mạng mặc định như `172.19.0.0/16`). Khi khởi động container `dns` với IP tĩnh `10.213.53.53`, Docker daemon không tự động cập nhật dải subnet của network đã tồn tại nên báo lỗi IP nằm ngoài subnet.
+
+**Cách xử lý:** Xóa network cũ để Docker Compose tự động tạo lại network mới với subnet `10.213.53.0/24`:
+
+```bash
+docker network rm multi-php-docker-serve_app-network
+```
+
+Sau đó chạy lại lệnh khởi động:
+
+```bash
+docker compose up -d
+```
 
 ## Cấu trúc repository
 

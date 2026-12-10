@@ -10,6 +10,11 @@ STATUS_DIR="$BASE_DIR/status"
 mkdir -p "$REQUEST_DIR" "$STATUS_DIR"
 # php-controller runs with a read-only rootfs; point Docker CLI config at tmpfs.
 mkdir -p "${DOCKER_CONFIG:-/tmp/docker-config}"
+# Always prefer BuildKit with plain line-by-line progress so UI logs stream live
+# instead of appearing frozen on a TTY progress bar.
+export DOCKER_BUILDKIT=1
+export COMPOSE_DOCKER_CLI_BUILD=1
+export BUILDKIT_PROGRESS=plain
 
 # Optional remote Docker endpoint. Explicit DOCKER_HOST from the helper wins.
 if [ -z "${DOCKER_HOST:-}" ] && [ -f "$BASE_DIR/docker.env" ]; then
@@ -203,6 +208,7 @@ prepare_compose_tmp() {
         sed \
             -e "s|- \\./|- ${repl}/|g" \
             -e "s|- \\.:|- ${repl}:|g" \
+            -e "s|:-\\./|:-${repl}/|g" \
             -e 's|project_directory:[[:space:]]*\.[[:space:]]*$|project_directory: /project|' \
             -e 's|context:[[:space:]]*\.[[:space:]]*$|context: /project|' \
             -e 's|context:[[:space:]]*"\."[[:space:]]*$|context: /project|' \
@@ -227,7 +233,7 @@ run_compose_build_up() {
     if [ -f /project/.env ]; then
         set -- "$@" --env-file /project/.env
     fi
-    set -- "$@" -f "$compose_file" --profile "$profile" build "$service"
+    set -- "$@" -f "$compose_file" --profile "$profile" build --progress=plain "$service"
     run_retrying_hub "$@" || return 1
 
     set -- docker compose -p "$project_name"
@@ -305,7 +311,7 @@ run_compose_create() {
     if [ -f /project/.env ]; then
         set -- "$@" --env-file /project/.env
     fi
-    set -- "$@" -f "$compose_file" --profile "$profile" build "$service"
+    set -- "$@" -f "$compose_file" --profile "$profile" build --progress=plain "$service"
     run_retrying_hub "$@" || return 1
 
     set -- docker compose -p "$project_name"
@@ -326,7 +332,13 @@ run_compose_pull_create() {
     service="$4"
 
     service_file="$(dirname "$compose_file")/compose/${service}.yml"
+    local_build_only=0
     if [ -f "$service_file" ] && grep -q 'image: multi-php-local:' "$service_file"; then
+        local_build_only=1
+    elif [ -f /project/.env ] && grep -Eq '^[[:space:]]*(DEVCOVE_IMAGE_REPO=["'\'']?multi-php-local["'\'']?|DEVCOVE_PULL_POLICY=["'\'']?build["'\'']?)[[:space:]]*$' /project/.env; then
+        local_build_only=1
+    fi
+    if [ "$local_build_only" -eq 1 ]; then
         run_compose_create "$project_name" "$compose_file" "$profile" "$service"
         return $?
     fi
@@ -351,7 +363,7 @@ run_compose_pull_create() {
     if [ -f /project/.env ]; then
         set -- "$@" --env-file /project/.env
     fi
-    set -- "$@" -f "$compose_file" --profile "$profile" build "$service"
+    set -- "$@" -f "$compose_file" --profile "$profile" build --progress=plain "$service"
     run_retrying_hub "$@" || return 1
 
     set -- docker compose -p "$project_name"
@@ -480,7 +492,7 @@ run_compose_file_build() {
     if [ -n "$profile" ]; then
         set -- "$@" --profile "$profile"
     fi
-    set -- "$@" build "$service"
+    set -- "$@" build --progress=plain "$service"
     run_retrying_hub "$@"
 }
 
@@ -896,7 +908,8 @@ parse_request_fields() {
 if [ "${1:-}" = "once" ]; then
     # The script is bind-mounted without +x (and the mount may be noexec).
     # timeout must invoke it through sh, same as the container command.
-    exec timeout 600 /bin/sh "$0" once-run
+    # Send SIGKILL 10s after SIGTERM so a hung child build cannot stay alive.
+    exec timeout -k 10 600 /bin/sh "$0" once-run
 fi
 if [ "${1:-}" != "once-run" ]; then
     printf '%s\n' "usage: php-controller.sh once" >&2
@@ -905,11 +918,15 @@ fi
 
 on_term() {
     trap - TERM INT
+    if [ -n "${log_file:-}" ]; then
+        printf '\n%s\n' 'Action timed out or was interrupted.' >>"$log_file" 2>/dev/null || true
+    fi
     if [ -n "${queue_key:-}" ]; then
         write_compose_file_status "$queue_key" "error" "php_controller.action_failed" "${request_id:-}" "${target_compose_file:-}"
     elif [ -n "${service:-}" ]; then
         write_status "$service" "error" "php_controller.action_failed" "${request_id:-}"
     fi
+    kill -TERM 0 2>/dev/null || true
     exit 143
 }
 trap on_term TERM INT

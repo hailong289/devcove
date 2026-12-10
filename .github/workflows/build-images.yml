@@ -5,6 +5,8 @@ on:
     branches: [master, main]
     paths:
       - "docker_files/nginx.Dockerfile"
+      - "docker_files/apache.Dockerfile"
+      - "apache/**"
       - "docker_files/php8.5.Dockerfile"
       - "docker_files/php8.4.Dockerfile"
       - "docker_files/php8.3.Dockerfile"
@@ -33,6 +35,7 @@ on:
         options:
           - all
           - nginx
+          - apache
           - php-8.5
           - php-8.4
           - php-8.3
@@ -79,6 +82,7 @@ jobs:
 
           catalog = [
               {"tag": "nginx", "file": "./docker_files/nginx.Dockerfile", "watch": ["docker_files/nginx.Dockerfile", "nginx/examples/", "scripts/", "env.example.json", ".dockerignore"]},
+              {"tag": "apache", "file": "./docker_files/apache.Dockerfile", "watch": ["docker_files/apache.Dockerfile", "apache/"]},
               {"tag": "php-8.5", "file": "./docker_files/php8.5.Dockerfile", "watch": ["docker_files/php8.5.Dockerfile"]},
               {"tag": "php-8.4", "file": "./docker_files/php8.4.Dockerfile", "watch": ["docker_files/php8.4.Dockerfile"]},
               {"tag": "php-8.3", "file": "./docker_files/php8.3.Dockerfile", "watch": ["docker_files/php8.3.Dockerfile"]},
@@ -152,6 +156,6 @@ jobs:
           file: ${{ matrix.file }}
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: "long301001/multi-php-docker:${{ matrix.tag }}"
+          tags: "long301001/devcove:${{ matrix.tag }}"
           cache-from: type=gha,scope=${{ matrix.tag }}
           cache-to: type=gha,scope=${{ matrix.tag }},mode=max

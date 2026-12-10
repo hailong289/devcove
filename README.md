@@ -1,8 +1,10 @@
 [English](README.md) | [Tiếng Việt](README.vi.md)
 
-# PHP Development Environment with Docker
+# Devcove
 
-This repository provides a local development environment with Nginx, PHP 7.4, PHP 8.0–8.5, MySQL, PostgreSQL, Redis, RabbitMQ, Kafka, Mailpit, and MinIO. Development services use local images named `multi-php-local` (Compose builds them from the Dockerfiles in this repo). The Server Manager UI is `multi-php-local:manager` (the frontend is built when that image is built). `docker compose up -d` starts Server Manager and PHP Controller, and runs the one-shot `env-init` service (it creates `env.json` when that file is missing, then exits). Nginx, every PHP version (including 8.5), and the other services use Compose profiles and stay off until you start them. Nginx generates virtual hosts from a local `env.json` based on [`env.example.json`](env.example.json), allowing multiple projects to use different domains and PHP versions.
+PHP development environment with Docker.
+
+This repository provides a local development environment with Nginx, Apache, PHP 7.4, PHP 8.0–8.5, MySQL, PostgreSQL, Redis, RabbitMQ, Kafka, Mailpit, and MinIO. By default, services pull pre-built multi-arch images (`amd64` + `arm64`) from Docker Hub (`long301001/devcove:<tag>`, overridable via `DEVCOVE_IMAGE_REPO` or `docker-compose.dev.yml` for local builds). End users **do not need to `git clone` the repository** — install the **Devcove Desktop App** or **`devcove` CLI** (via Homebrew or the 1-line installer) and point it at your PHP projects directory. `docker compose up -d` starts Server Manager, DNS, and runs the one-shot `env-init` service (creating `env.json` when missing). Nginx, every PHP version (including 8.5), and the other services use Compose profiles and stay off until enabled in Server Manager.
 
 ## Demo videos
 
@@ -37,27 +39,28 @@ This repository provides a local development environment with Nginx, PHP 7.4, PH
 
 `docker compose up -d` starts Server Manager and PHP Controller, and runs one-shot `env-init` first (creates `env.json` only when it is missing). PHP 8.5 (`php-8.5`), the other PHP versions, MySQL, PostgreSQL, Redis, RabbitMQ, Kafka, Mailpit, MinIO, and Supervisor each use a Compose profile and stay off until you start them from Server Manager or with `--profile`. `docker compose pull` downloads the Nginx image, but no Nginx container is created until you click **Install** on the **Nginx** page; that writes `NGINX_SCALE=1` to `.env` so later `docker compose up -d` runs keep it. If you already ran Nginx before this change, add `NGINX_SCALE=1` to `.env` (or open Server Manager once) before running `docker compose up -d`, otherwise Compose removes the existing container.
 
-Local images (`multi-php-local`):
+Pre-built Docker Hub images (`${DEVCOVE_IMAGE_REPO:-long301001/devcove}`):
 
 | Service | Image |
 | --- | --- |
-| `nginx` | `multi-php-local:nginx` |
-| `php-8.0`, `supervisor-8.0` | `multi-php-local:php-8.0` |
-| `php-8.1`, `supervisor-8.1` | `multi-php-local:php-8.1` |
-| `php-8.5`, `supervisor-8.5` | `multi-php-local:php-8.5` |
-| `manager` | `multi-php-local:manager` |
-| `php-8.4`, `supervisor-8.4` | `multi-php-local:php-8.4` |
-| `php-8.3`, `supervisor-8.3` | `multi-php-local:php-8.3` |
-| `php-8.2`, `supervisor-8.2` | `multi-php-local:php-8.2` |
-| `php-7.4` | `multi-php-local:php-7.4` |
-| `php-controller` | `docker:cli` |
-| `mysql` | `multi-php-local:mysql` |
-| `postgres` | `multi-php-local:postgres` |
-| `redis` | `multi-php-local:redis-alpine` |
-| `rabbitmq` | `multi-php-local:rabbitmq-3-management` |
-| `kafka` | `multi-php-local:kafka` |
-| `mailpit` | `multi-php-local:mailpit` |
-| `minio` | `multi-php-local:minio` |
+| `nginx` | `long301001/devcove:nginx` |
+| `apache` | `long301001/devcove:apache` |
+| `manager` | `long301001/devcove:manager` |
+| `php-8.5`, `supervisor-8.5` | `long301001/devcove:php-8.5` |
+| `php-8.4`, `supervisor-8.4` | `long301001/devcove:php-8.4` |
+| `php-8.3`, `supervisor-8.3` | `long301001/devcove:php-8.3` |
+| `php-8.2`, `supervisor-8.2` | `long301001/devcove:php-8.2` |
+| `php-8.1`, `supervisor-8.1` | `long301001/devcove:php-8.1` |
+| `php-8.0`, `supervisor-8.0` | `long301001/devcove:php-8.0` |
+| `php-7.4`, `supervisor-7.4` | `long301001/devcove:php-7.4` |
+| `mysql` | `long301001/devcove:mysql` |
+| `postgres` | `long301001/devcove:postgres` |
+| `redis` | `long301001/devcove:redis-alpine` |
+| `rabbitmq` | `long301001/devcove:rabbitmq-3-management` |
+| `kafka` | `long301001/devcove:kafka` |
+| `mailpit` | `long301001/devcove:mailpit` |
+| `minio` | `long301001/devcove:minio` |
+| `dns` | `coredns/coredns:1.11.3` |
 | `env-init` | `alpine:latest` |
 
 ## Requirements
@@ -74,13 +77,57 @@ docker --version
 docker compose version
 ```
 
-## Installation and usage
+## Quick install (no `git clone` required)
+
+Devcove bundles the Docker stack and pulls pre-built multi-arch images from `long301001/devcove` automatically. All you need is Docker (Docker Desktop, OrbStack, Colima, or Docker Engine).
+
+### Option 1: Homebrew (macOS / Linux)
+
+```bash
+brew tap hailong289/tap
+brew install devcove          # CLI
+brew install --cask devcove   # Desktop App (macOS)
+```
+
+### Option 2: 1-line CLI installer (macOS / Linux / WSL / Windows)
+
+macOS / Linux / WSL:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/hailong289/multi-php-docker/master/scripts/install.sh | sh
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/hailong289/multi-php-docker/master/scripts/install.ps1 | iex
+```
+
+Initialize your PHP projects folder and start Devcove:
+
+```bash
+devcove init ~/code    # Extracts bundled stack to ~/.devcove/stack and configures SOURCE_DIR
+devcove up             # Pulls pre-built images and starts Server Manager
+devcove open           # Opens http://127.0.0.1:8080/server-manage/
+```
+
+Common CLI commands: `devcove status`, `devcove stop`, `devcove restart`, `devcove update`, `devcove logs [service] -f`, `devcove shell php-8.5`, `devcove config set source <dir>`, `devcove doctor`.
+
+### Option 3: Desktop App direct download
+
+Download the latest installer from **GitHub Releases** (`.dmg` for macOS Apple Silicon/Intel, `-setup.exe`/`.msi` for Windows, `.AppImage`/`.deb` for Linux), open the app, choose your PHP projects folder, and click **Start**. See [`desktop/README.md`](desktop/README.md).
+
+---
+
+## Local development from source (Contributors)
+
+Use this workflow when modifying Dockerfiles, Compose files, or Manager source code.
 
 ### 1. Clone the repository
 
 ```bash
-git clone <repository-url>
-cd <repository-folder>
+git clone https://github.com/hailong289/multi-php-docker.git
+cd multi-php-docker
 ```
 
 `env.json` is machine-specific and must not be pushed to Git. Only `env.example.json` is committed as the template. On the first `docker compose up`, `env-init` copies `env.example.json` to `env.json` if the file is missing; an existing file is never overwritten. After the stack is up, add and edit projects in Server Manager instead of editing `env.json` by hand.
@@ -103,20 +150,18 @@ server/
     └── my-php7-app/
 ```
 
-### 3. Build local images and start the environment
+### 3. Start (pre-built images or local builds)
 
-On the first run, build the `multi-php-local` images and start. Zero-config startup does not require a `.env` file:
+By default, `docker compose up -d` pulls pre-built `long301001/devcove:*` images (no local build wait):
 
-```powershell
-docker compose build
+```bash
 docker compose up -d
 ```
 
-macOS / Linux / WSL:
+To build images locally from the Dockerfiles in this repo:
 
 ```bash
-docker compose build
-docker compose up -d
+DEVCOVE_IMAGE_REPO=multi-php-local DEVCOVE_PULL_POLICY=build docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 ```
 
 This starts Server Manager and PHP Controller. `env-init` runs first and exits after ensuring `env.json` exists. Nginx, PHP (including 8.5), MySQL, PostgreSQL, Redis, RabbitMQ, Kafka, Mailpit, MinIO, and Supervisor stay off until you start them from Server Manager.
@@ -166,7 +211,18 @@ chmod +x scripts/hosts/add_hostname.sh
 
 The browser opens `multi-php-hosts:write` and writes hosts (UAC on Windows / admin prompt on macOS). Allow the app if the browser asks.
 
-4. Click **Apply & Reload Nginx**.
+### Trust local HTTPS
+
+Install [mkcert](https://github.com/FiloSottile/mkcert) on the host. macOS, once:
+
+```bash
+chmod +x scripts/ssl/ensure_ssl_protocol_macos.sh scripts/ssl/trust_local_ca.sh scripts/ssl/ssl_protocol_macos.sh
+./scripts/ssl/ensure_ssl_protocol_macos.sh
+```
+
+Then in Server Manager use **Trust HTTPS** on a site that uses a generated certificate. Windows: after `choco install mkcert`, run `bash scripts/ssl/trust_local_ca.sh APP DOMAIN` from an elevated shell.
+
+4. Click **Reload Nginx config**.
 5. Open the domain, for example `http://my-php85-app.test`.
 
 The next section lists everything Server Manager can do. Manual `env.json` format, hosts CLI, and Compose profile commands are optional alternatives after that.
@@ -195,7 +251,7 @@ Server Manager can:
 - Reject duplicate application names and domains.
 - Restrict document roots to the selected PHP version's source directory.
 - Display the profiles and commands required to apply the configuration.
-- Request virtual-host regeneration and an Nginx reload with **Apply & Reload Nginx**.
+- Request virtual-host regeneration and an Nginx reload with **Reload Nginx config**.
 - Support Vietnamese and English; the first visit follows the browser language and the selected locale is then remembered in the session.
 - Support **System**, **Light**, and **Dark** appearances; the selection is stored in the browser, and System mode follows the operating-system preference.
 - Manage PHP container state directly with **Create**, **Start**, **Stop**, and **Restart** controls.
@@ -203,8 +259,8 @@ Server Manager can:
 - Open **Details** for each PHP version to list loaded extensions, toggle `extension=` lines in the mounted `php.ini`, install a curated set of extensions into a running container, and edit `php.ini` (after save you can choose to restart PHP-FPM).
 - Change the Nginx host ports (HTTP/HTTPS) on the **Nginx** page. They are saved as `NGINX_HTTP_PORT` / `NGINX_HTTPS_PORT` in `.env`, and Nginx is recreated to apply them. Site links in the UI include the port when it is not 80/443.
 - Change the host ports of MySQL, PostgreSQL, Redis, RabbitMQ, Kafka, Mailpit, and MinIO in **Services** → **Details**. They are saved as `<SERVICE>_HOST_PORT` variables in `.env` (see `.env.example`) and the container is recreated; data volumes are kept. Containers on `app-network` keep using the original ports (`mysql_container:3306`, …). A port already used by another managed service is rejected.
-- Manage Nginx from a dedicated menu: **Start**, **Stop**, **Restart**, **Apply & Reload**, and inspect up to 200 recent reload, error, and access log lines.
-- Enable **HTTPS** per site (opt-in). Leave the certificate files empty to generate a self-signed cert, or upload a `.crt`/`.pem` and `.key`. HTTP (port 80) and HTTPS (port 443) both keep serving; browsers warn on self-signed certs. Click **Apply & Reload Nginx** after changing SSL. Certificates are stored in `nginx/ssl/<app-name>/` and are not committed to Git. After pulling this change, recreate Nginx once (`docker compose up -d nginx`) so `./nginx/ssl` is mounted.
+- Manage Nginx from a dedicated menu: **Start**, **Stop**, **Restart**, **Reload config**, and inspect up to 200 recent reload, error, and access log lines.
+- Enable **HTTPS** per site (opt-in). Leave the certificate files empty to generate a self-signed cert, or upload a `.crt`/`.pem` and `.key`. HTTP (port 80) and HTTPS (port 443) both keep serving; browsers warn on self-signed certs. Click **Reload Nginx config** after changing SSL. Certificates are stored in `nginx/ssl/<app-name>/` and are not committed to Git. After pulling this change, recreate Nginx once (`docker compose up -d nginx`) so `./nginx/ssl` is mounted.
 
 The **PHP Versions** card shows `Running`, `Stopped`, `Not created`, or `Processing`. No PHP container is created by `docker compose up -d`. Click **Create** in the UI (equivalent to `docker compose --profile … create …`), then use **Start**. You can still create manually:
 
@@ -223,11 +279,11 @@ The `php-controller` service publishes no ports and mounts `/var/run/docker.sock
 
 The **Manage Docker CLI** page can switch the endpoint to **TCP+TLS** or **SSH** (config in `runtime/docker-connection.json`, controller env in `php-controller-runtime/docker.env`). Place cert/key or SSH identity files under `.docker-remote/` (mounted into the controller). With a remote daemon, **Compose bind mounts run on that remote host** — set `remote_project_path` to a path that exists there (same repo layout); local-only paths will fail. After Save, Manager tries to restart `php-controller` so `DOCKER_*` is reloaded.
 
-PHP and Nginx container **actions** still go through a fixed allowlist in `php-controller` via a shared runtime directory. When **Apply & Reload Nginx** is clicked, the UI writes a signal file to `runtime/`; a watcher inside the Nginx container regenerates templates, runs `nginx -t`, and reloads only when the configuration is valid. If validation fails, the previous configuration is restored.
+PHP and Nginx container **actions** still go through a fixed allowlist in `php-controller` via a shared runtime directory. When **Reload Nginx config** is clicked, the UI writes a signal file to `runtime/`; a watcher inside the Nginx container regenerates templates, runs `nginx -t`, and reloads only when the configuration is valid. If validation fails, the previous configuration is restored.
 
 The UI is published only on `127.0.0.1:8080` (CSRF protection, no login).
 
-After adding, editing, or deleting a server, click **Apply & Reload Nginx**. Start Nginx and the site's PHP version in the UI first (or run the profile command the UI shows). Refresh the page to see the latest result below the button. Detailed errors are written to `runtime/nginx.reload.log`; `runtime/` contains temporary data and is ignored by Git.
+After adding, editing, or deleting a server, click **Reload Nginx config**. Start Nginx and the site's PHP version in the UI first (or run the profile command the UI shows). Refresh the page to see the latest result below the button. Detailed errors are written to `runtime/nginx.reload.log`; `runtime/` contains temporary data and is ignored by Git.
 
 Stop the UI separately when it is not needed:
 
@@ -598,7 +654,7 @@ Applications running directly on the host should use `127.0.0.1` and the host po
 ## Adding or changing a project
 
 1. Place the source code in `server/source/<project-name>`.
-2. In Server Manager, add or edit the server, write hosts if the domain is new, then **Apply & Reload Nginx**.
+2. In Server Manager, add or edit the server, write hosts if the domain is new, then **Reload Nginx config**.
 
 CLI alternative (without the UI):
 
@@ -881,6 +937,28 @@ Optional: run `scripts\hosts\ensure_hosts_env.ps1` once so `.env` gets `HOST_PRO
 ### Windows: `env.json` became a folder
 
 If Docker once bind-mounted a missing `env.json` as a **directory**, delete that folder, then let `env-init` recreate the file (`docker compose up -d` or copy from `env.example.json`). Compose mounts the project directory (not the file alone) to avoid this.
+
+### Error `networks.app-network conflicts with imported resource`
+
+**Cause:** The root `docker-compose.yml` defines `networks.app-network` with custom `ipam` settings (fixed subnet `10.213.53.0/24` for internal DNS), while included fragments (`compose/*.yml`) redeclared `networks: app-network: driver: bridge` without `ipam`. Docker Compose v2 detects conflicting definitions between the parent project and imported resources.
+
+**Fix:** Define `networks: app-network:` only once in the root `docker-compose.yml`. In `compose/*.yml` fragments, services only need to join the network via `networks: - app-network`; do not redeclare the top-level `networks:` block at the end of fragment files.
+
+### Error `no configured subnet or ip-range contain the IP address 10.213.53.53`
+
+**Cause:** The network `multi-php-docker-serve_app-network` already existed on the Docker daemon with an auto-assigned subnet (e.g. `172.19.0.0/16`) from before the project introduced fixed subnet routing. Docker daemon does not automatically update the subnet of an existing network, so assigning the static IP `10.213.53.53` fails.
+
+**Fix:** Remove the outdated network so Docker Compose recreates it with the configured `10.213.53.0/24` subnet:
+
+```bash
+docker network rm multi-php-docker-serve_app-network
+```
+
+Then bring the stack back up:
+
+```bash
+docker compose up -d
+```
 
 ## Repository structure
 

@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Manager\Controllers;
 
 use Manager\Http\HttpException;
+use Manager\Support\DockerExec;
 use Manager\Http\Request;
 use Manager\Http\Response;
+use Manager\Models\ComposerLibrary;
 use Manager\Models\PhpDetails;
 use Manager\Models\PhpExtensionCatalog;
 use Manager\Models\PhpIniEditor;
@@ -16,6 +18,7 @@ use Manager\Models\PhpSnippetRunner;
 use Manager\Models\DockerHubPhpTags;
 use Manager\Models\PhpVersionId;
 use Manager\Models\PhpVersionInstaller;
+use Manager\Models\PhpXdebug;
 
 final class PhpControllerController extends Controller
 {
@@ -349,6 +352,22 @@ final class PhpControllerController extends Controller
         ]);
     }
 
+    /** Comments out the extension= line in the mounted php.ini (routes.php already pointed here). */
+    public function disableExtension(Request $request, array $params = []): Response
+    {
+        $service = (string) ($params['service'] ?? '');
+        $name = (string) ($params['name'] ?? '');
+        if (!PhpExtensionCatalog::isValidName($name)) {
+            throw new HttpException('php_controller.invalid_extension', 400);
+        }
+        (new PhpIniEditor())->disableExtension($service, $name);
+
+        return Response::json([
+            'message_key' => 'php_controller.extension_disabled',
+            'php_details' => (new PhpDetails())->forService($service),
+        ]);
+    }
+
     public function uninstallExtension(Request $request, array $params = []): Response
     {
         $service = (string) ($params['service'] ?? '');
@@ -373,5 +392,92 @@ final class PhpControllerController extends Controller
             'message_key' => 'php_controller.extension_uninstall_requested',
             'message_parameters' => ['extension' => $name],
         ]);
+    }
+
+    public function xdebugShow(Request $request, array $params = []): Response
+    {
+        $service = (string) ($params['service'] ?? '');
+
+        return Response::json($this->xdebugPayload($service));
+    }
+
+    public function xdebugSave(Request $request, array $params = []): Response
+    {
+        $service = (string) ($params['service'] ?? '');
+        $body = $request->json();
+        if (!is_bool($body['enabled'] ?? null)) {
+            throw new HttpException('xdebug.invalid_port', 400);
+        }
+        $enabled = $body['enabled'];
+        $port = (int) ($body['client_port'] ?? 9003);
+        $current = $this->xdebugPayload($service);
+        if ($enabled && $current['extension_installed'] !== true) {
+            throw new HttpException('xdebug.not_installed', 409);
+        }
+        $parsed = (new PhpXdebug())->apply($service, $enabled, $port);
+        $reloaded = DockerExec::reloadPhpFpm(PhpVersionId::container($service));
+
+        return Response::json($parsed + [
+            'extension_installed' => $current['extension_installed'],
+            'reload' => $reloaded ? 'ok' : 'failed',
+        ]);
+    }
+
+    public function composerShow(Request $request, array $params = []): Response
+    {
+        return Response::json((new ComposerLibrary())->show());
+    }
+
+    public function composerDownload(Request $request, array $params = []): Response
+    {
+        $version = $request->json()['version'] ?? null;
+        if (!is_string($version)) {
+            throw new HttpException('composer.invalid_version', 400);
+        }
+        $library = new ComposerLibrary();
+        $downloaded = $library->download($version);
+
+        return Response::json(['downloaded' => $downloaded] + $library->show());
+    }
+
+    public function composerRemove(Request $request, array $params = []): Response
+    {
+        $library = new ComposerLibrary();
+        $library->remove((string) ($params['version'] ?? ''));
+
+        return Response::json($library->show());
+    }
+
+    public function composerAssign(Request $request, array $params = []): Response
+    {
+        $body = $request->json();
+        $target = $body['target'] ?? null;
+        $version = $body['version'] ?? null;
+        if (!is_string($target) || ($version !== null && !is_string($version))) {
+            throw new HttpException('composer.invalid_target', 400);
+        }
+        $library = new ComposerLibrary();
+        $library->assign($target, $version);
+
+        return Response::json($library->show());
+    }
+
+    /** @return array{enabled: bool, client_port: int, extension_installed: bool} */
+    private function xdebugPayload(string $service): array
+    {
+        $details = (new PhpDetails())->forService($service);
+        $ini = (string) ($details['ini']['content'] ?? '');
+        $parsed = (new PhpXdebug())->parse($ini);
+        $installed = false;
+        foreach ($details['modules']['modules'] ?? [] as $name) {
+            if (!is_string($name)) {
+                continue;
+            }
+            if (PhpExtensionCatalog::normalizeModuleName($name) === 'xdebug') {
+                $installed = true;
+            }
+        }
+
+        return $parsed + ['extension_installed' => $installed];
     }
 }

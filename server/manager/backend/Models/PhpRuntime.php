@@ -125,10 +125,34 @@ final class PhpRuntime
                     'php_controller.status_refreshed'
                 );
             }
+            $status['image_outdated'] = $this->dockerfileNewerThanContainer($service, (string) ($config['container'] ?? ''));
             $statuses[$service] = $status;
         }
 
         return $statuses;
+    }
+
+    /**
+     * The Dockerfile changed after the container was created, so Recreate (build + up) is needed to apply it.
+     * ponytail: compares mtime, so a git checkout that touches the file also flags it; hash the Dockerfile into an image label if that gets noisy.
+     */
+    private function dockerfileNewerThanContainer(string $service, string $container): bool
+    {
+        $created = $container !== '' ? DockerLiveState::createdAt($container) : 0;
+        $compose = $this->projectRoot() . '/compose/' . $service . '.yml';
+        if ($created === 0 || !is_readable($compose)) {
+            return false;
+        }
+        foreach (ComposeFileParser::services((string) file_get_contents($compose)) as $entry) {
+            if (($entry['name'] ?? '') !== $service || ($entry['dockerfile'] ?? null) === null) {
+                continue;
+            }
+            $mtime = @filemtime($this->projectRoot() . '/' . $entry['dockerfile']);
+
+            return $mtime !== false && $mtime > $created;
+        }
+
+        return false;
     }
 
     /** True while a compose helper or extension exec for this service is still running. */

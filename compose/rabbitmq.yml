@@ -1,10 +1,11 @@
 services:
   rabbitmq:
     profiles: ["rabbitmq"]
-    image: multi-php-local:rabbitmq-3-management
+    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:rabbitmq-3-management
+    pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
     build:
-      context: .
-      dockerfile: ./docker_files/rabbitMQ.Dockerfile
+      context: ./docker_files
+      dockerfile: rabbitMQ.Dockerfile
     container_name: rabbitmq_container
     ports:
       - "${RABBITMQ_HOST_PORT:-5672}:5672"
@@ -14,7 +15,3 @@ services:
       - RABBITMQ_DEFAULT_PASS=admin
     networks:
       - app-network
-
-networks:
-  app-network:
-    driver: bridge

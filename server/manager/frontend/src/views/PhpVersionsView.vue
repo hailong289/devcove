@@ -3,10 +3,11 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import Button from 'primevue/button'
-import Tag from 'primevue/tag'
 import ActionMenu from '../components/ActionMenu.vue'
 import PinButton from '../components/PinButton.vue'
 import { useManager } from '../composables/useManager'
+import ContainerStatsBadge from '../components/ContainerStatsBadge.vue'
+import { useContainerStats } from '../composables/useContainerStats'
 import { usePinnedContainers } from '../composables/usePinnedContainers'
 import { buildPhpMenuItems, buildPinMenuItem } from '../lib/containerMenus'
 
@@ -18,18 +19,13 @@ const {
   data,
   stateLabel,
   phpServiceState,
+  phpAction,
+  phpActionEnabled,
+  isPending,
   showCreateHint,
   busy,
 } = mgr
 const { isPinned, togglePin } = usePinnedContainers()
-
-function stateSeverity(state) {
-  if (state === 'running') return 'success'
-  if (state === 'stopped') return 'secondary'
-  if (state === 'error') return 'danger'
-  if (state === 'busy') return 'warn'
-  return 'contrast'
-}
 
 const menuCtx = computed(() => ({ t, router, mgr }))
 
@@ -42,12 +38,18 @@ function phpMenuItems(service) {
   return [...buildPhpMenuItems(service, menuCtx.value), pinItem]
 }
 
-const phpRows = computed(() =>
-  Object.entries(data.php_controllers?.targets || {}).map(([service, target]) => ({
+const phpRows = computed(() => {
+  const servers = Object.values(data.servers || {})
+  return Object.entries(data.php_controllers?.targets || {}).map(([service, target]) => ({
     service,
     target,
-  })),
-)
+    sites: servers
+      .filter((server) => server?.CONTAINER_PHP_VERSION === target.container)
+      .map((server) => server.DOMAIN_NAME || server.APP_NAME),
+  }))
+})
+
+const { stats: containerStats } = useContainerStats(computed(() => phpRows.value.map((row) => row.target.container)))
 </script>
 
 <template>
@@ -61,6 +63,16 @@ const phpRows = computed(() =>
         <div class="panel-heading-actions">
           <Button
             type="button"
+            severity="secondary"
+            outlined
+            :label="t('composer.title')"
+            :disabled="busy || loading"
+            @click="router.push({ name: 'php-composer' })"
+          />
+          <Button
+            type="button"
+            severity="secondary"
+            outlined
             data-tour="php-compose-yaml"
             :label="t('php_controller.manage_yaml')"
             :disabled="busy || loading"
@@ -122,17 +134,26 @@ const phpRows = computed(() =>
             <div class="resource-card-title">
               <h3 :title="row.target.label">{{ row.target.label }}</h3>
             </div>
-            <Tag
-              :value="stateLabel(phpServiceState(row.service))"
-              :severity="stateSeverity(phpServiceState(row.service))"
-              rounded
-            />
+            <span class="state-word" :class="`is-${phpServiceState(row.service)}`">
+              <span class="state-dot" aria-hidden="true" />{{ stateLabel(phpServiceState(row.service)) }}
+            </span>
           </div>
 
           <dl class="resource-card-meta">
             <div>
               <dt>{{ t('php_controller.container') }}</dt>
               <dd><code>{{ row.target.container }}</code></dd>
+            </div>
+            <div v-if="containerStats[row.target.container]">
+              <dt>{{ t('services.resources') }}</dt>
+              <dd><ContainerStatsBadge :stats="containerStats[row.target.container]" /></dd>
+            </div>
+            <div>
+              <dt>{{ t('php_controller.sites') }}</dt>
+              <dd v-if="row.sites.length" class="php-version-sites">
+                <code v-for="site in row.sites" :key="site">{{ site }}</code>
+              </dd>
+              <dd v-else class="php-version-no-sites">{{ t('php_controller.no_sites') }}</dd>
             </div>
             <div>
               <dt>{{ t('php_controller.profile') }}</dt>
@@ -143,10 +164,33 @@ const phpRows = computed(() =>
           </dl>
 
           <p
+            v-if="row.sites.length && ['not_created', 'stopped', 'error'].includes(phpServiceState(row.service))"
+            class="php-version-fail"
+          >
+            {{ t('php_controller.sites_fail') }}
+          </p>
+
+          <p
             v-if="showCreateHint(row.service, row.target)"
             class="create-hint"
           >
             {{ t('php_controller.create_hint') }}
+          </p>
+
+          <p
+            v-if="data.php_controllers.statuses[row.service]?.image_outdated && phpServiceState(row.service) !== 'busy'"
+            class="create-hint"
+          >
+            {{ t('php_controller.image_outdated') }}
+            <Button
+              type="button"
+              :label="t('services.recreate')"
+              size="small"
+              link
+              :disabled="!phpActionEnabled(row.service, 'recreate')"
+              :loading="isPending('php', { service: row.service, action: 'recreate' })"
+              @click="phpAction(row.service, 'recreate')"
+            />
           </p>
 
           <div class="resource-card-footer">

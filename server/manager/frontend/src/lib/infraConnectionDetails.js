@@ -160,6 +160,16 @@ export function hasInfraConnectionDetails(service) {
   return Boolean(buildDetails()[service])
 }
 
+/** Address PHP containers use: "host:port" from the preset's Docker field or its env (e.g. DB_PORT). */
+export function getInfraDockerAddress(service) {
+  const details = buildDetails()[service]
+  if (!details) return ''
+  const host = details.fields.find((field) => field.labelKey.endsWith('_docker'))?.value || ''
+  if (!host || host.includes(':')) return host
+  const port = details.env.match(new RegExp(`${host}:(\\d+)`))?.[1] || details.env.match(/_PORT=(\d+)/)?.[1]
+  return port ? `${host}:${port}` : host
+}
+
 /** @returns {string | null} */
 export function getInfraWebUrl(service) {
   if (!service) return null

@@ -275,7 +275,8 @@ export function readStoredPrimaryId() {
     const saved = localStorage.getItem(PRIMARY_KEY)
     if (PRIMARY_COLORS.some((item) => item.id === saved)) return saved
   } catch (_) {}
-  return 'blue'
+  // PosApp brand orange and neutral gray (PosApp Admin UI) until the user picks others.
+  return 'orange'
 }
 
 export function readStoredSurfaceId() {
@@ -283,7 +284,7 @@ export function readStoredSurfaceId() {
     const saved = localStorage.getItem(SURFACE_KEY)
     if (SURFACE_COLORS.some((item) => item.id === saved)) return saved
   } catch (_) {}
-  return 'slate'
+  return 'neutral'
 }
 
 export function resolveTheme(mode = readStoredThemeMode()) {

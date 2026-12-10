@@ -7,6 +7,7 @@ import DataTable from 'primevue/datatable'
 import Dialog from 'primevue/dialog'
 import Message from 'primevue/message'
 import Tag from 'primevue/tag'
+import DnsPanel from '../components/DnsPanel.vue'
 import LocalDomainInput from '../components/LocalDomainInput.vue'
 import { useManager } from '../composables/useManager'
 import { authState } from '../lib/authState'
@@ -47,10 +48,15 @@ const hostsWriteEnabled = computed(
 const hostsWriterHref = hostsProtocolUrl()
 
 function hostsSeverity(state) {
-  if (state === 'synced') return 'success'
+  if (state === 'synced' || state === 'wildcard') return 'success'
   if (state === 'missing' || state === 'stale') return 'warn'
   return 'secondary'
 }
+
+// Domains the hosts file does not point here yet (the browser cannot open them).
+const unwrittenDomains = computed(() =>
+  domainEntries.value.filter((row) => row.hosts_state === 'missing' || row.hosts_state === 'stale'),
+)
 
 function sourceLabel(item) {
   if (item.source === 'hosts') return t('domains.source.hosts')
@@ -138,11 +144,30 @@ async function copyManualLines() {
         @click="openHostsDomainAdd"
       />
     </div>
-    <div v-else data-tour="domains-table">
-      <DataTable :value="domainEntries" data-key="key" striped-rows>
+    <div v-else data-tour="domains-table" class="domains-table">
+      <Message v-if="unwrittenDomains.length" severity="warn" :closable="false" class="domains-unwritten">
+        <span>{{ t('domains.unwritten_banner', { count: unwrittenDomains.length }) }}</span>
+        <Button
+          v-if="hostsWriteEnabled"
+          type="button"
+          size="small"
+          severity="secondary"
+          outlined
+          :label="
+            isPending('hosts-admin', { domain: unwrittenDomains[0].domain_name })
+              ? t('action.working')
+              : t('domains.write_admin')
+          "
+          :loading="isPending('hosts-admin', { domain: unwrittenDomains[0].domain_name })"
+          :disabled="busy"
+          :title="t('domains.write_admin_hint')"
+          @click="writeDomainHostsAdmin(unwrittenDomains[0].domain_name)"
+        />
+      </Message>
+      <DataTable :value="domainEntries" data-key="key">
         <Column :header="t('domains.table.domain')">
           <template #body="{ data: row }">
-            <a :href="siteUrl(row.domain_name)" target="_blank" rel="noreferrer">
+            <a :href="siteUrl(row.domain_name, false, row.server)" target="_blank" rel="noreferrer">
               {{ row.domain_name }}
             </a>
           </template>
@@ -165,9 +190,11 @@ async function copyManualLines() {
           <template #body="{ data: row }">
             <div class="actions">
               <Button
-                v-if="hostsWriteEnabled && row.hosts_state !== 'synced'"
+                v-if="hostsWriteEnabled && row.hosts_state !== 'synced' && row.hosts_state !== 'wildcard'"
                 type="button"
                 size="small"
+                severity="secondary"
+                outlined
                 :label="
                   isPending('hosts-admin', { domain: row.domain_name })
                     ? t('action.working')
@@ -181,6 +208,8 @@ async function copyManualLines() {
               <Button
                 type="button"
                 size="small"
+                severity="secondary"
+                outlined
                 :label="t('action.edit')"
                 :disabled="busy || isDomainDeleteHolding(row.key)"
                 @click="openDomainEdit(row.key)"
@@ -206,6 +235,8 @@ async function copyManualLines() {
       </DataTable>
     </div>
   </section>
+
+  <DnsPanel :domains="domainEntries.map((d) => d.domain_name)" />
 
   <Dialog
     :visible="domainModalOpen"

@@ -13,6 +13,16 @@ const props = defineProps({
     type: String,
     default: '',
   },
+  /** Icon-only "⋯" trigger for inline row toolbars. */
+  compact: {
+    type: Boolean,
+    default: false,
+  },
+  /** Trigger size; pass null next to normal-size buttons (page headers). */
+  size: {
+    type: String,
+    default: 'small',
+  },
 })
 
 const { t } = useI18n()
@@ -65,9 +75,15 @@ function toggle(event) {
   <div class="action-menu">
     <Button
       type="button"
-      size="small"
-      :label="triggerLabel"
+      :size="size || undefined"
+      :label="compact ? undefined : triggerLabel"
       :loading="anyLoading"
+      :text="compact"
+      :rounded="compact"
+      :severity="compact ? 'secondary' : undefined"
+      :icon="compact ? 'pi pi-ellipsis-h' : undefined"
+      :aria-label="triggerLabel"
+      :title="compact ? triggerLabel : undefined"
       aria-haspopup="true"
       @click="toggle"
     />

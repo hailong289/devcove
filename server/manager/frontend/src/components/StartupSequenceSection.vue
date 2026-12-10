@@ -21,6 +21,9 @@ const {
   composeFileState,
   composeYamlActionEnabled,
   composeYamlAction,
+  supervisorServiceState,
+  supervisorActionEnabled,
+  supervisorAction,
   showToast,
   translateApiError,
 } = useManager()
@@ -74,6 +77,17 @@ function catalogEntry(kind, id) {
       available: !!target,
       label: target?.label || id,
       state: target ? infraServiceState(id) : 'not_created',
+    }
+  }
+  if (kind === 'supervisor') {
+    const target = data.supervisor_services?.targets?.[id]
+    return {
+      key: sequenceKey('supervisor', id),
+      kind: 'supervisor',
+      id,
+      available: !!target,
+      label: target?.label || id,
+      state: target ? supervisorServiceState(id) : 'not_created',
     }
   }
   const item = composeItem(id)
@@ -140,7 +154,6 @@ function waitForNginx(predicate, timeoutMs = 45000) {
 async function nginxRun(action) {
   const path = action === 'start' ? '/api/nginx/actions/start' : '/api/nginx/actions/stop'
   nginxPending.value = action
-  const previousActionAt = data.nginx_management?.logs?.action?.updated_at || ''
   try {
     const result = await apiSend('POST', path, {})
     if (result.nginx_management) {
@@ -149,13 +162,8 @@ async function nginxRun(action) {
         ...result.nginx_management,
       }
     }
-    const minSettleAt = Date.now() + 900
-    await waitForNginx(() => {
-      if (nginxState() === 'busy') return false
-      if (Date.now() < minSettleAt) return false
-      const actionAt = data.nginx_management?.logs?.action?.updated_at || ''
-      return !previousActionAt || actionAt !== previousActionAt || Date.now() - minSettleAt > 2000
-    }, 45000)
+    // start/stop/restart finish inside the request (ContainerControl::apply) and write no action log: settle at once.
+    await waitForNginx(() => nginxState() !== 'busy', 45000)
   } catch (error) {
     showToast('failure', translateApiError(error))
   } finally {
@@ -170,6 +178,7 @@ function canRun(entry, mode) {
   if (entry.kind === 'nginx') return nginxEnabled(mode)
   if (entry.kind === 'php') return phpActionEnabled(entry.id, mode)
   if (entry.kind === 'infra') return infraActionEnabled(entry.id, mode)
+  if (entry.kind === 'supervisor') return supervisorActionEnabled(entry.id, mode)
   const item = composeItem(entry.id)
   return !!(item && composeYamlActionEnabled(item, mode))
 }
@@ -208,6 +217,10 @@ async function runOne(entry, mode) {
   }
   if (entry.kind === 'infra') {
     await infraAction(entry.id, mode)
+    return
+  }
+  if (entry.kind === 'supervisor') {
+    await supervisorAction(entry.id, mode)
     return
   }
   const item = composeItem(entry.id)

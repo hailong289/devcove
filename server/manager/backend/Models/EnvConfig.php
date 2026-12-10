@@ -9,6 +9,8 @@ use Manager\Support\Config;
 
 final class EnvConfig
 {
+    private const MAX_REMOTES = 10;
+
     private readonly string $path;
 
     public function __construct(?string $path = null)
@@ -238,10 +240,98 @@ final class EnvConfig
         } else {
             $rawLogPath = (string) ($previous['LOG_PATH'] ?? '');
         }
+        // nginx or apache (apache_container, its own ports). Omitted input keeps the previous value.
+        $webServerProvided = array_key_exists('web_server', $input) || array_key_exists('WEB_SERVER', $input);
+        $webServer = strtolower(trim((string) ($webServerProvided
+            ? ($input['web_server'] ?? $input['WEB_SERVER'] ?? '')
+            : ($previous['WEB_SERVER'] ?? ''))));
+        if ($webServer === '') {
+            $webServer = 'nginx';
+        }
+        if (!in_array($webServer, ['nginx', 'apache'], true)) {
+            $errors['web_server'] = ['key' => 'validation.web_server'];
+        }
+
+        // Env file of a shared source (.env.<name>), loaded by scripts/php/env-prepend.php. Omitted input keeps the previous value.
+        $envFile = trim((string) (array_key_exists('env_file', $input) || array_key_exists('ENV_FILE', $input)
+            ? ($input['env_file'] ?? $input['ENV_FILE'] ?? '')
+            : ($previous['ENV_FILE'] ?? '')));
+        if ($envFile !== '' && !SiteTools::isEnvName($envFile)) {
+            $errors['env_file'] = ['key' => 'validation.env_file'];
+            $envFile = '';
+        } elseif ($envFile !== '' && $envFile !== '.env' && TerminalSession::projectDirFromServerPath($serverPath) === '') {
+            // nginx/apache/prepend only handle sources under /var/www/source.
+            $errors['env_file'] = ['key' => 'validation.env_file_outside_source'];
+            $envFile = '';
+        }
+
+        // Request limit (Nginx only; Apache uses access.json) and blocked IPs. Omitted input keeps the previous value.
+        $rateLimit = AccessConfig::normalizeRate(array_key_exists('rate_limit', $input) || array_key_exists('RATE_LIMIT', $input)
+            ? ($input['rate_limit'] ?? $input['RATE_LIMIT'] ?? 0)
+            : ($previous['RATE_LIMIT'] ?? 0));
+        if ($rateLimit === null) {
+            $errors['rate_limit'] = ['key' => 'validation.rate_limit', 'parameters' => ['max' => AccessConfig::MAX_RATE]];
+            $rateLimit = 0;
+        }
+        [$blockedIps, $invalidIps] = AccessConfig::normalizeIps(array_key_exists('blocked_ips', $input) || array_key_exists('BLOCKED_IPS', $input)
+            ? ($input['blocked_ips'] ?? $input['BLOCKED_IPS'] ?? [])
+            : ($previous['BLOCKED_IPS'] ?? []));
+        if ($invalidIps !== []) {
+            $errors['blocked_ips'] = ['key' => 'validation.blocked_ips', 'parameters' => ['ips' => implode(', ', array_slice($invalidIps, 0, 5))]];
+        } elseif (count($blockedIps) > AccessConfig::MAX_IPS) {
+            $errors['blocked_ips'] = ['key' => 'validation.blocked_ips_too_many', 'parameters' => ['max' => AccessConfig::MAX_IPS]];
+        }
+
         $logPath = SourceLogs::normalizeRelative($rawLogPath);
         if ($logPath === null) {
             $errors['log_path'] = ['key' => 'validation.log_path'];
             $logPath = '';
+        }
+
+        // Proxy the whole site to a remote server (dev, staging, ...) instead of local PHP (auto-add-template.sh).
+        // REMOTES is {name: url}; names are user-defined. Omitted input keeps the previous values.
+        $remotes = [];
+        $remotesProvided = array_key_exists('remotes', $input) || array_key_exists('REMOTES', $input);
+        $rawRemotes = $remotesProvided ? ($input['remotes'] ?? $input['REMOTES'] ?? []) : ($previous['REMOTES'] ?? []);
+        if (!is_array($rawRemotes) || count($rawRemotes) > self::MAX_REMOTES) {
+            $errors['remotes'] = ['key' => 'validation.remotes_count', 'parameters' => ['max' => self::MAX_REMOTES]];
+            $rawRemotes = [];
+        }
+        foreach ($rawRemotes as $name => $url) {
+            // Accept both [{name, url}] (form) and {name: url} (env.json).
+            if (is_array($url)) {
+                $name = $url['name'] ?? '';
+                $url = $url['url'] ?? '';
+            }
+            $name = strtolower(trim((string) $name));
+            $url = strtolower(rtrim(trim((string) $url), '/'));
+            if ($name === '' && $url === '') {
+                continue;
+            }
+            if (preg_match('/^[a-z0-9][a-z0-9_-]{0,19}$/', $name) !== 1 || $name === 'local') {
+                $errors['remotes'] = ['key' => 'validation.remote_name', 'parameters' => ['name' => $name]];
+                continue;
+            }
+            if (isset($remotes[$name])) {
+                $errors['remotes'] = ['key' => 'validation.remote_duplicate', 'parameters' => ['name' => $name]];
+                continue;
+            }
+            // Scheme + host[:port] only: written verbatim into nginx, and proxy_pass with a variable keeps the request URI.
+            if (preg_match('#^https?://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d{1,5})?$#', $url) !== 1) {
+                $errors['remotes'] = ['key' => 'validation.remote_url', 'parameters' => ['name' => $name]];
+                continue;
+            }
+            $remotes[$name] = $url;
+        }
+        $target = array_key_exists('target', $input) || array_key_exists('TARGET', $input)
+            ? strtolower(trim((string) ($input['target'] ?? $input['TARGET'] ?? '')))
+            : (string) ($previous['TARGET'] ?? '');
+        if ($target === 'local') {
+            $target = '';
+        }
+        if ($target !== '' && !isset($remotes[$target])) {
+            // The active environment was removed or renamed: fall back to local rather than fail the save.
+            $target = '';
         }
 
         $server = [
@@ -261,6 +351,24 @@ final class EnvConfig
         if ($logPath !== '' && !isset($errors['log_path'])) {
             $server['LOG_PATH'] = $logPath;
         }
+        if ($remotes !== [] && !isset($errors['remotes'])) {
+            $server['REMOTES'] = $remotes;
+        }
+        if ($target !== '') {
+            $server['TARGET'] = $target;
+        }
+        if ($webServer === 'apache') {
+            $server['WEB_SERVER'] = 'apache';
+        }
+        if ($envFile !== '' && $envFile !== '.env') {
+            $server['ENV_FILE'] = $envFile;
+        }
+        if ($rateLimit > 0) {
+            $server['RATE_LIMIT'] = $rateLimit;
+        }
+        if ($blockedIps !== [] && !isset($errors['blocked_ips'])) {
+            $server['BLOCKED_IPS'] = $blockedIps;
+        }
 
         return [
             'errors' => $errors,
@@ -269,6 +377,18 @@ final class EnvConfig
             'ssl_certificate' => $certificatePem,
             'ssl_private_key' => $privateKeyPem,
         ];
+    }
+
+    /** Container path of the site's ENV_FILE; '' when it uses the default `.env`. */
+    public static function envFilePath(array $server): string
+    {
+        $name = (string) ($server['ENV_FILE'] ?? '');
+        $dir = TerminalSession::projectDirFromServerPath((string) ($server['SERVER_PATH'] ?? ''));
+        if ($name === '' || $name === '.env' || !SiteTools::isEnvName($name) || $dir === '') {
+            return '';
+        }
+
+        return $dir . '/' . $name;
     }
 
     public static function isEnabled(array $server): bool
@@ -287,6 +407,9 @@ final class EnvConfig
             $profile = PhpVersionCatalog::versions()[$version]['profile'] ?? null;
             if ($profile !== null) {
                 $profiles[$profile] = true;
+            }
+            if (($server['WEB_SERVER'] ?? '') === 'apache') {
+                $profiles['apache'] = true;
             }
         }
         $result = array_keys($profiles);

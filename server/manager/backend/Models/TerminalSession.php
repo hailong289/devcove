@@ -95,15 +95,19 @@ final class TerminalSession
         $cwd = self::projectDirFromServerPath((string) ($server['SERVER_PATH'] ?? ''));
         $shell = 'command -v bash >/dev/null 2>&1 && exec bash -l || exec sh -l';
         if ($cwd !== '') {
-            $shell = 'cd ' . escapeshellarg($cwd) . ' 2>/dev/null || true; ' . $shell;
+            // A new site's folder may not exist yet (e.g. before a git clone); a missing WorkingDir fails the exec.
+            $shell = 'mkdir -p ' . escapeshellarg($cwd) . ' 2>/dev/null; cd ' . escapeshellarg($cwd) . ' 2>/dev/null || true; ' . $shell;
         }
 
+        // `php artisan` in this terminal follows the site's env file (scripts/php/env-prepend.php).
+        $envFile = EnvConfig::envFilePath($server);
         $execId = DockerExec::createExec(
             $containerId,
             ['sh', '-c', $shell],
             $cols,
             $rows,
-            $cwd,
+            '',
+            env: $envFile !== '' ? ['APP_ENV_FILE=' . $envFile] : [],
         );
 
         $sessionId = bin2hex(random_bytes(16));
@@ -303,6 +307,34 @@ final class TerminalSession
         fwrite($fp, $raw);
         flock($fp, LOCK_UN);
         fclose($fp);
+    }
+
+    /**
+     * Saves a script into the session's container so a long command runs as `. <path>`;
+     * the shell's line editor (busybox ash: ~2 KB per line) never sees the long line.
+     */
+    public static function writeScript(string $id, string $script): string
+    {
+        $dir = self::requireDir($id);
+        $meta = self::readMeta($dir);
+        if (!empty($meta['closed'])) {
+            throw new HttpException('terminal.disconnected', 409);
+        }
+        $script = str_replace(["\r\n", "\r"], "\n", $script);
+        if (trim($script) === '' || strlen($script) > 1048576) {
+            throw new HttpException('error.validation', 422);
+        }
+        $containerId = DockerExec::containerIdByName((string) ($meta['container'] ?? ''));
+        if ($containerId === null) {
+            throw new HttpException('terminal.container_not_running', 409);
+        }
+        $path = '/tmp/devcove-' . $id . '.sh';
+        $result = DockerExec::run($containerId, ['sh', '-c', 'cat > "$1"', 'sh', $path], rtrim($script, "\n") . "\n");
+        if ($result['exit_code'] !== 0) {
+            throw new HttpException('terminal.unavailable', 500);
+        }
+
+        return $path;
     }
 
     public static function resize(string $id, int $cols, int $rows): void
