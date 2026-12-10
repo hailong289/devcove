@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install the `devcove` CLI binary (macOS, Linux, WSL) without cloning the repository.
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/hailong289/multi-php-docker/main/scripts/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/hailong289/multi-php-docker/master/scripts/install.sh | sh
 # Optional environment variables:
 #   DEVCOVE_VERSION      Release tag (default: latest, e.g. v0.1.0)
 #   DEVCOVE_INSTALL_DIR  Destination directory (default: /usr/local/bin if writable, else ~/.local/bin)

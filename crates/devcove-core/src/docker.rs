@@ -3,6 +3,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::OnceLock;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -53,37 +54,50 @@ pub fn docker_compose_bin() -> Option<PathBuf> {
 }
 
 pub fn docker_command(dir: Option<&Path>) -> Option<Command> {
+    docker_command_opts(dir, true)
+}
+
+fn docker_command_opts(dir: Option<&Path>, hide_window: bool) -> Option<Command> {
     let mut cmd = Command::new(docker_bin()?);
     cmd.env("PATH", child_path());
     if let Some(dir) = dir {
         cmd.current_dir(dir);
     }
     #[cfg(windows)]
-    {
+    if hide_window {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     }
+    #[cfg(not(windows))]
+    let _ = hide_window;
     Some(cmd)
 }
 
-/// Returns true if `docker compose version` works (Docker Compose v2 CLI plugin).
+/// Returns true if `docker compose version` works (Docker Compose v2 CLI plugin), cached per process.
 fn has_docker_compose_plugin() -> bool {
-    docker_command(None)
-        .map(|mut cmd| {
-            cmd.args(["compose", "version"])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .map(|s| s.success())
-                .unwrap_or(false)
-        })
-        .unwrap_or(false)
+    static CACHED: OnceLock<bool> = OnceLock::new();
+    *CACHED.get_or_init(|| {
+        docker_command(None)
+            .map(|mut cmd| {
+                cmd.args(["compose", "version"])
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                    .map(|s| s.success())
+                    .unwrap_or(false)
+            })
+            .unwrap_or(false)
+    })
 }
 
 /// Builds a Compose command (`docker compose ...` preferred, falling back to standalone `docker-compose ...`).
 pub fn compose_command(dir: Option<&Path>, compose_subargs: &[&str]) -> Option<Command> {
+    compose_command_opts(dir, compose_subargs, true)
+}
+
+fn compose_command_opts(dir: Option<&Path>, compose_subargs: &[&str], hide_window: bool) -> Option<Command> {
     if has_docker_compose_plugin() {
-        let mut cmd = docker_command(dir)?;
+        let mut cmd = docker_command_opts(dir, hide_window)?;
         cmd.arg("compose").args(compose_subargs);
         return Some(cmd);
     }
@@ -94,15 +108,17 @@ pub fn compose_command(dir: Option<&Path>, compose_subargs: &[&str]) -> Option<C
             cmd.current_dir(dir);
         }
         #[cfg(windows)]
-        {
+        if hide_window {
             use std::os::windows::process::CommandExt;
             cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
         }
+        #[cfg(not(windows))]
+        let _ = hide_window;
         cmd.args(compose_subargs);
         return Some(cmd);
     }
     // Fall back to `docker compose` so callers get the normal error message when missing.
-    let mut cmd = docker_command(dir)?;
+    let mut cmd = docker_command_opts(dir, hide_window)?;
     cmd.arg("compose").args(compose_subargs);
     Some(cmd)
 }
@@ -252,10 +268,11 @@ pub fn run_compose_down(dir: &Path, on_line: impl Fn(String) + Send + Sync + 'st
 }
 
 /// Interactive `docker compose exec <service> sh -c "command -v bash && exec bash || exec sh"` for CLI use.
+/// Keeps the parent console attached on Windows (does not set `CREATE_NO_WINDOW`).
 pub fn exec_interactive(dir: &Path, service: &str) -> Result<i32, String> {
     check_service(dir, service)?;
     let shell = "command -v bash >/dev/null && exec bash || exec sh";
-    let mut cmd = compose_command(Some(dir), &["exec", service, "sh", "-c", shell])
+    let mut cmd = compose_command_opts(Some(dir), &["exec", service, "sh", "-c", shell], false)
         .ok_or("docker not found")?;
     let status = cmd
         .stdin(Stdio::inherit())

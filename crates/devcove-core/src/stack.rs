@@ -214,8 +214,16 @@ pub fn install_tar_gz(tar_gz: &[u8], target: &Path) -> io::Result<bool> {
 }
 
 /// Path form for SOURCE_DIR in .env. Compose accepts forward slashes on Windows too.
+/// Strips Windows verbatim prefixes (`\\?\C:\...` / `\\?\UNC\server\share`) returned by `std::fs::canonicalize`.
 pub fn env_path(dir: &Path) -> String {
-    dir.display().to_string().replace('\\', "/")
+    let s = dir.display().to_string().replace('\\', "/");
+    if let Some(unc) = s.strip_prefix("//?/UNC/") {
+        format!("//{unc}")
+    } else if let Some(rest) = s.strip_prefix("//?/") {
+        rest.to_string()
+    } else {
+        s
+    }
 }
 
 /// Reads a single `KEY=value` from the stack's `.env`.
@@ -427,5 +435,12 @@ mod tests {
         assert_eq!(get_env(&tmp, "COMPOSE_PROJECT_NAME").as_deref(), Some("multi-php"));
         assert_eq!(get_env(&tmp, "MISSING"), None);
         std::fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    #[test]
+    fn env_path_strips_windows_verbatim_prefixes() {
+        assert_eq!(env_path(Path::new(r"\\?\C:\Users\dev\code")), "C:/Users/dev/code");
+        assert_eq!(env_path(Path::new(r"\\?\UNC\server\share\code")), "//server/share/code");
+        assert_eq!(env_path(Path::new("/Users/dev/code")), "/Users/dev/code");
     }
 }

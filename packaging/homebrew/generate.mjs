@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Generates Homebrew Formula/devcove.rb (CLI) and Cask/devcove.rb (Desktop App) from a release checksums.txt.
+// Generates Homebrew Formula/devcove.rb (CLI) and Casks/devcove.rb (Desktop App) from a release checksums.txt.
 // Usage:
 //   node packaging/homebrew/generate.mjs --version 0.1.0 --checksums checksums.txt --out homebrew-tap [--repo hailong289/multi-php-docker]
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -142,7 +142,7 @@ const dmgArm = findDmg(map, '_aarch64.dmg')
 const dmgX64 = findDmg(map, '_x64.dmg')
 
 const formulaDir = join(opts.out, 'Formula')
-const caskDir = join(opts.out, 'Cask')
+const caskDir = join(opts.out, 'Casks')
 mkdirSync(formulaDir, { recursive: true })
 mkdirSync(caskDir, { recursive: true })
 

@@ -96,6 +96,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Stage bundled stack for Rust tests
+        run: node scripts/copy-stack.mjs
+
       - name: Rust tests
         if: matrix.target != 'x86_64-apple-darwin'
         working-directory: .

@@ -2,7 +2,7 @@
 
 `packaging/homebrew/generate.mjs` generates both:
 - `Formula/devcove.rb` — the `devcove` CLI binary (macOS arm64/x64, Linux x64/arm64)
-- `Cask/devcove.rb` — the `Devcove.app` desktop installer (macOS arm64/x64)
+- `Casks/devcove.rb` — the `Devcove.app` desktop installer (macOS arm64/x64)
 
 ## One-time GitHub setup
 

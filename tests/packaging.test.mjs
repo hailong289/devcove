@@ -123,7 +123,7 @@ test('homebrew generator outputs valid Ruby Formula and Cask with exact SHA256s'
     )
 
     const formulaPath = join(outDir, 'Formula', 'devcove.rb')
-    const caskPath = join(outDir, 'Cask', 'devcove.rb')
+    const caskPath = join(outDir, 'Casks', 'devcove.rb')
     const formula = readFileSync(formulaPath, 'utf8')
     const cask = readFileSync(caskPath, 'utf8')
 

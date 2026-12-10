@@ -94,13 +94,13 @@ brew install --cask devcove   # Cài Desktop App (macOS)
 macOS / Linux / WSL:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hailong289/multi-php-docker/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/hailong289/multi-php-docker/master/scripts/install.sh | sh
 ```
 
 Windows (PowerShell):
 
 ```powershell
-irm https://raw.githubusercontent.com/hailong289/multi-php-docker/main/scripts/install.ps1 | iex
+irm https://raw.githubusercontent.com/hailong289/multi-php-docker/master/scripts/install.ps1 | iex
 ```
 
 Sau khi cài CLI, khởi tạo thư mục chứa các project PHP và bật Devcove:

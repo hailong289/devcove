@@ -40,12 +40,12 @@ function render() {
   $('docker-open').hidden = !s.docker_found || s.docker_running
   $('docker-open').disabled = dockerStarting
 
-  if (s.manager === 'manager') setRow('manager', 'ok', t('manager.ready'))
+  if (running === 'pull') setRow('manager', 'wait', t('manager.pulling'))
+  else if (running === 'restart') setRow('manager', 'wait', t('manager.starting'))
+  else if (running === 'up' || running === 'build') setRow('manager', 'wait', t(running === 'build' ? 'manager.building' : 'manager.starting'))
+  else if (s.manager === 'manager') setRow('manager', 'ok', t('manager.ready'))
   else if (s.manager === 'other')
     setRow('manager', 'bad', s.port_owner ? t('manager.port_busy_by', { owner: s.port_owner }) : t('manager.port_busy'))
-  else if (running === 'restart') setRow('manager', 'wait', t('manager.starting'))
-  else if (running === 'pull') setRow('manager', 'wait', t('manager.pulling'))
-  else if (running === 'up' || running === 'build') setRow('manager', 'wait', t(running === 'build' ? 'manager.building' : 'manager.starting'))
   else setRow('manager', 'off', t(s.docker_running ? 'manager.off' : 'manager.off_need_docker'))
   const canStart = s.docker_running && s.manager === 'closed'
   const canPull = s.docker_running && (s.manager === 'closed' || s.manager === 'manager')

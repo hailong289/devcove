@@ -335,7 +335,7 @@ run_compose_pull_create() {
     local_build_only=0
     if [ -f "$service_file" ] && grep -q 'image: multi-php-local:' "$service_file"; then
         local_build_only=1
-    elif [ -f /project/.env ] && grep -Eq '^[[:space:]]*(DEVCOVE_IMAGE_REPO=multi-php-local|DEVCOVE_PULL_POLICY=build)[[:space:]]*$' /project/.env; then
+    elif [ -f /project/.env ] && grep -Eq '^[[:space:]]*(DEVCOVE_IMAGE_REPO=["'\'']?multi-php-local["'\'']?|DEVCOVE_PULL_POLICY=["'\'']?build["'\'']?)[[:space:]]*$' /project/.env; then
         local_build_only=1
     fi
     if [ "$local_build_only" -eq 1 ]; then
