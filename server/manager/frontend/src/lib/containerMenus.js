@@ -1,3 +1,4 @@
+import { confirmPublishedPorts } from './healthPorts'
 import {
   getInfraWebUrl,
   hasInfraConnectionDetails,
@@ -28,14 +29,20 @@ export function buildInfraMenuItems(service, { t, router, mgr, onDetails }) {
       primary: true,
       disabled: !infraActionEnabled(service, 'create'),
       loading: isPending('infra', { service, action: 'create' }),
-      run: () => infraAction(service, 'create'),
+      run: async () => {
+        if (!(await confirmPublishedPorts(service, t))) return
+        return infraAction(service, 'create')
+      },
     },
     {
       id: 'start',
       label: t('services.start'),
       disabled: !infraActionEnabled(service, 'start'),
       loading: isPending('infra', { service, action: 'start' }),
-      run: () => infraAction(service, 'start'),
+      run: async () => {
+        if (!(await confirmPublishedPorts(service, t))) return
+        return infraAction(service, 'start')
+      },
     },
     {
       id: 'stop',
@@ -238,6 +245,27 @@ export function buildPhpMenuItems(service, { t, router, mgr }) {
       disabled: !phpActionEnabled(service, 'delete-image'),
       loading: isPending('php', { service, action: 'delete-image' }),
       run: () => phpAction(service, 'delete-image'),
+    },
+  ]
+}
+
+export function buildSupervisorMenuItems(service, { t, router, mgr }) {
+  const { supervisorActionEnabled, supervisorAction, isPending, data } = mgr
+  const phpService = data.supervisor_services?.targets?.[service]?.php_service
+  return [
+    ...['create', 'start', 'stop', 'restart'].map((action) => ({
+      id: action,
+      label: t(`supervisor.${action}`),
+      primary: action === 'create',
+      disabled: !supervisorActionEnabled(service, action),
+      loading: isPending('supervisor', { service, action }),
+      run: () => supervisorAction(service, action),
+    })),
+    {
+      id: 'open',
+      label: t('php_controller.supervisor'),
+      hidden: !phpService,
+      run: () => router.push({ name: 'php-version-supervisor', params: { service: phpService } }),
     },
   ]
 }

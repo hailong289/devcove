@@ -14,8 +14,10 @@ use Manager\Models\NginxManagement;
 use Manager\Models\NginxReload;
 use Manager\Models\PhpRuntime;
 use Manager\Models\PhpVersionCatalog;
+use Manager\Models\SiteTools;
 use Manager\Models\SslCertificates;
 use Manager\Models\SupervisorRuntime;
+use Manager\Support\HostPorts;
 use Manager\Support\Config;
 use Manager\Support\Csrf;
 
@@ -29,7 +31,8 @@ abstract class Controller
         $ssl = new SslCertificates(Config::projectPath());
         $serversOut = [];
         foreach ($servers as $key => $server) {
-            $serversOut[$key] = $ssl->enrich(is_array($server) ? $server : []);
+            $server = is_array($server) ? $server : [];
+            $serversOut[$key] = $ssl->enrich($server) + SiteTools::projectFlags($server);
         }
 
         return [
@@ -37,6 +40,11 @@ abstract class Controller
             'php_versions' => PhpVersionCatalog::forApi(),
             'profiles' => $env->requiredProfiles($servers),
             'apply_command' => $env->applyCommand($servers),
+            // Sites with WEB_SERVER=apache are served on these host ports instead of Nginx's.
+            'apache_ports' => [
+                'http_port' => HostPorts::read('apache')['http'],
+                'https_port' => HostPorts::read('apache')['https'],
+            ],
         ];
     }
 
@@ -59,6 +67,7 @@ abstract class Controller
             'hosts_status' => $hosts->status(),
             'hosts_extras' => $hosts->extras(),
             'hosts_write_enabled' => HostsSync::writeEnabled(),
+            'hosts_wildcard_tlds' => $hosts->wildcardTlds(),
             'pending_sync' => $hosts->pendingSync(),
         ];
     }

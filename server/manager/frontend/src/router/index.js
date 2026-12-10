@@ -1,21 +1,29 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import DomainsView from '../views/DomainsView.vue'
 import HomeView from '../views/HomeView.vue'
-import PhpVersionsView from '../views/PhpVersionsView.vue'
-import PhpControllerView from '../views/PhpControllerView.vue'
-import PhpVersionCatalogView from '../views/PhpVersionCatalogView.vue'
-import PhpVersionDetailView from '../views/PhpVersionDetailView.vue'
-import PhpRunView from '../views/PhpRunView.vue'
-import NginxView from '../views/NginxView.vue'
-import ServicesView from '../views/ServicesView.vue'
-import ComposeYamlView from '../views/ComposeYamlView.vue'
-import PhpComposeYamlView from '../views/PhpComposeYamlView.vue'
-import ServiceLogsView from '../views/ServiceLogsView.vue'
-import SourceLogsView from '../views/SourceLogsView.vue'
-import SupervisorView from '../views/SupervisorView.vue'
-import TerminalView from '../views/TerminalView.vue'
 import { apiGet, setCsrfToken } from '../api'
 import { applySessionPayload, authState } from '../lib/authState'
+
+// Home is the landing page; every other view loads on first visit.
+const CronView = () => import('../views/CronView.vue')
+const DomainsView = () => import('../views/DomainsView.vue')
+const PhpVersionsView = () => import('../views/PhpVersionsView.vue')
+const PhpControllerView = () => import('../views/PhpControllerView.vue')
+const PhpVersionCatalogView = () => import('../views/PhpVersionCatalogView.vue')
+const PhpVersionDetailView = () => import('../views/PhpVersionDetailView.vue')
+const PhpRunView = () => import('../views/PhpRunView.vue')
+const NginxView = () => import('../views/NginxView.vue')
+const ApacheView = () => import('../views/ApacheView.vue')
+const AccessView = () => import('../views/AccessView.vue')
+const DashboardView = () => import('../views/DashboardView.vue')
+const ServicesView = () => import('../views/ServicesView.vue')
+const ComposeYamlView = () => import('../views/ComposeYamlView.vue')
+const PhpComposeYamlView = () => import('../views/PhpComposeYamlView.vue')
+const ComposerView = () => import('../views/ComposerView.vue')
+const ServiceLogsView = () => import('../views/ServiceLogsView.vue')
+const SourceLogsView = () => import('../views/SourceLogsView.vue')
+const SupervisorView = () => import('../views/SupervisorView.vue')
+const TerminalView = () => import('../views/TerminalView.vue')
+const SiteEnvView = () => import('../views/SiteEnvView.vue')
 
 const BASE = '/server-manage/'
 
@@ -35,22 +43,56 @@ const router = createRouter({
       meta: { titleKey: 'terminal.page_title', manager: true },
     },
     {
+      path: '/sites/:serverKey/env',
+      name: 'site-env',
+      component: SiteEnvView,
+      meta: { titleKey: 'site_tools.title', manager: true },
+    },
+    {
       path: '/domains',
       name: 'domains',
       component: DomainsView,
       meta: { titleKey: 'nav.domains', manager: true },
     },
     {
-      path: '/source-logs/:serverKey',
-      name: 'source-logs',
+      path: '/logs/:serverKey?',
+      name: 'logs',
       component: SourceLogsView,
-      meta: { titleKey: 'source_logs.title', manager: true },
+      meta: { titleKey: 'nav.logs', manager: true },
+    },
+    {
+      path: '/source-logs/:serverKey',
+      redirect: (to) => ({ name: 'logs', params: { serverKey: to.params.serverKey } }),
+    },
+    {
+      path: '/cron',
+      name: 'cron',
+      component: CronView,
+      meta: { titleKey: 'nav.cron', manager: true },
     },
     {
       path: '/nginx',
       name: 'nginx',
       component: NginxView,
       meta: { titleKey: 'nav.nginx', manager: true },
+    },
+    {
+      path: '/apache',
+      name: 'apache',
+      component: ApacheView,
+      meta: { titleKey: 'apache.title', manager: true },
+    },
+    {
+      path: '/dashboard',
+      name: 'dashboard',
+      component: DashboardView,
+      meta: { titleKey: 'dashboard.title', manager: true },
+    },
+    {
+      path: '/web-access',
+      name: 'web-access',
+      component: AccessView,
+      meta: { titleKey: 'access.title', manager: true },
     },
     {
       path: '/php-controller',
@@ -93,6 +135,12 @@ const router = createRouter({
       name: 'php-compose-yaml',
       component: PhpComposeYamlView,
       meta: { titleKey: 'php_controller.manage_yaml', manager: true },
+    },
+    {
+      path: '/php-versions/composer',
+      name: 'php-composer',
+      component: ComposerView,
+      meta: { titleKey: 'composer.title', manager: true },
     },
     {
       path: '/php-versions/catalog',

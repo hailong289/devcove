@@ -1,10 +1,11 @@
 services:
   minio:
-    image: long301001/multi-php-docker:minio
+    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:minio
+    pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
     profiles: ["minio"]
     build:
-      context: .
-      dockerfile: ./docker_files/minio.Dockerfile
+      context: ./docker_files
+      dockerfile: minio.Dockerfile
     container_name: minio_container
     hostname: minio
     command: server /data --console-address ":9001"
@@ -23,7 +24,3 @@ volumes:
   minio-data:
     driver: local
     name: minio-data
-
-networks:
-  app-network:
-    driver: bridge

@@ -1,10 +1,11 @@
 services:
   mailpit:
-    image: long301001/multi-php-docker:mailpit
+    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:mailpit
+    pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
     profiles: ["mailpit"]
     build:
-      context: .
-      dockerfile: ./docker_files/mailpit.Dockerfile
+      context: ./docker_files
+      dockerfile: mailpit.Dockerfile
     container_name: mailpit_container
     hostname: mailpit
     ports:
@@ -12,7 +13,3 @@ services:
       - "${MAILPIT_WEB_HOST_PORT:-8025}:8025"
     networks:
       - app-network
-
-networks:
-  app-network:
-    driver: bridge

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Devcove</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main class="launcher">
+      <header class="brand">
+        <img src="icon.svg" alt="" width="56" height="56" />
+        <div>
+          <h1>Devcove</h1>
+          <p data-i18n="tagline"></p>
+        </div>
+        <div class="langs" role="group" aria-label="Language">
+          <button type="button" data-lang="vi">VI</button>
+          <button type="button" data-lang="en">EN</button>
+        </div>
+      </header>
+
+      <div id="update" class="update" hidden>
+        <span id="update-text"></span>
+        <button id="update-btn" class="btn" type="button" data-i18n="update.install"></button>
+      </div>
+
+      <section id="pick" class="pick" hidden>
+        <h2 data-i18n="pick.title"></h2>
+        <p data-i18n-html="pick.desc"></p>
+        <p id="pick-error" class="error" hidden></p>
+        <button id="pick-btn" class="primary" type="button" data-i18n="pick.button"></button>
+      </section>
+
+      <section id="main" hidden>
+        <ol class="steps">
+          <li id="docker-step" class="step" data-state="off">
+            <span class="node" aria-hidden="true"><span class="num">1</span></span>
+            <div class="step-body">
+              <span class="step-name">Docker</span>
+              <span id="docker-text" class="step-state"></span>
+            </div>
+            <span class="step-actions">
+              <a id="docker-download" class="btn" href="https://www.docker.com/products/docker-desktop/" hidden data-i18n="docker.download"></a>
+              <button id="docker-open" class="btn" type="button" hidden data-i18n="docker.start"></button>
+            </span>
+          </li>
+          <li id="manager-step" class="step" data-state="off">
+            <span class="node" aria-hidden="true"><span class="num">2</span></span>
+            <div class="step-body">
+              <span class="step-name">Manager</span>
+              <span id="manager-text" class="step-state"></span>
+            </div>
+            <span class="step-actions">
+              <button id="pull-btn" class="btn ghost" type="button" hidden data-i18n="manager.pull" data-i18n-title="manager.pull_title"></button>
+              <button id="build-btn" class="btn ghost" type="button" hidden data-i18n="manager.build" data-i18n-title="manager.build_title"></button>
+              <button id="up-btn" class="btn" type="button" hidden data-i18n="manager.start"></button>
+              <button id="restart-btn" class="btn ghost" type="button" hidden data-i18n="manager.restart"></button>
+            </span>
+          </li>
+        </ol>
+
+        <button id="open-btn" class="primary open" type="button" disabled data-i18n="open"></button>
+        <p id="open-hint" class="open-hint"></p>
+
+        <section id="services" class="services" hidden>
+          <h2 data-i18n="services.title"></h2>
+          <ul id="service-list"></ul>
+        </section>
+
+        <div id="log-wrap" class="log-wrap" hidden>
+          <div id="follow-bar" class="follow-bar" hidden>
+            <span id="follow-text"></span>
+            <button id="follow-stop" class="link" type="button" data-i18n="services.stop_follow"></button>
+          </div>
+          <pre id="log" class="log" aria-live="polite"></pre>
+          <p id="log-result" class="log-result"></p>
+        </div>
+
+        <footer class="dir">
+          <span id="dir-label"></span>
+          <code id="dir"></code>
+          <button id="change-dir" class="link" type="button" data-i18n="dir.change"></button>
+          <span class="tools">
+            <button id="open-folder" class="link" type="button" data-i18n="tools.folder"></button>
+            <button id="open-code" class="link" type="button" data-i18n="tools.code"></button>
+            <button id="prune-btn" class="link" type="button" data-i18n="tools.prune"></button>
+          </span>
+          <label class="autostart"><input id="autostart" type="checkbox" /> <span data-i18n="autostart.label"></span></label>
+        </footer>
+      </section>
+    </main>
+    <script src="i18n.js"></script>
+    <script src="main.js"></script>
+  </body>
+</html>

@@ -1,7 +1,11 @@
 services:
   redis:
     profiles: ["redis"]
-    image: long301001/multi-php-docker:redis-alpine
+    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:redis-alpine
+    pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
+    build:
+      context: ./docker_files
+      dockerfile: redis.Dockerfile
     container_name: redis_container
     volumes:
       - redis-data:/data
@@ -14,7 +18,3 @@ volumes:
   redis-data:
     driver: local
     name: redis-data
-
-networks:
-  app-network:
-    driver: bridge

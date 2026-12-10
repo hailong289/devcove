@@ -33,6 +33,8 @@ const reloadMessageKeys = {
 const loading = ref(true)
 const fatalError = ref('')
 const editingKey = ref(null)
+// Site just saved: SiteReadinessDialog (App.vue) follows it until it answers.
+const readinessKey = ref('')
 const fieldErrors = ref({})
 const busy = ref(false)
 const pendingAction = ref(null)
@@ -51,10 +53,12 @@ const data = reactive({
   hosts_status: null,
   hosts_extras: [],
   hosts_write_enabled: true,
+  hosts_wildcard_tlds: [],
   pending_sync: false,
   php_controllers: { targets: {}, statuses: {} },
   infra_services: { targets: {}, statuses: {}, compose_files: [] },
   supervisor_services: { targets: {}, statuses: {} },
+  apache_ports: { http_port: 8081, https_port: 8443 },
 })
 
 watch(() => data.infra_services?.targets, setInfraHostPorts, { immediate: true })
@@ -64,6 +68,8 @@ const form = reactive({
   domain_name: '',
   server_path: `${SOURCE_PREFIX}/`,
   php_version: 'php-8.5',
+  web_server: 'nginx',
+  env_file: '',
   enabled: true,
   ssl_enabled: false,
   ssl_certificate: '',
@@ -158,6 +164,10 @@ const hostsManual = ref(null)
 const hostsProgress = ref(null)
 const pullProgress = ref(null)
 let pullProgressTimer = null
+let pullPollInFlight = null
+let bootstrapInFlight = null
+let phpScreenInFlight = null
+let infraScreenInFlight = null
 
 const PULL_TRACKED_ACTIONS = new Set(['create', 'pull-recreate', 'recreate', 'install-version', 'install-ext', 'uninstall-ext'])
 const PULL_PROGRESS_POLL_MS = 2000
@@ -184,6 +194,7 @@ export function useManager() {
         source: 'server',
         app_name: server.APP_NAME || '',
         domain_name: domainName,
+        server,
         hosts_state: data.hosts_status
           ? states[domainName] || 'missing'
           : 'unknown',
@@ -234,9 +245,10 @@ export function useManager() {
     return t(key, params)
   }
 
-  /** Site URL including the nginx host port when it is not the scheme default. */
-  function siteUrl(domain, secure = false) {
-    const port = Number(secure ? data.nginx_management?.https_port : data.nginx_management?.http_port)
+  /** Site URL including the host port of the site's web server (Nginx or Apache) when it is not the scheme default. */
+  function siteUrl(domain, secure = false, server = null) {
+    const ports = server?.WEB_SERVER === 'apache' ? data.apache_ports : data.nginx_management
+    const port = Number(secure ? ports?.https_port : ports?.http_port)
     const fallback = secure ? 443 : 80
     const suffix = port && port !== fallback ? `:${port}` : ''
     return `${secure ? 'https' : 'http'}://${domain}${suffix}`
@@ -299,6 +311,7 @@ export function useManager() {
         if (payload.php_versions) data.php_versions = payload.php_versions
         if (payload.profiles !== undefined) data.profiles = payload.profiles
         if (payload.apply_command !== undefined) data.apply_command = payload.apply_command || ''
+        if (payload.apache_ports) data.apache_ports = payload.apache_ports
         break
       case 'nginx':
         if (payload.nginx_status !== undefined) data.nginx_status = payload.nginx_status
@@ -322,6 +335,7 @@ export function useManager() {
         if (payload.hosts_write_enabled !== undefined) {
           data.hosts_write_enabled = payload.hosts_write_enabled !== false
         }
+        if (payload.hosts_wildcard_tlds !== undefined) data.hosts_wildcard_tlds = payload.hosts_wildcard_tlds || []
         if (payload.pending_sync !== undefined) data.pending_sync = !!payload.pending_sync
         if (hostsStatusMatchesRollback(payload.hosts_status)) {
           if (payload.hosts_status.status === 'success') {
@@ -443,6 +457,8 @@ export function useManager() {
     form.domain_name = ''
     form.server_path = `${SOURCE_PREFIX}/`
     form.php_version = 'php-8.5'
+    form.web_server = 'nginx'
+    form.env_file = ''
     form.enabled = true
     form.ssl_enabled = false
     form.ssl_certificate = ''
@@ -468,6 +484,8 @@ export function useManager() {
     form.domain_name = server.DOMAIN_NAME || ''
     form.server_path = server.SERVER_PATH || ''
     form.php_version = versionFromContainer(server.CONTAINER_PHP_VERSION || '')
+    form.web_server = server.WEB_SERVER === 'apache' ? 'apache' : 'nginx'
+    form.env_file = server.ENV_FILE || ''
     form.enabled = isServerEnabled(server)
     form.ssl_enabled = server.ssl_enabled === true || server.SSL_ENABLED === true
     form.ssl_certificate = ''
@@ -476,26 +494,31 @@ export function useManager() {
   }
 
   async function loadBootstrap({ silent = false } = {}) {
+    if (bootstrapInFlight) return bootstrapInFlight
     if (!silent) {
       loading.value = true
       fatalError.value = ''
     }
-    try {
-      const payload = await apiGet('/api/bootstrap')
-      applyBootstrap(payload)
-      bootstrapped.value = true
-      fullLoaded.value = true
-      phpScreenLoaded.value = true
-      infraScreenLoaded.value = true
-    } catch (error) {
-      if (!silent) {
-        fatalError.value = translateApiError(error)
+    bootstrapInFlight = (async () => {
+      try {
+        const payload = await apiGet('/api/bootstrap')
+        applyBootstrap(payload)
+        bootstrapped.value = true
+        fullLoaded.value = true
+        phpScreenLoaded.value = true
+        infraScreenLoaded.value = true
+      } catch (error) {
+        if (!silent) {
+          fatalError.value = translateApiError(error)
+        }
+      } finally {
+        bootstrapInFlight = null
+        if (!silent) {
+          loading.value = false
+        }
       }
-    } finally {
-      if (!silent) {
-        loading.value = false
-      }
-    }
+    })()
+    return bootstrapInFlight
   }
 
   function screenScope(routeName) {
@@ -505,36 +528,46 @@ export function useManager() {
   }
 
   async function loadPhpScreen({ silent = false } = {}) {
+    if (phpScreenInFlight) return phpScreenInFlight
     if (!silent) {
       loading.value = true
       fatalError.value = ''
     }
-    try {
-      applySubsystem('php', await apiGet('/api/php-controllers'))
-      bootstrapped.value = true
-      phpScreenLoaded.value = true
-    } catch (error) {
-      if (!silent) fatalError.value = translateApiError(error)
-    } finally {
-      if (!silent) loading.value = false
-    }
+    phpScreenInFlight = (async () => {
+      try {
+        applySubsystem('php', await apiGet('/api/php-controllers'))
+        bootstrapped.value = true
+        phpScreenLoaded.value = true
+      } catch (error) {
+        if (!silent) fatalError.value = translateApiError(error)
+      } finally {
+        phpScreenInFlight = null
+        if (!silent) loading.value = false
+      }
+    })()
+    return phpScreenInFlight
   }
 
   async function loadInfraScreen({ silent = false } = {}) {
+    if (infraScreenInFlight) return infraScreenInFlight
     if (!silent) {
       loading.value = true
       fatalError.value = ''
     }
-    try {
-      const payload = await apiGet('/api/infra-services')
-      applySubsystem('infra', payload)
-      bootstrapped.value = true
-      infraScreenLoaded.value = true
-    } catch (error) {
-      if (!silent) fatalError.value = translateApiError(error)
-    } finally {
-      if (!silent) loading.value = false
-    }
+    infraScreenInFlight = (async () => {
+      try {
+        const payload = await apiGet('/api/infra-services')
+        applySubsystem('infra', payload)
+        bootstrapped.value = true
+        infraScreenLoaded.value = true
+      } catch (error) {
+        if (!silent) fatalError.value = translateApiError(error)
+      } finally {
+        infraScreenInFlight = null
+        if (!silent) loading.value = false
+      }
+    })()
+    return infraScreenInFlight
   }
 
   async function loadForRoute(routeName) {
@@ -565,6 +598,8 @@ export function useManager() {
         domain_name: form.domain_name,
         server_path: form.server_path,
         php_version: form.php_version,
+        web_server: form.web_server,
+        env_file: form.env_file,
         enabled: form.enabled,
         ssl_enabled: !!form.ssl_enabled,
       }
@@ -579,6 +614,8 @@ export function useManager() {
       if (result.bootstrap) applyBootstrap(result.bootstrap)
       toastFromResult(result)
       closeModal()
+      if (result.key) readinessKey.value = result.key
+      return result.key || ''
     } catch (error) {
       const fields = error.payload?.error?.fields || {}
       fieldErrors.value = Object.fromEntries(
@@ -628,6 +665,41 @@ export function useManager() {
       showToast('success', t('flash.ssl_regenerated'))
     } catch (error) {
       showToast('failure', translateApiError(error))
+    } finally {
+      busy.value = false
+      pendingAction.value = null
+    }
+  }
+
+  // Environment switch (site list) and environment dialog; omitted remotes are kept by the server,
+  // which also reloads nginx itself. Returns true on success.
+  async function setServerTarget(key, target, remotes) {
+    const server = data.servers[key]
+    if (!server || (!remotes && (server.TARGET || 'local') === target)) return true
+    busy.value = true
+    pendingAction.value = { kind: 'target', key }
+    fieldErrors.value = {}
+    try {
+      const body = {
+        app_name: server.APP_NAME || '',
+        domain_name: server.DOMAIN_NAME || '',
+        server_path: server.SERVER_PATH || '',
+        php_version: versionFromContainer(server.CONTAINER_PHP_VERSION || ''),
+        enabled: isServerEnabled(server),
+        target,
+      }
+      if (remotes) body.remotes = remotes
+      const result = await apiSend('PUT', `/api/servers/${key}`, body)
+      if (result.bootstrap) applyBootstrap(result.bootstrap)
+      showToast('success', remotes ? t('flash.env_saved') : t('flash.target_switched', { target: target === 'local' ? 'Local' : target }))
+      return true
+    } catch (error) {
+      const fields = error.payload?.error?.fields || {}
+      fieldErrors.value = Object.fromEntries(
+        Object.entries(fields).map(([k, v]) => [k, trKey(v.key, v.parameters || {})]),
+      )
+      showToast('failure', translateApiError(error))
+      return false
     } finally {
       busy.value = false
       pendingAction.value = null
@@ -716,7 +788,7 @@ export function useManager() {
     const domain = String(key).slice('hosts:'.length)
     busy.value = true
     pendingAction.value = { kind: 'delete', key }
-    const write = beginHostsWrite()
+    const write = beginHostsWrite(domain)
     armDomainDeleteRollback(domain, '', write.token)
     try {
       const result = await apiSend('DELETE', `/api/domains/extra/${encodeURIComponent(domain)}`, {
@@ -725,7 +797,7 @@ export function useManager() {
       if (domainEditingKey.value === key) closeDomainModal()
       if (result.bootstrap) applyBootstrap(result.bootstrap)
       else await loadBootstrap({ silent: true })
-      if (data.hosts_write_enabled) {
+      if (data.hosts_write_enabled && !write.skip) {
         const outcome = await finishHostsWrite(result, { ...write, quietDeny: true })
         if (!outcome?.denied && outcome?.status?.status === 'success') {
           releaseHeldDomain()
@@ -750,7 +822,7 @@ export function useManager() {
     const domainName = String(data.servers[key]?.DOMAIN_NAME || '').toLowerCase()
     busy.value = true
     pendingAction.value = { kind: 'delete', key }
-    const write = beginHostsWrite()
+    const write = beginHostsWrite(domainName)
     armDomainDeleteRollback(domainName, key, write.token)
     try {
       const result = await apiSend('DELETE', `/api/domains/${key}`, {
@@ -759,7 +831,7 @@ export function useManager() {
       if (domainEditingKey.value === key) closeDomainModal()
       if (result.bootstrap) applyBootstrap(result.bootstrap)
       else await loadBootstrap({ silent: true })
-      if (data.hosts_write_enabled) {
+      if (data.hosts_write_enabled && !write.skip) {
         const outcome = await finishHostsWrite(result, { ...write, quietDeny: true })
         if (!outcome?.denied && outcome?.status?.status === 'success') {
           releaseHeldDomain()
@@ -839,13 +911,13 @@ export function useManager() {
       if (!(await confirmDialog(t('services.delete_confirm', {
             service: target?.label || service,
             container: target?.container || service,
-          }), { acceptLabel: t('action.delete'), rejectLabel: t('action.cancel'), acceptSeverity: 'danger' }))) return
+          }), { acceptLabel: t('action.delete'), rejectLabel: t('action.cancel'), acceptSeverity: 'danger' }))) return false
     }
     if (action === 'delete-image') {
       if (!(await confirmDialog(t('services.delete_image_confirm', {
             service: target?.label || service,
             image: target?.image || service,
-          }), { acceptLabel: t('action.delete'), rejectLabel: t('action.cancel'), acceptSeverity: 'danger' }))) return
+          }), { acceptLabel: t('action.delete'), rejectLabel: t('action.cancel'), acceptSeverity: 'danger' }))) return false
     }
     pendingAction.value = { kind: 'php', service, action }
     try {
@@ -854,7 +926,7 @@ export function useManager() {
       if (result.php_controllers) data.php_controllers = result.php_controllers
       if (action === 'delete' || action === 'delete-image') {
         await loadPhpScreen({ silent: true })
-        return
+        return true
       }
       await waitForPullProgress({
         runtime: 'php',
@@ -862,8 +934,10 @@ export function useManager() {
         action,
         label: target?.label || service,
       })
+      return action === 'start' || (pullProgress.value?.state !== 'error' && !pullProgress.value?.failed)
     } catch (error) {
       showToast('failure', translateApiError(error))
+      return false
     } finally {
       pendingAction.value = null
     }
@@ -1029,7 +1103,7 @@ export function useManager() {
 
   function stopPullProgressTimer() {
     if (pullProgressTimer) {
-      clearInterval(pullProgressTimer)
+      clearTimeout(pullProgressTimer)
       pullProgressTimer = null
     }
   }
@@ -1051,35 +1125,89 @@ export function useManager() {
     return logState || liveState || 'busy'
   }
 
-  async function pollPullProgress() {
+  async function refreshPullSubsystem(job, { full = false } = {}) {
+    if (full) {
+      await loadBootstrap({ silent: true })
+      return
+    }
+    if (job.runtime === 'php') {
+      await loadPhpScreen({ silent: true })
+    } else if (job.runtime === 'infra' || job.runtime === 'compose') {
+      await loadInfraScreen({ silent: true })
+    } else if (statusFallbackTimer) {
+      // Only fall back to full bootstrap if SSE is down and runtime has no dedicated light endpoint.
+      await loadBootstrap({ silent: true })
+    }
+  }
+
+  async function pollPullProgress({ refreshState = false } = {}) {
+    if (pullPollInFlight) return pullPollInFlight
     const job = pullProgress.value
     if (!job) return
 
-    await loadBootstrap({ silent: true })
-    const liveState = pullProgressBootstrapState(job)
-
-    const url = pullProgressLogsUrl(job)
-    let logState = ''
-    if (url) {
+    pullPollInFlight = (async () => {
       try {
-        const result = await apiGet(url)
-        const logs = result.logs || {}
-        if (job.action === 'install-ext') {
-          job.content = logs.extension_install_log || ''
-        } else if (job.action === 'uninstall-ext') {
-          job.content = logs.extension_uninstall_log || ''
-        } else {
-          job.content = logs.content || logs.recreate_log || logs.create_log || ''
+        if (refreshState) {
+          await refreshPullSubsystem(job, { full: false })
         }
-        if (logs.message_key === 'php_controller.action_failed') job.failed = true
-        logState = logs.state || ''
-      } catch (_) {
-        // keep previous output
-      }
-    }
+        const liveState = pullProgressBootstrapState(job)
 
-    job.state = resolvePullProgressState(job, liveState, logState)
-    job.loading = false
+        const url = pullProgressLogsUrl(job)
+        let logState = ''
+        if (url) {
+          try {
+            const result = await apiGet(url)
+            const logs = result.logs || {}
+            if (job.action === 'install-ext') {
+              job.content = logs.extension_install_log || ''
+            } else if (job.action === 'uninstall-ext') {
+              job.content = logs.extension_uninstall_log || ''
+            } else {
+              job.content = logs.content || logs.recreate_log || logs.create_log || ''
+            }
+            if (logs.message_key === 'php_controller.action_failed') job.failed = true
+            logState = logs.state || ''
+          } catch (_) {
+            // keep previous output
+          }
+        }
+
+        const nextState = resolvePullProgressState(job, liveState, logState)
+        job.state = nextState
+        job.loading = false
+
+        if (nextState !== 'busy' && job.finishedAt == null) {
+          job.finishedAt = Date.now()
+          // Extension callers toast their own result.
+          if (job.minimized && job.action !== 'install-ext' && job.action !== 'uninstall-ext') {
+            const failed = job.failed || nextState === 'error'
+            showToast(
+              failed ? 'failure' : 'success',
+              t(failed ? 'progress.toast_failed' : 'progress.toast_done', { service: job.label }),
+            )
+          }
+        }
+
+        if (nextState !== 'busy') {
+          stopPullProgressTimer()
+        }
+      } finally {
+        pullPollInFlight = null
+      }
+    })()
+
+    return pullPollInFlight
+  }
+
+  function schedulePullProgressPoll() {
+    stopPullProgressTimer()
+    const job = pullProgress.value
+    if (!job || job.state !== 'busy' || job.dismissed) return
+    pullProgressTimer = setTimeout(async () => {
+      pullProgressTimer = null
+      await pollPullProgress({ refreshState: Boolean(statusFallbackTimer) })
+      schedulePullProgressPoll()
+    }, PULL_PROGRESS_POLL_MS)
   }
 
   function startPullProgress({ runtime, service = '', action, label, composeFile = '', extension = '' }) {
@@ -1092,17 +1220,31 @@ export function useManager() {
       extension,
       label: label || pullProgressLabel(runtime, service, composeFile),
       dismissed: false,
+      minimized: false,
+      startedAt: Date.now(),
+      finishedAt: null,
       state: 'busy',
       content: '',
       loading: true,
       sawBusy: false,
     }
-    pollPullProgress()
-    pullProgressTimer = setInterval(pollPullProgress, PULL_PROGRESS_POLL_MS)
+    pollPullProgress().then(() => schedulePullProgressPoll())
   }
 
   function dismissPullProgress() {
-    if (pullProgress.value) pullProgress.value.dismissed = true
+    const job = pullProgress.value
+    if (!job) return
+    // Closing a running job only minimizes it; polling keeps feeding the pill.
+    if (job.state === 'busy' && !job.timedOut) {
+      job.minimized = true
+      return
+    }
+    job.dismissed = true
+    stopPullProgressTimer()
+  }
+
+  function restorePullProgress() {
+    if (pullProgress.value) pullProgress.value.minimized = false
   }
 
   async function waitForPullProgress(job) {
@@ -1113,20 +1255,22 @@ export function useManager() {
     const deadline = Date.now() + 15 * 60_000
     while (Date.now() < deadline) {
       const current = pullProgress.value
-      if (!current) break
-      if (current.state !== 'busy') break
+      if (!current || current.state !== 'busy') break
       await sleep(PULL_PROGRESS_POLL_MS)
-      await pollPullProgress()
+      // If dismissed, keep checking lightweight logs without hammering /api/bootstrap.
+      if (current.dismissed) {
+        await pollPullProgress({ refreshState: false })
+      }
     }
-    await pollPullProgress()
     stopPullProgressTimer()
-    for (let i = 0; i < 4; i += 1) {
-      if (!pullProgress.value || pullProgress.value.dismissed) break
-      if (pullProgress.value.state !== 'busy') break
-      await sleep(1200)
-      await pollPullProgress()
+    await refreshPullSubsystem(job, { full: true })
+    await pollPullProgress({ refreshState: false })
+    // Gave up while still busy: nothing polls any more, so let the user close it.
+    const last = pullProgress.value
+    if (last?.state === 'busy') {
+      last.timedOut = true
+      last.finishedAt ??= Date.now()
     }
-    await pollPullProgress()
   }
 
   function waitForHostsStream({ previousUpdatedAt, requestId }) {
@@ -1170,11 +1314,18 @@ export function useManager() {
     })
   }
 
-  function beginHostsWrite() {
+  // The host resolves these TLDs via the dns container (scripts/hosts/wildcard_dns.sh): no hosts line needed.
+  function coveredByWildcard(domain) {
+    const name = String(domain || '').toLowerCase()
+    return name.includes('.') && (data.hosts_wildcard_tlds || []).includes(name.split('.').pop())
+  }
+
+  function beginHostsWrite(domain = '') {
     const previousUpdatedAt = data.hosts_status?.updated_at || null
     const token = newHostsWriteToken()
-    const launched = data.hosts_write_enabled ? launchHostsWriteProtocol(window, token) : false
-    return { token, launched, previousUpdatedAt }
+    const skip = coveredByWildcard(domain)
+    const launched = data.hosts_write_enabled && !skip ? launchHostsWriteProtocol(window, token) : false
+    return { token, launched, previousUpdatedAt, skip }
   }
 
   async function finishHostsWrite(result, write = {}) {
@@ -1240,15 +1391,16 @@ export function useManager() {
     domainFieldErrors.value = {}
     const mode = domainModalMode.value
     const editingKeySnapshot = domainEditingKey.value
-    const write = beginHostsWrite()
+    const domainName = composeLocalDomain(
+      domainForm.domain_label,
+      domainForm.domain_tld,
+      domainForm.domain_custom,
+    )
+    const write = beginHostsWrite(domainName)
     try {
       let result
       const body = {
-        domain_name: composeLocalDomain(
-          domainForm.domain_label,
-          domainForm.domain_tld,
-          domainForm.domain_custom,
-        ),
+        domain_name: domainName,
         hosts_write_token: write.token,
       }
       if (mode === 'add') {
@@ -1264,7 +1416,7 @@ export function useManager() {
       if (result.bootstrap) applyBootstrap(result.bootstrap)
       else await loadBootstrap({ silent: true })
       showToast('success', trKey(result.message_key || 'hosts.domain_added'))
-      if (data.hosts_write_enabled) {
+      if (data.hosts_write_enabled && !write.skip) {
         await finishHostsWrite(result, write)
       }
     } catch (error) {
@@ -1310,6 +1462,7 @@ export function useManager() {
   function hostsStateLabel(state) {
     const map = {
       synced: 'domains.state.synced',
+      wildcard: 'domains.state.wildcard',
       missing: 'domains.state.missing',
       stale: 'domains.state.stale',
       unknown: 'domains.state.unknown',
@@ -1598,6 +1751,7 @@ export function useManager() {
     loading,
     fatalError,
     editingKey,
+    readinessKey,
     fieldErrors,
     busy,
     pendingAction,
@@ -1616,6 +1770,7 @@ export function useManager() {
     hostsProgress,
     pullProgress,
     dismissPullProgress,
+    restorePullProgress,
     serverEntries,
     domainEntries,
     isDomainDeleteHolding,
@@ -1634,6 +1789,7 @@ export function useManager() {
     deleteServer,
     regenerateSsl,
     toggleServerEnabled,
+    setServerTarget,
     isServerEnabled,
     deleteDomain,
     removeDomainEntry,
@@ -1675,5 +1831,6 @@ export function useManager() {
     isPending,
     showToast,
     translateApiError,
+    applyBootstrap,
   }
 }

@@ -97,6 +97,16 @@ function serve_static_file(string $file): void
         'webp' => 'image/webp',
     ];
     header('Content-Type: ' . ($types[$ext] ?? 'application/octet-stream'));
+    // Vite puts a content hash in every /assets/ file name, so those never change once served.
+    if (str_contains($file, '/assets/')) {
+        header('Cache-Control: public, max-age=31536000, immutable');
+    }
+    // Pre-compressed copy written by the gzip-assets step in vite.config.js.
+    if (is_file($file . '.gz') && str_contains((string) ($_SERVER['HTTP_ACCEPT_ENCODING'] ?? ''), 'gzip')) {
+        header('Content-Encoding: gzip');
+        header('Vary: Accept-Encoding');
+        $file .= '.gz';
+    }
     $size = filesize($file);
     if ($size !== false) {
         header('Content-Length: ' . (string) $size);

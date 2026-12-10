@@ -572,14 +572,14 @@ PHP;
             [204, 304, 404],
         ) !== null;
         DockerLiveState::resetCache();
-
-        if (!$stopped) {
-            return false;
+        if ($stopped) {
+            return true;
         }
 
+        // Docker may close the response after stopping the container; confirm the live state before failing.
         $state = DockerLiveState::stateFor($name);
 
-        return $state === null || $state === 'stopped' || $state === 'not_created';
+        return $state === 'stopped' || $state === 'not_created';
     }
 
     public static function restartNamedContainer(string $name): bool
@@ -652,7 +652,7 @@ PHP;
         $inspect = self::inspectNamedContainer('manager_container');
         $image = is_array($inspect) ? (string) ($inspect['Config']['Image'] ?? '') : '';
 
-        return $image !== '' ? $image : 'long301001/multi-php-docker:manager';
+        return $image !== '' ? $image : 'long301001/devcove:manager';
     }
 
     public static function mountSource(string $containerName, string $destination): ?string
@@ -798,6 +798,7 @@ rewrite_compose_paths() {
   sed \
     -e "s|- \\./|- ${repl}/|g" \
     -e "s|- \\.:|- ${repl}:|g" \
+    -e "s|:-\\./|:-${repl}/|g" \
     -e 's|project_directory:[[:space:]]*\.[[:space:]]*$|project_directory: /project|' \
     -e 's|context:[[:space:]]*\.[[:space:]]*$|context: /project|' \
     -e 's|context:[[:space:]]*"\."[[:space:]]*$|context: /project|' \

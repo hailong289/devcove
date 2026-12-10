@@ -1,0 +1,28 @@
+services:
+  apache:
+    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:apache
+    pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
+    profiles: ["apache"]
+    build:
+      context: ./docker_files
+      dockerfile: apache.Dockerfile
+    container_name: apache_container
+    # Own ports, so it can run next to Nginx (80/443). To use Apache alone, stop Nginx and set 80/443 here.
+    ports:
+      - "${APACHE_HTTP_PORT:-8081}:80"
+      - "${APACHE_HTTPS_PORT:-8443}:443"
+    volumes:
+      - ./server:/var/www
+      - ${SOURCE_DIR:-./server/source}:/var/www/source
+      - ./apache/httpd.conf:/usr/local/apache2/conf/httpd.conf:ro
+      - ./apache/sites:/etc/apache-sites
+      - ./apache/logs:/var/log/apache
+      - ./nginx/ssl:/etc/apache-ssl:ro
+      - ./scripts:/var/scripts:ro
+      - ./runtime:/var/runtime
+      - .:/var/host-project:ro
+    environment:
+      ENV_JSON_FILE: /var/host-project/env.json
+    command: ["sh", "/var/scripts/apache/entrypoint.sh"]
+    networks:
+      - app-network

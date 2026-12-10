@@ -1,7 +1,11 @@
 services:
   mysql:
+    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:mysql
+    pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
     profiles: ["mysql"]
-    image: long301001/multi-php-docker:mysql
+    build:
+      context: ./docker_files
+      dockerfile: mysql.Dockerfile
     container_name: mysql_container
     environment:
       MYSQL_ALLOW_EMPTY_PASSWORD: "yes"  # Cho phép mật khẩu trống cho root
@@ -11,6 +15,7 @@ services:
     volumes:
       - mysql-data:/var/lib/mysql
       - ./mysql/my.cnf:/etc/mysql/my.cnf
+      - ./server/backups:/backups
     networks:
       - app-network
 
@@ -18,7 +23,3 @@ volumes:
   mysql-data:
     driver: local
     name: mysql-data
-
-networks:
-  app-network:
-    driver: bridge

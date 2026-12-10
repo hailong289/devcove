@@ -7,11 +7,13 @@ namespace Manager\Controllers;
 use Manager\Http\HttpException;
 use Manager\Http\Request;
 use Manager\Http\Response;
+use Manager\Models\DnsConfig;
 use Manager\Models\EnvConfig;
 use Manager\Models\HostsSync;
 use Manager\Models\PhpVersionCatalog;
 use Manager\Models\SslCertificates;
 use Manager\Support\Config;
+use Manager\Support\LocalCertTrust;
 
 final class DomainController extends Controller
 {
@@ -57,8 +59,11 @@ final class DomainController extends Controller
 
         $extras[] = $domain;
         $hosts->saveExtras($extras);
+        DnsConfig::sync();
         // Force admin write so watch mode elevates immediately (Manager cannot write hosts itself).
-        $hosts->request(true, $domain, (string) ($body['hosts_write_token'] ?? ''));
+        if (!$hosts->coveredByWildcard($domain)) {
+            $hosts->request(true, $domain, (string) ($body['hosts_write_token'] ?? ''));
+        }
 
         return Response::json([
             'domain_name' => $domain,
@@ -105,10 +110,14 @@ final class DomainController extends Controller
             (string) ($validation['ssl_certificate'] ?? ''),
             (string) ($validation['ssl_private_key'] ?? '')
         );
+        LocalCertTrust::refresh();
 
         $servers[$key] = $validation['server'];
         $env->save($servers);
-        $hosts->request(true, (string) ($validation['server']['DOMAIN_NAME'] ?? ''), (string) ($body['hosts_write_token'] ?? ''));
+        DnsConfig::sync();
+        if (!$hosts->coveredByWildcard((string) ($validation['server']['DOMAIN_NAME'] ?? ''))) {
+            $hosts->request(true, (string) ($validation['server']['DOMAIN_NAME'] ?? ''), (string) ($body['hosts_write_token'] ?? ''));
+        }
 
         return Response::json([
             'key' => $key,
@@ -156,7 +165,10 @@ final class DomainController extends Controller
             $extras,
         ));
         $hosts->saveExtras($extras);
-        $hosts->request(true, $next, (string) ($request->json()['hosts_write_token'] ?? ''));
+        DnsConfig::sync();
+        if (!$hosts->coveredByWildcard($next)) {
+            $hosts->request(true, $next, (string) ($request->json()['hosts_write_token'] ?? ''));
+        }
 
         return Response::json([
             'key' => 'hosts:' . $next,
@@ -183,8 +195,11 @@ final class DomainController extends Controller
         if ($domain !== '') {
             $hosts->removeExtra($domain);
         }
+        DnsConfig::sync();
 
-        $hosts->request(true, '', (string) ($request->json()['hosts_write_token'] ?? ''));
+        if (!$hosts->coveredByWildcard($domain)) {
+            $hosts->request(true, '', (string) ($request->json()['hosts_write_token'] ?? ''));
+        }
         $servers = $env->allOrEmpty();
 
         return Response::json([
@@ -213,7 +228,10 @@ final class DomainController extends Controller
             static fn (string $item): bool => $item !== $domain,
         ));
         $hosts->saveExtras($extras);
-        $hosts->request(true, '', (string) ($request->json()['hosts_write_token'] ?? ''));
+        DnsConfig::sync();
+        if (!$hosts->coveredByWildcard($domain)) {
+            $hosts->request(true, '', (string) ($request->json()['hosts_write_token'] ?? ''));
+        }
 
         $env = new EnvConfig();
         $servers = $env->allOrEmpty();

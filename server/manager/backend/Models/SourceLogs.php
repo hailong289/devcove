@@ -148,6 +148,49 @@ final class SourceLogs
         return $preset ?? '';
     }
 
+    /** First marker file found decides the framework (checked in this order); index.php alone means plain PHP. */
+    private const MARKERS = [
+        ['artisan', 'laravel'],
+        ['symfony.lock', 'symfony'],
+        ['bin/console', 'symfony'],
+        ['wp-config.php', 'wordpress'],
+        ['wp-load.php', 'wordpress'],
+        ['spark', 'codeigniter'],
+        ['bin/cake', 'cakephp'],
+        // ponytail: CakePHP 2 serves app/webroot, not the /webroot preset; the form's Customize fixes the doc root.
+        ['lib/Cake', 'cakephp'],
+        ['yii', 'yii'],
+        ['common/config', 'yii'],
+        ['web/core/lib/Drupal.php', 'drupal'],
+        ['index.php', 'plain'],
+    ];
+
+    /**
+     * What the add-site form shows before saving: does server/source/<folder> exist, and which framework it looks like.
+     *
+     * @return array{exists: bool, framework: string, marker: string}
+     */
+    public function detectFolder(string $folder): array
+    {
+        if (preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/', $folder) !== 1 || !is_dir($this->hostRoot() . '/' . $folder)) {
+            return ['exists' => false, 'framework' => '', 'marker' => ''];
+        }
+
+        return ['exists' => true] + self::frameworkFromMarkers($this->hostRoot() . '/' . $folder);
+    }
+
+    /** @return array{framework: string, marker: string} empty when no marker file is there */
+    public static function frameworkFromMarkers(string $dir): array
+    {
+        foreach (self::MARKERS as [$file, $framework]) {
+            if (file_exists($dir . '/' . $file)) {
+                return ['framework' => $framework, 'marker' => $file];
+            }
+        }
+
+        return ['framework' => '', 'marker' => ''];
+    }
+
     public function hostRoot(): string
     {
         return rtrim($this->projectPath ?? Config::projectPath(), '/') . '/server/source';

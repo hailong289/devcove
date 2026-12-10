@@ -3,6 +3,12 @@ import { computed } from 'vue'
 import Select from 'primevue/select'
 import { useManager } from '../composables/useManager'
 
+defineProps({
+  inputId: { type: String, default: undefined },
+  invalid: { type: Boolean, default: false },
+  placeholder: { type: String, default: '' },
+})
+
 const model = defineModel({ type: String, default: '' })
 const { domainEntries } = useManager()
 
@@ -22,10 +28,12 @@ const options = computed(() => {
 <template>
   <Select
     v-model="model"
+    :input-id="inputId"
     :options="options"
+    :invalid="invalid"
     editable
     fluid
-    :placeholder="$t('form.server_domain_placeholder')"
+    :placeholder="placeholder || $t('form.server_domain_placeholder')"
     :aria-label="$t('form.domain')"
     autocomplete="off"
     spellcheck="false"

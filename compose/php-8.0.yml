@@ -1,24 +1,42 @@
 services:
   php-8.0:
     profiles: ["php-8.0"]
-    image: long301001/multi-php-docker:php-8.0
+    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:php-8.0
+    pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
+    build:
+      context: ./docker_files
+      dockerfile: php8.0.Dockerfile
     container_name: php8.0_container
     volumes:
-      - ./server/source:/var/www/source
+      - ${SOURCE_DIR:-./server/source}:/var/www/source
       - ./scripts:/var/scripts
+      - ./nginx/ssl:/var/nginx-ssl:ro
+      - ./runtime/composer:/opt/composer:ro
+      - ./scripts/composer/bin/composer:/usr/local/sbin/composer:ro
       - ./configs/php8.0/php.ini:/usr/local/etc/php/php.ini
       - ./configs/supervisord.conf:/etc/supervisord.conf
     working_dir: /var/www/source
+    command: ["sh", "-c", "/var/scripts/docker/trust-local-certs.sh; exec php-fpm"]
+    environment:
+      COMPOSER_PHP_SERVICE: php-8.0
+    depends_on:
+      dns:
+        condition: service_started
+        required: false
+    dns:
+      - ${APP_DNS_IP:-10.213.53.53}
     networks:
       - app-network
 
   supervisor-8.0:
     profiles: ["supervisor-8.0"]
-    image: long301001/multi-php-docker:php-8.0
+    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:php-8.0
+    pull_policy: missing
     container_name: supervisor80_container
     volumes:
-      - ./server/source:/var/www/source
+      - ${SOURCE_DIR:-./server/source}:/var/www/source
       - ./scripts:/var/scripts
+      - ./nginx/ssl:/var/nginx-ssl:ro
       - ./configs/php8.0/php.ini:/usr/local/etc/php/php.ini
       - ./configs/supervisord.conf:/etc/supervisord.conf:ro
       - ./configs/supervisor.d/php8.0:/etc/supervisor/conf.d:ro
@@ -26,6 +44,9 @@ services:
     working_dir: /var/www/source
     command: ["/var/scripts/docker/supervisord.sh"]
     depends_on:
+      dns:
+        condition: service_started
+        required: false
       mysql:
         condition: service_started
         required: false
@@ -47,9 +68,7 @@ services:
       minio:
         condition: service_started
         required: false
+    dns:
+      - ${APP_DNS_IP:-10.213.53.53}
     networks:
       - app-network
-
-networks:
-  app-network:
-    driver: bridge

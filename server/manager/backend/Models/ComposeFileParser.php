@@ -10,7 +10,7 @@ namespace Manager\Models;
 final class ComposeFileParser
 {
     /**
-     * @return list<array{name: string, profile: ?string, container: ?string, image: ?string, has_build: bool}>
+     * @return list<array{name: string, profile: ?string, container: ?string, image: ?string, has_build: bool, dockerfile: ?string}>
      */
     public static function services(string $content): array
     {
@@ -41,6 +41,7 @@ final class ComposeFileParser
                 'container' => self::containerFromBlock($block),
                 'image' => self::imageFromBlock($block),
                 'has_build' => self::needsBuild($block),
+                'dockerfile' => self::dockerfileFromBlock($block),
             ];
         }
 
@@ -71,10 +72,54 @@ final class ComposeFileParser
     private static function imageFromBlock(string $block): ?string
     {
         if (preg_match('/^\s{4}image:\s*([^\s#]+)/m', $block, $m)) {
-            return trim($m[1], " \t\"'");
+            $raw = trim($m[1], " \t\"'");
+
+            return self::interpolateEnv($raw);
         }
 
         return null;
+    }
+
+    /** Resolves `${VAR:-default}` references against project `.env` (or environment). */
+    public static function interpolateEnv(string $value, ?string $envPath = null): string
+    {
+        if (!str_contains($value, '${')) {
+            return $value;
+        }
+
+        return (string) preg_replace_callback(
+            '/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/',
+            static function (array $m) use ($envPath): string {
+                $key = $m[1];
+                $default = $m[2] ?? '';
+                $fromFile = \Manager\Support\ComposeEnv::get($key, $envPath);
+                if ($fromFile !== null && $fromFile !== '') {
+                    return $fromFile;
+                }
+                $fromEnv = getenv($key);
+                if (is_string($fromEnv) && $fromEnv !== '') {
+                    return $fromEnv;
+                }
+
+                return $default;
+            },
+            $value,
+        );
+    }
+
+    /** Dockerfile path relative to the compose project root, or null without build:. */
+    private static function dockerfileFromBlock(string $block): ?string
+    {
+        if (preg_match('/^ {4}build:[ \t]*([^\s#]+)[ \t]*$/m', $block, $m)) {
+            return rtrim(trim($m[1], "\"'"), '/') . '/Dockerfile';
+        }
+        if (!preg_match('/^ {4}build:[ \t]*\n((?: {6,}.*\n?)*)/m', $block, $m)) {
+            return null;
+        }
+        $context = preg_match('/^ {6}context:[ \t]*([^\s#]+)/m', $m[1], $c) ? trim($c[1], "\"'") : '.';
+        $file = preg_match('/^ {6}dockerfile:[ \t]*([^\s#]+)/m', $m[1], $d) ? trim($d[1], "\"'") : 'Dockerfile';
+
+        return rtrim($context, '/') . '/' . $file;
     }
 
     /** True when the service must be built locally (build: without a pre-set image:). */

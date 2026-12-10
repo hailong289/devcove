@@ -5,8 +5,8 @@ import { useI18n } from 'vue-i18n'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 import SelectButton from 'primevue/selectbutton'
-import Tag from 'primevue/tag'
 import ToastHost from './components/ToastHost.vue'
+import SiteReadinessDialog from './components/SiteReadinessDialog.vue'
 import PullProgressPanel from './components/PullProgressPanel.vue'
 import AppearanceMenu from './components/AppearanceMenu.vue'
 import RouteTabs from './components/RouteTabs.vue'
@@ -20,6 +20,7 @@ import { isSubPageRoute, resolveTab, routeTabs, splitTabs, tabLabel, tabWrapper,
 const { t, locale } = useI18n()
 const route = useRoute()
 const router = useRouter()
+const brandIcon = `${import.meta.env.BASE_URL}favicon.svg`
 const {
   fatalError,
   loadForRoute,
@@ -65,30 +66,48 @@ const localeOptions = [
 const navItems = computed(() => [
   {
     label: t('nav.home'),
+    group: 'sites',
+    icon: 'pi-home',
     route: '/',
     tour: 'nav-home',
     active: route.name === 'home',
   },
   {
     label: t('nav.domains'),
+    group: 'sites',
+    icon: 'pi-globe',
     route: '/domains',
     tour: 'nav-domains',
     active: route.name === 'domains',
   },
   {
-    label: t('nav.nginx'),
+    label: t('nav.web_server'),
+    group: 'infra',
+    icon: 'pi-server',
     route: '/nginx',
     tour: 'nav-nginx',
-    active: route.name === 'nginx',
+    active: ['nginx', 'apache', 'web-access'].includes(route.name),
   },
   {
     label: t('nav.php_controller'),
+    group: 'infra',
+    icon: 'pi-sliders-h',
     route: '/php-controller',
     tour: 'nav-php-controller',
     active: route.name === 'php-controller',
   },
   {
+    label: t('nav.cron'),
+    group: 'infra',
+    icon: 'pi-clock',
+    route: '/cron',
+    tour: 'nav-cron',
+    active: route.name === 'cron',
+  },
+  {
     label: t('nav.services'),
+    group: 'infra',
+    icon: 'pi-database',
     route: '/services',
     tour: 'nav-services',
     active:
@@ -98,7 +117,25 @@ const navItems = computed(() => [
       route.name === 'compose-file-logs',
   },
   {
+    label: t('nav.logs'),
+    group: 'sites',
+    icon: 'pi-align-left',
+    route: '/logs',
+    tour: 'nav-logs',
+    active: route.name === 'logs',
+  },
+  {
+    label: t('nav.dashboard'),
+    group: 'monitor',
+    icon: 'pi-chart-line',
+    route: '/dashboard',
+    tour: 'nav-dashboard',
+    active: route.name === 'dashboard',
+  },
+  {
     label: t('nav.php_versions'),
+    group: 'infra',
+    icon: 'pi-code',
     route: '/php-versions',
     tour: 'nav-php',
     active:
@@ -108,9 +145,25 @@ const navItems = computed(() => [
       route.name === 'php-version-supervisor' ||
       route.name === 'php-version-run' ||
       route.name === 'php-version-logs' ||
-      route.name === 'php-compose-yaml',
+      route.name === 'php-compose-yaml' ||
+      route.name === 'php-composer',
   },
 ])
+
+// Sidebar sections; items keep their navItems order inside each.
+const navGroups = computed(() =>
+  ['sites', 'infra', 'monitor'].map((id) => ({
+    id,
+    label: t(`nav.group_${id}`),
+    items: navItems.value.filter((item) => item.group === id),
+  })),
+)
+
+// Phone layout: the sidebar is a drawer; any navigation closes it.
+const menuOpen = ref(false)
+watch(() => route.fullPath, () => {
+  menuOpen.value = false
+})
 
 function onSystemThemeChange() {
   if (readStoredThemeMode() === 'system') applyThemeMode('system')
@@ -186,25 +239,64 @@ watch(() => route.fullPath, updateTitle)
 </script>
 
 <template>
-  <main class="shell">
-    <header v-if="showChrome" class="app-header" data-tour="app-header">
-      <div>
-        <h1>{{ t('header.title') }}</h1>
-        <p>{{ t('header.subtitle') }}</p>
+  <main class="shell" :class="{ 'has-sidebar': showChrome }">
+    <header v-if="showChrome" class="app-topbar">
+      <Button
+        type="button"
+        icon="pi pi-bars"
+        text
+        severity="secondary"
+        :aria-label="t('nav.menu')"
+        :aria-expanded="menuOpen ? 'true' : 'false'"
+        aria-controls="app-sidebar"
+        @click="menuOpen = !menuOpen"
+      />
+      <span class="app-topbar-title">{{ t('header.title') }}</span>
+    </header>
+    <div v-if="showChrome && menuOpen" class="app-sidebar-backdrop" aria-hidden="true" @click="menuOpen = false" />
+
+    <aside v-if="showChrome" id="app-sidebar" class="app-sidebar" :class="{ 'is-open': menuOpen }" data-tour="app-header">
+      <div class="app-brand">
+        <img :src="brandIcon" alt="" width="32" height="32" />
+        <div>
+          <span class="app-brand-title">{{ t('header.title') }}</span>
+          <span class="app-brand-sub">{{ accessBadge }}</span>
+        </div>
       </div>
-      <div class="header-actions">
-        <Tag :value="accessBadge" severity="info" rounded />
+
+      <nav class="app-nav" aria-label="Main" data-tour="app-nav">
+        <div v-for="group in navGroups" :key="group.id" class="app-nav-group">
+          <span :id="`nav-group-${group.id}`" class="app-nav-group-label">{{ group.label }}</span>
+          <ul class="app-nav-list" :aria-labelledby="`nav-group-${group.id}`">
+            <li v-for="item in group.items" :key="item.route">
+              <RouterLink
+                :to="item.route"
+                class="app-nav-link"
+                :class="{ 'is-active': item.active }"
+                :data-tour="item.tour"
+                :aria-current="item.active ? 'page' : undefined"
+              >
+                <i :class="['pi', item.icon]" aria-hidden="true" />
+                {{ item.label }}
+              </RouterLink>
+            </li>
+          </ul>
+        </div>
+      </nav>
+
+      <div class="app-sidebar-foot">
         <Button
           type="button"
           data-tour="tour-replay"
+          icon="pi pi-question-circle"
           :label="t('tour.button')"
           severity="secondary"
-          outlined
+          text
           size="small"
+          class="app-sidebar-tour"
           @click="startCurrentTour({ force: true })"
         />
-        <div class="switcher">
-          <span class="switcher-label">{{ t('language.label') }}</span>
+        <div class="app-sidebar-prefs">
           <SelectButton
             :model-value="locale"
             :options="localeOptions"
@@ -212,29 +304,15 @@ watch(() => route.fullPath, updateTitle)
             option-value="value"
             :allow-empty="false"
             :aria-label="t('language.label')"
+            size="small"
             @update:model-value="setLocale"
           />
+          <AppearanceMenu />
         </div>
-        <AppearanceMenu />
       </div>
-    </header>
+    </aside>
 
-    <nav v-if="showChrome" class="app-nav" aria-label="Main" data-tour="app-nav">
-      <ul class="app-nav-list">
-        <li v-for="item in navItems" :key="item.route">
-          <RouterLink
-            :to="item.route"
-            class="app-nav-link"
-            :class="{ 'is-active': item.active }"
-            :data-tour="item.tour"
-            :aria-current="item.active ? 'page' : undefined"
-          >
-            {{ item.label }}
-          </RouterLink>
-        </li>
-      </ul>
-    </nav>
-
+    <div class="app-content">
     <RouteTabs v-if="showChrome && routeTabs.length > 0" />
 
     <Message
@@ -266,7 +344,9 @@ watch(() => route.fullPath, updateTitle)
         <SplitPane v-for="pane in splitTabs" :key="pane.id" :pane-id="pane.id" />
       </template>
     </div>
+    </div>
     <ToastHost />
+    <SiteReadinessDialog />
     <ConfirmDialog class="manager-confirm-dialog" />
     <PullProgressPanel />
   </main>

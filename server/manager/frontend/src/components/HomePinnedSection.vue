@@ -3,13 +3,14 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import Button from 'primevue/button'
-import Tag from 'primevue/tag'
 import ActionMenu from './ActionMenu.vue'
 import PinButton from './PinButton.vue'
 import ServiceConnectionDialog from './ServiceConnectionDialog.vue'
 import StartupSequenceSection from './StartupSequenceSection.vue'
 import { apiSend } from '../api'
 import { useManager } from '../composables/useManager'
+import { useContainerStats } from '../composables/useContainerStats'
+import ContainerStatsBadge from './ContainerStatsBadge.vue'
 import { usePinnedContainers } from '../composables/usePinnedContainers'
 import { pinKey } from '../lib/pinnedContainers'
 import {
@@ -17,9 +18,12 @@ import {
   buildInfraMenuItems,
   buildNginxMenuItems,
   buildPhpMenuItems,
+  buildSupervisorMenuItems,
 } from '../lib/containerMenus'
 
 const { t } = useI18n()
+// Stack containers from Home (name, label, state, stateText, ip); the pinned ones show as pinned cells.
+const props = defineProps({ stack: { type: Array, default: () => [] } })
 const router = useRouter()
 const mgr = useManager()
 const {
@@ -28,6 +32,7 @@ const {
   infraServiceState,
   phpServiceState,
   composeFileState,
+  supervisorServiceState,
   showToast,
   translateApiError,
 } = mgr
@@ -52,14 +57,6 @@ const menuCtx = computed(() => ({
   mgr,
   onDetails: openConnectionDetails,
 }))
-
-function stateSeverity(state) {
-  if (state === 'running') return 'success'
-  if (state === 'stopped') return 'secondary'
-  if (state === 'error') return 'danger'
-  if (state === 'busy') return 'warn'
-  return 'contrast'
-}
 
 function nginxState() {
   return data.nginx_management?.state || 'not_created'
@@ -163,8 +160,11 @@ async function nginxRun(action) {
       showToast('success', t('nginx.action_requested'))
       const minSettleAt = Date.now() + 900
       const waitMs = action === 'create' ? 600000 : 45000
+      // start/stop/restart finish inside the request (ContainerControl::apply) and write no action log: settle at once.
+      const direct = action !== 'create'
       const settled = await waitForNginx(() => {
         if (nginxState() === 'busy') return false
+        if (direct) return true
         if (Date.now() < minSettleAt) return false
         const actionAt = data.nginx_management?.logs?.action?.updated_at || ''
         const logUpdated = !previousActionAt || actionAt !== previousActionAt
@@ -222,6 +222,7 @@ const rows = computed(() =>
         available: true,
         label: t('nginx.name'),
         state: nginxState(),
+        container: data.nginx_management?.container || 'nginx_container',
       }
     }
     if (pin.kind === 'infra') {
@@ -233,6 +234,7 @@ const rows = computed(() =>
         available: !!target,
         label: target?.label || pin.id,
         state: target ? infraServiceState(pin.id) : 'not_created',
+        container: target?.container,
       }
     }
     if (pin.kind === 'php') {
@@ -244,6 +246,19 @@ const rows = computed(() =>
         available: !!target,
         label: target?.label || pin.id,
         state: target ? phpServiceState(pin.id) : 'not_created',
+        container: target?.container,
+      }
+    }
+    if (pin.kind === 'supervisor') {
+      const target = data.supervisor_services?.targets?.[pin.id]
+      return {
+        key,
+        kind: 'supervisor',
+        id: pin.id,
+        available: !!target,
+        label: target?.label || pin.id,
+        state: target ? supervisorServiceState(pin.id) : 'not_created',
+        container: target?.container,
       }
     }
     const item = (data.infra_services?.compose_files || []).find((file) => file.name === pin.id)
@@ -255,10 +270,13 @@ const rows = computed(() =>
       available: !!item,
       label: svc?.name || pin.id.replace(/\.ya?ml$/i, ''),
       state: item ? composeFileState(item) : 'not_created',
+      container: svc?.container,
       item,
     }
   }),
 )
+
+const { stats: containerStats } = useContainerStats(computed(() => rows.value.map((row) => row.container)))
 
 function menuItems(row) {
   if (row.kind === 'nginx') {
@@ -273,6 +291,7 @@ function menuItems(row) {
   }
   if (row.kind === 'infra') return buildInfraMenuItems(row.id, menuCtx.value)
   if (row.kind === 'php') return buildPhpMenuItems(row.id, menuCtx.value)
+  if (row.kind === 'supervisor') return buildSupervisorMenuItems(row.id, menuCtx.value)
   return buildComposeMenuItems(row.item, menuCtx.value)
 }
 
@@ -292,6 +311,23 @@ function rowActions(row) {
 /** Show quick icon only when the action applies (or is in-flight). */
 function showQuick(item) {
   return !!(item && (!item.disabled || item.loading))
+}
+
+const extras = computed(() => {
+  const pinned = new Set(rows.value.map((row) => row.container))
+  return props.stack.filter((item) => !pinned.has(item.name))
+})
+
+function ipOf(container) {
+  return props.stack.find((item) => item.name === container)?.ip || ''
+}
+
+// Reorder from the cell menu too (drag needs a mouse).
+function moveItems(row, index) {
+  return [
+    { id: 'move-left', label: t('pin.move_left'), disabled: index === 0, run: () => movePin(row.kind, row.id, index - 1) },
+    { id: 'move-right', label: t('pin.move_right'), disabled: index === rows.value.length - 1, run: () => movePin(row.kind, row.id, index + 1) },
+  ]
 }
 
 function runQuick(item) {
@@ -319,152 +355,137 @@ function onDrop(toIndex) {
   list.splice(toIndex, 0, item)
   reorderPins(list)
 }
+function extraKindLabel(name) {
+  if (name === 'dns_container') return 'Core'
+  if (name === 'nginx_container' || name === 'apache_container') return 'Web'
+  if (String(name || '').startsWith('php')) return 'PHP'
+  return 'Stack'
+}
 </script>
 
 <template>
-  <section
-    class="panel home-pinned"
-    data-tour="home-pinned"
-  >
-    <div class="panel-heading home-pinned-heading">
-      <div>
-        <h2>{{ t('pin.section_title') }}</h2>
-        <p class="status-line">{{ t('pin.section_hint') }}</p>
+  <!-- Home's container dock: dedicated card with startup sequence in header, then pinned + stack cards. -->
+  <section class="panel home-dock-card" data-tour="home-pinned" :aria-label="t('pin.section_title')">
+    <div class="home-dock-head">
+      <div class="home-dock-head-copy">
+        <h3>{{ t('home.dock_title') }}</h3>
+        <p class="home-dock-hint">{{ pins.length ? t('pin.dock_hint') : t('pin.empty') }}</p>
       </div>
       <StartupSequenceSection />
     </div>
-    <div class="panel-body home-pinned-body">
-      <p v-if="!pins.length" class="empty">{{ t('pin.empty') }}</p>
-      <ul v-else class="home-pinned-list">
-        <li
-          v-for="(row, index) in rows"
-          :key="row.key"
-          class="home-pinned-row"
-          :class="{
-            'is-unavailable': !row.available,
-            'is-dragging': dragKey === row.key,
-          }"
-          @dragover.prevent
-          @drop.prevent="onDrop(index)"
-        >
-          <span
-            class="home-pinned-handle"
-            role="button"
-            tabindex="0"
-            :aria-label="t('pin.drag_handle')"
-            draggable="true"
-            @dragstart="onDragStart(row, $event)"
-            @dragend="onDragEnd"
-          >
-            ⋮⋮
-          </span>
-          <div class="home-pinned-main">
-            <Tag
-              class="home-pinned-kind"
-              :value="t(`pin.kind_${row.kind}`)"
-              severity="secondary"
-              rounded
-            />
-            <div class="home-pinned-meta">
-              <strong :title="row.label">{{ row.label }}</strong>
-              <Tag
-                v-if="row.available"
-                :value="stateLabel(row.state)"
-                :severity="stateSeverity(row.state)"
-                rounded
-              />
-              <Tag
-                v-else
-                :value="t('pin.unavailable')"
-                severity="contrast"
-                rounded
-              />
-            </div>
-          </div>
-          <div class="home-pinned-actions">
-            <div class="home-pinned-reorder">
-              <Button
-                type="button"
-                icon="pi pi-arrow-up"
-                text
-                rounded
-                size="small"
-                :disabled="index === 0"
-                :aria-label="t('pin.move_up')"
-                @click="movePin(row.kind, row.id, index - 1)"
-              />
-              <Button
-                type="button"
-                icon="pi pi-arrow-down"
-                text
-                rounded
-                size="small"
-                :disabled="index === rows.length - 1"
-                :aria-label="t('pin.move_down')"
-                @click="movePin(row.kind, row.id, index + 1)"
-              />
-            </div>
-            <div class="home-pinned-menu" v-if="row.available">
-              <div
-                v-for="qa in [rowActions(row)]"
-                :key="`${row.key}-qa`"
-                class="home-pinned-quick"
-              >
-                <Button
-                  v-if="showQuick(qa.start)"
-                  type="button"
-                  icon="pi pi-play"
-                  class="home-pinned-act home-pinned-act-start"
-                  rounded
-                  size="small"
-                  severity="success"
-                  :aria-label="qa.start.label"
-                  :title="qa.start.label"
-                  :loading="!!qa.start.loading"
-                  :disabled="!!qa.start.disabled"
-                  @click="runQuick(qa.start)"
-                />
-                <Button
-                  v-if="showQuick(qa.stop)"
-                  type="button"
-                  icon="pi pi-stop"
-                  class="home-pinned-act home-pinned-act-stop"
-                  rounded
-                  size="small"
-                  severity="danger"
-                  :aria-label="qa.stop.label"
-                  :title="qa.stop.label"
-                  :loading="!!qa.stop.loading"
-                  :disabled="!!qa.stop.disabled"
-                  @click="runQuick(qa.stop)"
-                />
-                <Button
-                  v-if="showQuick(qa.restart)"
-                  type="button"
-                  icon="pi pi-refresh"
-                  class="home-pinned-act home-pinned-act-restart"
-                  rounded
-                  size="small"
-                  severity="warn"
-                  :aria-label="qa.restart.label"
-                  :title="qa.restart.label"
-                  :loading="!!qa.restart.loading"
-                  :disabled="!!qa.restart.disabled"
-                  @click="runQuick(qa.restart)"
-                />
-                <ActionMenu
-                  v-if="qa.more.length"
-                  class="home-pinned-act home-pinned-act-details"
-                  :items="qa.more"
-                  :label="t('pin.details')"
-                />
-              </div>
-            </div>
+
+    <ul v-if="rows.length || extras.length" class="home-dock-cells">
+      <li
+        v-for="(row, index) in rows"
+        :key="row.key"
+        class="home-dock-cell is-pinned"
+        :class="{
+          'is-running': row.available && row.state === 'running',
+          'is-unavailable': !row.available,
+          'is-dragging': dragKey === row.key,
+        }"
+        @dragover.prevent
+        @drop.prevent="onDrop(index)"
+      >
+        <div class="home-dock-body">
+          <div class="home-dock-top">
+            <span
+              class="home-dock-handle"
+              role="button"
+              tabindex="0"
+              :aria-label="t('pin.drag_handle')"
+              :title="t('pin.drag_handle')"
+              draggable="true"
+              @dragstart="onDragStart(row, $event)"
+              @dragend="onDragEnd"
+            >
+              <i class="pi pi-thumbtack" aria-hidden="true" />
+            </span>
+            <strong class="home-dock-name" :title="`${t(`pin.kind_${row.kind}`)}: ${row.label}`">{{ row.label }}</strong>
+            <span class="home-dock-kind">{{ t(`pin.kind_${row.kind}`) }}</span>
             <PinButton :kind="row.kind" :id="row.id" />
           </div>
-        </li>
-      </ul>
-    </div>
+
+          <div class="home-dock-meta">
+            <span v-if="row.available" class="state-word" :class="`is-${row.state}`">
+              <span class="state-dot" aria-hidden="true" />{{ stateLabel(row.state) }}
+            </span>
+            <span v-else class="state-word is-error"><span class="state-dot" aria-hidden="true" />{{ t('pin.unavailable') }}</span>
+            <code class="home-dock-ip">{{ ipOf(row.container) || '—' }}</code>
+          </div>
+
+          <div class="home-dock-stats">
+            <ContainerStatsBadge v-if="containerStats[row.container]" :stats="containerStats[row.container]" />
+            <span v-else class="home-dock-idle">{{ row.state === 'running' ? '—' : t('home.dock_idle') }}</span>
+          </div>
+        </div>
+
+        <div v-if="row.available" class="home-dock-actions">
+          <template v-for="qa in [rowActions(row)]" :key="`${row.key}-qa`">
+            <Button
+              v-if="showQuick(qa.start)"
+              type="button"
+              icon="pi pi-play"
+              text
+              rounded
+              size="small"
+              :aria-label="qa.start.label"
+              :title="qa.start.label"
+              :loading="!!qa.start.loading"
+              :disabled="!!qa.start.disabled"
+              @click="runQuick(qa.start)"
+            />
+            <Button
+              v-if="showQuick(qa.restart)"
+              type="button"
+              icon="pi pi-refresh"
+              text
+              rounded
+              size="small"
+              :aria-label="qa.restart.label"
+              :title="qa.restart.label"
+              :loading="!!qa.restart.loading"
+              :disabled="!!qa.restart.disabled"
+              @click="runQuick(qa.restart)"
+            />
+            <Button
+              v-if="showQuick(qa.stop)"
+              type="button"
+              icon="pi pi-stop"
+              text
+              rounded
+              size="small"
+              severity="danger"
+              :aria-label="qa.stop.label"
+              :title="qa.stop.label"
+              :loading="!!qa.stop.loading"
+              :disabled="!!qa.stop.disabled"
+              @click="runQuick(qa.stop)"
+            />
+            <span class="home-dock-actions-spacer" />
+            <ActionMenu compact :items="[...qa.more, ...moveItems(row, index)]" :label="t('pin.details')" />
+          </template>
+        </div>
+      </li>
+
+      <li
+        v-for="item in extras"
+        :key="item.name"
+        class="home-dock-cell"
+        :class="{ 'is-running': item.state === 'running' }"
+      >
+        <div class="home-dock-body">
+          <div class="home-dock-top">
+            <strong class="home-dock-name">{{ item.label }}</strong>
+            <span class="home-dock-kind">{{ extraKindLabel(item.name) }}</span>
+          </div>
+          <div class="home-dock-meta">
+            <span class="state-word" :class="`is-${item.state}`"><span class="state-dot" aria-hidden="true" />{{ item.stateText }}</span>
+            <code class="home-dock-ip">{{ item.ip || '—' }}</code>
+          </div>
+        </div>
+      </li>
+    </ul>
 
     <ServiceConnectionDialog
       v-model:visible="connectionOpen"

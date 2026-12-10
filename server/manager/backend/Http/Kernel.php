@@ -14,14 +14,16 @@ final class Kernel
             Csrf::validate($request->header('x-csrf-token'));
         }
 
-        // Terminal I/O is chatty; holding the session file lock serializes
-        // input POSTs behind output polls on php -S / file sessions.
+        // Terminal I/O is chatty and site tools / Docker prune can take seconds; holding the
+        // session file lock serializes other requests behind them on php -S / file sessions.
         $path = $request->path();
         if (
             session_status() === PHP_SESSION_ACTIVE
             && (
                 str_starts_with($path, '/terminal/')
                 || str_starts_with($path, '/status/')
+                || str_starts_with($path, '/docker/')
+                || str_starts_with($path, '/sites/')
                 || str_ends_with($path, '/logs/stream')
             )
         ) {

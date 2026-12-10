@@ -71,6 +71,13 @@ final class TerminalController extends Controller
         ]);
     }
 
+    public function script(Request $request, array $params = []): Response
+    {
+        $path = TerminalSession::writeScript((string) ($params['id'] ?? ''), (string) $request->input('script', ''));
+
+        return Response::json(['path' => $path]);
+    }
+
     public function resize(Request $request, array $params = []): Response
     {
         $id = (string) ($params['id'] ?? '');

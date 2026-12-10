@@ -88,8 +88,10 @@ final class PhpVersionInstaller
             $content = <<<DOCKER
 FROM php:{$tag}
 
+COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
+
 RUN apk add --no-cache \\
-        git curl unzip supervisor \\
+        bash git curl unzip supervisor \\
         freetype libjpeg-turbo libpng libzip libxml2 oniguruma libpq \\
     && apk add --no-cache --virtual .php-build \\
         \$PHPIZE_DEPS \\
@@ -105,7 +107,6 @@ RUN apk add --no-cache \\
     && pecl install redis \\
     && docker-php-ext-enable redis \\
     && docker-php-ext-install pdo_mysql pdo_pgsql pgsql mysqli gd zip sockets pcntl \\
-    && curl -fsSL https://getcomposer.org/installer | php -- --install-dir=/usr/local/bin --filename=composer \\
     && apk del .php-build \\
     && rm -rf /tmp/pear \\
     && docker-php-source delete
@@ -118,6 +119,8 @@ DOCKER;
             $content = <<<DOCKER
 FROM php:{$tag}
 
+COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
+
 RUN set -eux; \\
     apt-get update; \\
     apt-get install -y --no-install-recommends \\
@@ -128,7 +131,6 @@ RUN set -eux; \\
     pecl install redis; \\
     docker-php-ext-enable redis; \\
     docker-php-ext-install -j"\$(nproc)" pdo_mysql pdo_pgsql pgsql mysqli gd zip sockets pcntl; \\
-    curl -fsSL https://getcomposer.org/installer | php -- --install-dir=/usr/local/bin --filename=composer; \\
     rm -rf /tmp/pear; \\
     ext_dir="\$(php -d display_errors=0 -r 'echo ini_get("extension_dir");')"; \\
     { for so in "\$ext_dir"/*.so; do ldd "\$so"; done; } \\
@@ -189,11 +191,23 @@ services:
     image: {$image}
     container_name: {$container}
     volumes:
-      - ./server/{$source}:/var/www/{$source}
+      - \${SOURCE_DIR:-./server/{$source}}:/var/www/{$source}
       - ./scripts:/var/scripts
+      - ./nginx/ssl:/var/nginx-ssl:ro
+      - ./runtime/composer:/opt/composer:ro
+      - ./scripts/composer/bin/composer:/usr/local/sbin/composer:ro
       - ./{$iniRel}:/usr/local/etc/php/php.ini
       - ./configs/supervisord.conf:/etc/supervisord.conf
     working_dir: /var/www/{$source}
+    command: ["sh", "-c", "/var/scripts/docker/trust-local-certs.sh; exec php-fpm"]
+    environment:
+      COMPOSER_PHP_SERVICE: {$service}
+    depends_on:
+      dns:
+        condition: service_started
+        required: false
+    dns:
+      - \${APP_DNS_IP:-10.213.53.53}
     networks:
       - app-network
 
@@ -202,8 +216,9 @@ services:
     image: {$image}
     container_name: {$supervisorContainer}
     volumes:
-      - ./server/{$source}:/var/www/{$source}
+      - \${SOURCE_DIR:-./server/{$source}}:/var/www/{$source}
       - ./scripts:/var/scripts
+      - ./nginx/ssl:/var/nginx-ssl:ro
       - ./{$iniRel}:/usr/local/etc/php/php.ini
       - ./configs/supervisord.conf:/etc/supervisord.conf:ro
       - ./{$supervisorDir}:/etc/supervisor/conf.d:ro
@@ -211,6 +226,9 @@ services:
     working_dir: /var/www/{$source}
     command: ["/var/scripts/docker/supervisord.sh"]
     depends_on:
+      dns:
+        condition: service_started
+        required: false
       mysql:
         condition: service_started
         required: false
@@ -232,12 +250,10 @@ services:
       minio:
         condition: service_started
         required: false
+    dns:
+      - \${APP_DNS_IP:-10.213.53.53}
     networks:
       - app-network
-
-networks:
-  app-network:
-    driver: bridge
 YAML;
         $this->writeFile($this->root() . '/compose/' . $service . '.yml', $content);
     }
@@ -261,6 +277,10 @@ YAML;
     private function ensureSourceDir(string $service): void
     {
         $dir = $this->root() . '/server/' . PhpVersionId::sourceDirName($service);
+        // An existing dir may be the user's own source (SOURCE_DIR mount): leave it untouched.
+        if (is_dir($dir)) {
+            return;
+        }
         $this->mkdir($dir);
         $gitkeep = $dir . '/.gitkeep';
         if (!is_file($gitkeep)) {

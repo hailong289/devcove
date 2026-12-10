@@ -18,9 +18,18 @@ use Manager\Http\HttpException;
 use Manager\Models\DockerConnection;
 use Manager\Support\DockerExec;
 use Manager\Support\DockerLiveState;
+use Manager\Models\ComposerLibrary;
+use Manager\Models\ContainerStats;
 use Manager\Models\EnvConfig;
 use Manager\Models\HostsSync;
 use Manager\Models\ComposeFileParser;
+use Manager\Models\DockerDisk;
+use Manager\Models\PhpXdebug;
+use Manager\Models\SiteCron;
+use Manager\Models\DnsConfig;
+use Manager\Models\DnsRecords;
+use Manager\Models\SiteHealth;
+use Manager\Models\SslTrust;
 use Manager\Models\ComposeFileRuntime;
 use Manager\Models\ComposeInclude;
 use Manager\Models\InfraCompose;
@@ -76,6 +85,9 @@ foreach ($entries as $e) {
 assert_true($byName['redis'] === 'loaded', 'redis loaded');
 assert_true($byName['imagick'] === 'disabled_in_ini', 'imagick disabled_in_ini');
 assert_true($byName['mongodb'] === 'available_to_install', 'mongodb available');
+$iniByName = array_column($entries, 'ini', 'name');
+assert_true(($iniByName['sockets'] ?? '') === 'active' && ($iniByName['redis'] ?? '') === 'absent' && ($iniByName['imagick'] ?? '') === 'commented', 'extension ini line reported for on/off chips');
+assert_true($editor->extensionLineStatus($editor->toggleExtensionContent($ini, 'sockets', false), 'sockets') === 'commented', 'disable sockets comments its line');
 
 $iniActive = "extension=imagick.so;\n";
 $entriesActive = PhpExtensionCatalog::entries('php-8.2', ['Core'], $iniActive);
@@ -228,6 +240,112 @@ assert_true($compose->isCoreFile('postgres.yml'), 'postgres is core');
 assert_true($compose->isCoreFile('kafka.yml'), 'kafka is core');
 assert_true($compose->isCoreFile('mailpit.yml'), 'mailpit is core');
 assert_true($compose->isCoreFile('minio.yml'), 'minio is core');
+
+$composerError = static function (callable $fn): string {
+    try {
+        $fn();
+    } catch (HttpException $e) {
+        return $e->errorKey();
+    }
+
+    return '';
+};
+assert_true(ComposerLibrary::parseReleases('{"stable":[{"version":"2.11.2","min-php":70205,"lts":false},{"version":"2.2.32","min-php":50300,"lts":true}]}')[1] === ['key' => 'lts', 'version' => '2.2.32', 'min_php' => 50300], 'composer releases parsed');
+assert_true(ComposerLibrary::parseReleases('not json') === [], 'composer bad releases json');
+assert_true(ComposerLibrary::phpVersionId('php-7.4') === 70499, 'composer php version id');
+
+$libRoot = sys_get_temp_dir() . '/mgr-composer-lib-' . bin2hex(random_bytes(4));
+$pharBody = "<?php echo 'fake';";
+$libHttp = [
+    'https://getcomposer.org/versions' => '{"stable":[{"version":"2.11.2","min-php":80100,"lts":false},{"version":"2.2.32","min-php":50300,"lts":true}]}',
+    'https://getcomposer.org/download/2.11.2/composer.phar' => $pharBody,
+    'https://getcomposer.org/download/2.11.2/composer.phar.sha256sum' => hash('sha256', $pharBody) . "  composer.phar\n",
+    'https://getcomposer.org/download/2.2.32/composer.phar' => $pharBody,
+    'https://getcomposer.org/download/2.2.32/composer.phar.sha256sum' => hash('sha256', 'other') . "  composer.phar\n",
+];
+$libFetch = static function (string $url) use (&$libHttp): ?string {
+    return $libHttp[$url] ?? null;
+};
+$libTargets = static fn (): array => ['php-8.2' => 'php8.2_container', 'php-7.4' => 'php7.4_container'];
+$lib = new ComposerLibrary($libRoot, $libFetch, $libTargets, static fn (string $container): bool => $container === 'php8.2_container');
+
+assert_true($lib->download('latest') === '2.11.2', 'composer download latest resolves version');
+assert_true(is_file($libRoot . '/versions/2.11.2/composer.phar'), 'composer phar stored');
+assert_true(array_column($lib->versions(), 'version') === ['2.11.2'], 'composer versions listed');
+assert_true($composerError(static fn () => $lib->download('lts')) === 'composer.checksum_mismatch', 'composer bad checksum refused');
+assert_true(!is_dir($libRoot . '/versions/2.2.32'), 'composer bad checksum leaves nothing');
+assert_true($composerError(static fn () => $lib->download('3.0.0')) === 'composer.download_failed', 'composer network failure');
+assert_true($composerError(static fn () => $lib->download('x;rm')) === 'composer.invalid_version', 'composer invalid version');
+
+assert_true($composerError(static fn () => $lib->assign('php-8.2', '9.9.9')) === 'composer.version_missing', 'composer assign needs downloaded version');
+assert_true($composerError(static fn () => $lib->assign('php-7.4', '2.11.2')) === 'composer.unsupported_php', 'composer assign respects min php');
+assert_true($composerError(static fn () => $lib->assign('../etc', '2.11.2')) === 'composer.invalid_target', 'composer assign rejects bad target');
+$lib->assign('php-8.2', '2.11.2');
+assert_true(trim((string) file_get_contents($libRoot . '/assigned/php-8.2')) === '2.11.2', 'composer assignment file written');
+assert_true($composerError(static fn () => $lib->remove('2.11.2')) === 'composer.version_in_use', 'composer cannot remove assigned version');
+
+$libShown = $lib->show();
+$rows = array_column($libShown['targets'], null, 'service');
+assert_true(array_keys($rows) === ['php-7.4', 'php-8.2'], 'composer targets sorted by php version');
+assert_true($rows['php-8.2']['version'] === '2.11.2' && $rows['php-8.2']['effective'] === '2.11.2', 'composer service assignment effective');
+assert_true($rows['php-7.4']['version'] === null && $rows['php-7.4']['effective'] === null, 'composer unassigned uses image');
+assert_true($rows['php-8.2']['mounted'] === true && $rows['php-7.4']['mounted'] === false, 'composer mount state reported');
+assert_true($libShown['versions'][0]['assigned_to'] === ['php-8.2'], 'composer version lists its targets');
+
+$libHttp['https://getcomposer.org/download/2.2.32/composer.phar.sha256sum'] = hash('sha256', $pharBody) . "  composer.phar\n";
+(new ComposerLibrary($libRoot . '-fresh', $libFetch, $libTargets, static fn (): bool => true))->download('lts');
+$lib->download('2.2.32');
+$lib->assign('default', '2.2.32');
+$rows = array_column($lib->show()['targets'], null, 'service');
+assert_true($rows['php-7.4']['effective'] === '2.2.32', 'composer default applies to unassigned php');
+$lib->assign('php-8.2', null);
+assert_true(!is_file($libRoot . '/assigned/php-8.2'), 'composer unassign removes file');
+$lib->assign('default', null);
+$lib->remove('2.11.2');
+assert_true(!is_dir($libRoot . '/versions/2.11.2'), 'composer remove deletes version');
+assert_true($composerError(static fn () => $lib->download("2.11.2\n")) === 'composer.invalid_version', 'composer version with trailing newline refused');
+assert_true($composerError(static fn () => $lib->assign("php-8.2\n", '2.2.32')) === 'composer.invalid_target', 'composer target with trailing newline refused');
+// An assignment left behind by a removed PHP version must not lock that Composer version.
+file_put_contents($libRoot . '/assigned/php-8.6', "2.2.32\n");
+assert_true($lib->versions()[0]['assigned_to'] === [], 'composer ignores assignment of uninstalled php');
+$lib->remove('2.2.32');
+assert_true(!is_dir($libRoot . '/versions/2.2.32'), 'composer removes version held only by uninstalled php');
+// Containers that do not exist yet are not "needs recreate".
+$noContainer = new ComposerLibrary($libRoot, $libFetch, $libTargets, static fn (string $container): ?bool => $container === 'php8.2_container' ? true : null);
+$rows = array_column($noContainer->show()['targets'], null, 'service');
+assert_true($rows['php-7.4']['mounted'] === null && $rows['php-8.2']['mounted'] === true, 'composer mount unknown for missing container');
+$composerErrorParams = static function (callable $fn): array {
+    try {
+        $fn();
+    } catch (HttpException $e) {
+        return [$e->errorKey(), $e->parameters()];
+    }
+
+    return ['', []];
+};
+// No feed: the error still names what was asked for.
+$noFeed = new ComposerLibrary(sys_get_temp_dir() . '/mgr-composer-nofeed-' . bin2hex(random_bytes(4)), static fn (): ?string => null, $libTargets, static fn (): bool => true);
+assert_true($composerErrorParams(static fn () => $noFeed->download('latest')) === ['composer.download_failed', ['version' => 'latest']], 'composer missing feed error names the choice');
+// Removing a version that is not there is an error, not a silent success.
+assert_true($composerError(static fn () => $lib->remove('7.7.7')) === 'composer.version_missing', 'composer remove missing version errors');
+// A minor-only service means "latest patch of that minor" (Docker tags), so 7.2 runs Composer 2.x (min-php 70205).
+assert_true(ComposerLibrary::phpVersionId('php-7.2') === 70299 && ComposerLibrary::phpVersionId('php-8.2.5') === 80205, 'composer php version id keeps the patch');
+// A phar without its meta.json (interrupted write) is not offered nor used.
+mkdir($libRoot . '/versions/3.3.3', 0775, true);
+file_put_contents($libRoot . '/versions/3.3.3/composer.phar', 'trunc');
+assert_true(!in_array('3.3.3', array_column($lib->versions(), 'version'), true), 'composer half-written version hidden');
+assert_true($composerError(static fn () => $lib->assign('php-8.2', '3.3.3')) === 'composer.version_missing', 'composer half-written version not assignable');
+// A re-download drops meta.json before touching the phar, and the written file is verified.
+$lib->download('2.11.2');
+assert_true(is_file($libRoot . '/versions/2.11.2/meta.json'), 'composer meta written after phar');
+// Feed calls use a short timeout; only the phar download waits longer.
+$timeouts = [];
+(new ComposerLibrary(sys_get_temp_dir() . '/mgr-composer-to2-' . bin2hex(random_bytes(4)), static function (string $url, int $timeout) use (&$timeouts): ?string {
+    $timeouts[$url] = $timeout;
+
+    return null;
+}, $libTargets, static fn (): bool => true))->show();
+assert_true(($timeouts['https://getcomposer.org/versions'] ?? 0) === 4, 'composer feed uses short timeout');
 assert_true($compose->isProtectedFile('php-8.1.yml'), 'php compose protected');
 try {
     $compose->deleteFile('mysql.yml');
@@ -281,6 +399,27 @@ YAML;
 $both = ComposeFileParser::services($bothYaml);
 assert_true(($both[0]['has_build'] ?? true) === false, 'image plus build uses pull not build button');
 assert_true(($parsed[0]['profile'] ?? '') === 'kafka', 'parser profile');
+assert_true(array_key_exists('dockerfile', $parsed[0]) && $parsed[0]['dockerfile'] === null, 'image-only service has no dockerfile');
+assert_true(($built[0]['dockerfile'] ?? '') === './Dockerfile', 'build context defaults dockerfile');
+$phpBuild = ComposeFileParser::services("services:\n  php-8.3:\n    build:\n      context: ./docker_files\n      dockerfile: php8.3.Dockerfile\n    image: multi-php-local:php-8.3\n    container_name: php8.3_container\n");
+assert_true(($phpBuild[0]['dockerfile'] ?? '') === './docker_files/php8.3.Dockerfile', 'dockerfile joined to context');
+assert_true(\Manager\Models\SiteTools::isEnvName('.env') && \Manager\Models\SiteTools::isEnvName('.env.testing') && \Manager\Models\SiteTools::isEnvName('.env.local.backup'), 'env file names accepted');
+assert_true(!\Manager\Models\SiteTools::isEnvName('.envrc') && !\Manager\Models\SiteTools::isEnvName('.env/../x') && !\Manager\Models\SiteTools::isEnvName('.env.') && !\Manager\Models\SiteTools::isEnvName('a.env'), 'env file names rejected');
+$df = DockerDisk::summarize([
+    'LayersSize' => 900,
+    'Images' => [
+        ['RepoTags' => ['multi-php-local:php-8.2'], 'Size' => 500, 'SharedSize' => 100, 'Containers' => 1],
+        ['RepoTags' => ['<none>:<none>'], 'Size' => 300, 'SharedSize' => 100, 'Containers' => 0],
+        ['RepoTags' => [], 'Size' => 50, 'SharedSize' => -1, 'Containers' => 0],
+        ['RepoTags' => [], 'Size' => 70, 'SharedSize' => 0, 'Containers' => 1],
+    ],
+    'Volumes' => [['UsageData' => ['Size' => -1]], ['UsageData' => ['Size' => 40]]],
+    'BuildCache' => [['Size' => 10, 'InUse' => false, 'Shared' => false], ['Size' => 5, 'InUse' => true, 'Shared' => false]],
+]);
+assert_true($df['images']['dangling_count'] === 2 && $df['images']['dangling_size'] === 250, 'disk usage counts dangling images without shared layers');
+assert_true($df['volumes']['size'] === 40 && $df['build_cache']['reclaimable'] === 10 && $df['build_cache']['size'] === 15, 'disk usage volumes and build cache');
+$shortBuild = ComposeFileParser::services("services:\n  app:\n    build: ./app\n    container_name: app\n");
+assert_true(($shortBuild[0]['dockerfile'] ?? '') === './app/Dockerfile', 'short build form dockerfile');
 assert_true(($parsed[0]['container'] ?? '') === 'kafka_container', 'parser container');
 $withNetworks = <<<'YAML'
 services:
@@ -377,6 +516,15 @@ try {
 
 $parsedImage = ComposeFileParser::services("services:\n  mysql:\n    image: mysql:8.4\n");
 assert_true(($parsedImage[0]['image'] ?? '') === 'mysql:8.4', 'compose parser image field');
+$parsedInterpolated = ComposeFileParser::services("services:\n  mysql:\n    image: \${DEVCOVE_IMAGE_REPO:-long301001/devcove}:mysql\n");
+assert_true(($parsedInterpolated[0]['image'] ?? '') === 'long301001/devcove:mysql', 'compose parser interpolates image default');
+$envTmp = sys_get_temp_dir() . '/mpd-interp-' . uniqid('', true) . '.env';
+file_put_contents($envTmp, "DEVCOVE_IMAGE_REPO=multi-php-local\n");
+assert_true(
+    ComposeFileParser::interpolateEnv('${DEVCOVE_IMAGE_REPO:-long301001/devcove}:mysql', $envTmp) === 'multi-php-local:mysql',
+    'compose parser interpolates image from .env',
+);
+@unlink($envTmp);
 $infraTargets = InfraRuntime::targets();
 assert_true(array_key_exists('image', $infraTargets['mysql'] ?? []), 'infra targets image key');
 assert_true(array_key_exists('image_present', $infraTargets['mysql'] ?? []), 'infra targets image_present key');
@@ -510,6 +658,8 @@ $installRuntime = new PhpRuntime($installStoppedProj, $jobs, $extensions, $insta
 $installed = (new PhpVersionInstaller($installStoppedProj, $installRuntime))->install('8.6');
 assert_true(strlen((string) ($installed['request_id'] ?? '')) === 32, 'PHP install starts compose helper');
 assert_true(is_file($installStoppedProj . '/compose/php-8.6.yml'), 'PHP install writes compose');
+$installedCompose = (string) file_get_contents($installStoppedProj . '/compose/php-8.6.yml');
+assert_true(str_contains($installedCompose, '- ./runtime/composer:/opt/composer:ro') && str_contains($installedCompose, 'COMPOSER_PHP_SERVICE: php-8.6'), 'PHP install mounts the shared composer library');
 assert_true((glob($installStoppedProj . '/requests/*.json') ?: []) === [], 'PHP install wrote no request files');
 assert_true(PhpVersionInstaller::isRemovable('php-8.6', $installStoppedProj), 'generated PHP version is removable');
 $shippedRoot = dirname(__DIR__, 4);
@@ -734,6 +884,151 @@ $vKeep = $envSsl->validate([
 ], $existing, 'SERVER_NAME1');
 assert_true($vKeep['server']['SSL_ENABLED'] === true, 'omitted ssl_enabled preserves previous');
 assert_true(($vKeep['server']['SSL_MODE'] ?? '') === 'generated', 'omitted mode preserves generated');
+
+// WEB_SERVER: nginx is the default and not stored; apache is kept when omitted; anything else is rejected.
+$webBase = [
+    'app_name' => 'app-one',
+    'domain_name' => 'app-one.test',
+    'server_path' => '/var/www/source/app-one/public',
+    'php_version' => 'php-8.5',
+];
+assert_true(!isset($envSsl->validate($webBase, [])['server']['WEB_SERVER']), 'web server defaults to nginx');
+$vApache = $envSsl->validate($webBase + ['web_server' => 'Apache'], []);
+assert_true($vApache['errors'] === [] && ($vApache['server']['WEB_SERVER'] ?? '') === 'apache', 'web server apache');
+$vApacheKeep = $envSsl->validate($webBase, ['SERVER_NAME1' => $vApache['server']], 'SERVER_NAME1');
+assert_true(($vApacheKeep['server']['WEB_SERVER'] ?? '') === 'apache', 'omitted web_server keeps apache');
+assert_true(!isset($envSsl->validate($webBase + ['web_server' => 'nginx'], ['SERVER_NAME1' => $vApache['server']], 'SERVER_NAME1')['server']['WEB_SERVER']), 'web_server nginx clears apache');
+assert_true(isset($envSsl->validate($webBase + ['web_server' => 'iis'], [])['errors']['web_server']), 'unknown web server rejected');
+assert_true(in_array('apache', $envSsl->requiredProfiles([$vApache['server']]), true), 'apache site needs apache profile');
+
+// Apache vhost save: existing apache/sites/*.conf only, then a reload trigger.
+$apacheTmp = sys_get_temp_dir() . '/mgr-apache-' . bin2hex(random_bytes(4));
+mkdir($apacheTmp . '/apache/sites', 0775, true);
+file_put_contents($apacheTmp . '/apache/sites/app-one.conf', "old");
+$apacheCfg = new Manager\Models\ApacheConfig($apacheTmp, $apacheTmp . '/runtime');
+$apacheCfg->saveVhost('app-one.conf', "new");
+assert_true(file_get_contents($apacheTmp . '/apache/sites/app-one.conf') === 'new', 'apache vhost saved');
+assert_true(is_string($apacheCfg->details()['ip'] ?? null), 'apache details carry container ip');
+assert_true(is_file($apacheTmp . '/runtime/apache.reload'), 'apache vhost save requests reload');
+assert_true($composerError(fn () => $apacheCfg->saveVhost('../httpd.conf', 'x')) === 'apache.vhost_invalid_name', 'apache vhost path rejected');
+assert_true($composerError(fn () => $apacheCfg->saveVhost('missing.conf', 'x')) === 'apache.vhost_missing', 'apache vhost must exist');
+unlink($apacheTmp . '/runtime/apache.reload');
+$apacheCfg->resetVhost('app-one.conf');
+assert_true(!is_file($apacheTmp . '/apache/sites/app-one.conf') && is_file($apacheTmp . '/runtime/apache.reload'), 'apache vhost reset deletes and reloads');
+
+// Site readiness: how an HTTP probe maps to the dialog step.
+$ready = new Manager\Models\SiteReadiness();
+assert_true($ready->httpStep(['status' => 200, 'state' => 'up'], 'ok')['state'] === 'ok', 'readiness http 200 ok');
+assert_true($ready->httpStep(['status' => null, 'state' => 'error'], 'ok')['state'] === 'wait', 'readiness unreachable waits');
+assert_true($ready->httpStep(['status' => 502, 'state' => 'down'], 'error')['state'] === 'wait', 'readiness 502 waits for php');
+assert_true($ready->httpStep(['status' => 502, 'state' => 'down'], 'ok')['message_key'] === 'readiness.http_gateway', 'readiness 502 with php up');
+assert_true($ready->httpStep(['status' => 500, 'state' => 'down'], 'ok')['message_key'] === 'readiness.http_app_error', 'readiness 500 is app error');
+assert_true($ready->httpStep(['status' => 404, 'state' => 'down'], 'ok')['state'] === 'warn', 'readiness 404 warns only');
+
+// Access rules: IPs/CIDR validated before they reach Nginx/Apache config; per-site fields in env.json.
+[$accIps, $accBad] = Manager\Models\AccessConfig::normalizeIps("203.0.113.7\n198.51.100.0/24, 2001:DB8::/32\n203.0.113.7");
+assert_true($accIps === ['203.0.113.7', '198.51.100.0/24', '2001:db8::/32'] && $accBad === [], 'access ips normalized');
+[, $accBad] = Manager\Models\AccessConfig::normalizeIps(['1.2.3.4/33', 'bad;ip', '999.1.1.1', '::1/129']);
+assert_true(count($accBad) === 4, 'access invalid ips rejected');
+assert_true(Manager\Models\AccessConfig::normalizeRate('') === 0 && Manager\Models\AccessConfig::normalizeRate('2.5') === null && Manager\Models\AccessConfig::normalizeRate(10001) === null, 'access rate validated');
+$vAcc = $envSsl->validate($webBase + ['rate_limit' => 5, 'blocked_ips' => "10.0.0.1\n10.1.0.0/16"], []);
+assert_true($vAcc['errors'] === [] && $vAcc['server']['RATE_LIMIT'] === 5 && $vAcc['server']['BLOCKED_IPS'] === ['10.0.0.1', '10.1.0.0/16'], 'site access rules stored');
+$vAccKeep = $envSsl->validate($webBase, ['SERVER_NAME1' => $vAcc['server']], 'SERVER_NAME1');
+assert_true(($vAccKeep['server']['RATE_LIMIT'] ?? 0) === 5 && ($vAccKeep['server']['BLOCKED_IPS'] ?? []) === ['10.0.0.1', '10.1.0.0/16'], 'omitted access rules kept');
+$vAccOff = $envSsl->validate($webBase + ['rate_limit' => 0, 'blocked_ips' => ''], ['SERVER_NAME1' => $vAcc['server']], 'SERVER_NAME1');
+assert_true(!isset($vAccOff['server']['RATE_LIMIT']) && !isset($vAccOff['server']['BLOCKED_IPS']), 'access rules cleared');
+assert_true(isset($envSsl->validate($webBase + ['blocked_ips' => 'x$(id)'], [])['errors']['blocked_ips']), 'site blocked ip injection rejected');
+
+// Add-site form: framework guessed from marker files, first match wins.
+$markerDir = sys_get_temp_dir() . '/mp-markers-' . getmypid();
+@mkdir($markerDir . '/bin', 0777, true);
+touch($markerDir . '/index.php');
+$plainGuess = Manager\Models\SourceLogs::frameworkFromMarkers($markerDir)['framework'];
+touch($markerDir . '/bin/console');
+$symfonyGuess = Manager\Models\SourceLogs::frameworkFromMarkers($markerDir)['framework'];
+touch($markerDir . '/artisan');
+$laravelGuess = Manager\Models\SourceLogs::frameworkFromMarkers($markerDir);
+assert_true($plainGuess === 'plain' && $symfonyGuess === 'symfony' && $laravelGuess === ['framework' => 'laravel', 'marker' => 'artisan'], 'framework guessed from markers');
+assert_true(Manager\Models\SourceLogs::frameworkFromMarkers($markerDir . '/missing')['framework'] === '', 'no marker no guess');
+array_map('unlink', [$markerDir . '/index.php', $markerDir . '/bin/console', $markerDir . '/artisan']);
+rmdir($markerDir . '/bin');
+rmdir($markerDir);
+
+// Site IPs: the stack network's address wins over other networks.
+assert_true(Manager\Support\DockerLiveState::stackIp(['bridge' => ['IPAddress' => '172.17.0.2'], 'web_app-network' => ['IPAddress' => '172.18.0.5']]) === '172.18.0.5' && Manager\Support\DockerLiveState::stackIp(['bridge' => ['IPAddress' => '172.17.0.2']]) === '172.17.0.2' && Manager\Support\DockerLiveState::stackIp([]) === '', 'stack ip picked');
+
+// Tunnel: the public URL is the last trycloudflare link cloudflared logs.
+assert_true(Manager\Models\SiteTunnel::urlFromLogs("INF Requesting new quick Tunnel\nINF |  https://calm-river-12ab.trycloudflare.com  |\n") === 'https://calm-river-12ab.trycloudflare.com', 'tunnel url parsed');
+assert_true(Manager\Models\SiteTunnel::urlFromLogs("ERR failed to request quick Tunnel: https://api.trycloudflare.com/tunnel") === '', 'tunnel api url ignored');
+assert_true(Manager\Models\SiteTunnel::upstreamOf(['Labels' => ['multi-php.upstream' => 'apache_container']]) === 'apache_container', 'tunnel upstream from label');
+assert_true(Manager\Models\SiteTunnel::upstreamOf(['Cmd' => ['tunnel', '--url', 'http://apache_container:80']]) === 'apache_container' && Manager\Models\SiteTunnel::upstreamOf(['Command' => 'cloudflared tunnel --url http://nginx_container:80']) === 'nginx_container', 'tunnel upstream from command');
+
+// Config import: valid new sites are added, duplicates and unknown PHP versions skipped.
+$appOne = $envSsl->validate($webBase, [])['server'];
+$phpVersions = Manager\Models\PhpVersionCatalog::versions();
+$transfer = Manager\Models\ConfigTransfer::mergeServers([
+    'format' => 'multi-php-config',
+    'servers' => [
+        $appOne,
+        ['APP_NAME' => 'app-two', 'DOMAIN_NAME' => 'app-two.test', 'SERVER_PATH' => '/var/www/source/app-two/public', 'CONTAINER_PHP_VERSION' => $appOne['CONTAINER_PHP_VERSION'], 'RATE_LIMIT' => 3, 'SSL_ENABLED' => true, 'SSL_MODE' => 'uploaded'],
+        ['APP_NAME' => 'app-three', 'DOMAIN_NAME' => 'app-three.test', 'SERVER_PATH' => '/var/www/source/x', 'CONTAINER_PHP_VERSION' => 'php-0.1-gone'],
+    ],
+], ['SERVER_NAME1' => $appOne], $envSsl, $phpVersions);
+assert_true(count($transfer['added']) === 1 && $transfer['added'][0]['APP_NAME'] === 'app-two' && $transfer['added'][0]['RATE_LIMIT'] === 3, 'import adds new site');
+assert_true(($transfer['added'][0]['SSL_MODE'] ?? '') === 'generated', 'imported ssl site gets a local cert');
+assert_true(array_column($transfer['skipped'], 'reason') === ['validation.duplicate_app', 'validation.php_version'], 'import skips duplicate and unknown php');
+$badTransfer = false;
+try {
+    Manager\Models\ConfigTransfer::mergeServers(['servers' => []], [], $envSsl, $phpVersions);
+} catch (HttpException $e) {
+    $badTransfer = $e->getMessage() === 'transfer.invalid_file';
+}
+assert_true($badTransfer, 'import rejects other files');
+
+// Stats history: one point per step, null CPU skipped, old points and gone containers dropped.
+$hist = Manager\Models\ContainerStats::appendHistory([], ['a' => ['cpu_percent' => 1.5, 'mem_bytes' => 10, 'mem_limit' => 0]], 1000);
+$hist = Manager\Models\ContainerStats::appendHistory($hist, ['a' => ['cpu_percent' => 2.0, 'mem_bytes' => 11, 'mem_limit' => 0]], 1005);
+assert_true($hist['a'] === [[1000, 1.5, 10]], 'history throttled');
+$hist = Manager\Models\ContainerStats::appendHistory($hist, ['a' => ['cpu_percent' => null, 'mem_bytes' => 11, 'mem_limit' => 0], 'b' => ['cpu_percent' => 3.0, 'mem_bytes' => 5, 'mem_limit' => 0]], 1020);
+assert_true(count($hist['a']) === 1 && $hist['b'] === [[1020, 3.0, 5]], 'history skips null cpu');
+$hist = Manager\Models\ContainerStats::appendHistory($hist, [], 1000 + 3601);
+assert_true(!isset($hist['a']) && isset($hist['b']), 'history expires old points');
+
+// Remote environments (user-defined names): URL shape, names, target, omitted fields keep previous values.
+$remoteBase = [
+    'app_name' => 'app-one',
+    'domain_name' => 'app-one.test',
+    'server_path' => '/var/www/source/app-one/public',
+    'php_version' => 'php-8.5',
+];
+$vRemote = $envSsl->validate($remoteBase + [
+    'remotes' => [
+        ['name' => 'Staging', 'url' => 'HTTPS://Staging.Example.com/'],
+        ['name' => 'uat-2', 'url' => 'http://uat.example.com:8080'],
+        ['name' => '', 'url' => ''],
+    ],
+    'target' => 'staging',
+], []);
+assert_true($vRemote['errors'] === [], 'remotes valid');
+assert_true(($vRemote['server']['REMOTES'] ?? []) === ['staging' => 'https://staging.example.com', 'uat-2' => 'http://uat.example.com:8080'], 'remotes normalized, blank row dropped');
+assert_true(($vRemote['server']['TARGET'] ?? '') === 'staging', 'remote target saved');
+foreach (['https://x.com/api', 'ftp://x.com', 'https://x.com; evil', 'https://x.com:80{'] as $badUrl) {
+    $vBad = $envSsl->validate($remoteBase + ['remotes' => [['name' => 'dev', 'url' => $badUrl]]], []);
+    assert_true(isset($vBad['errors']['remotes']), 'remote url rejected: ' . $badUrl);
+}
+foreach (['local', 'a b', 'x;y', str_repeat('a', 21)] as $badName) {
+    $vBad = $envSsl->validate($remoteBase + ['remotes' => [['name' => $badName, 'url' => 'https://x.com']]], []);
+    assert_true(isset($vBad['errors']['remotes']), 'remote name rejected: ' . $badName);
+}
+$vDup = $envSsl->validate($remoteBase + ['remotes' => [['name' => 'dev', 'url' => 'https://a.com'], ['name' => 'DEV', 'url' => 'https://b.com']]], []);
+assert_true(isset($vDup['errors']['remotes']), 'duplicate remote name rejected');
+$vGone = $envSsl->validate($remoteBase + ['remotes' => [], 'target' => 'staging'], []);
+assert_true($vGone['errors'] === [] && !isset($vGone['server']['TARGET']), 'target of a removed remote falls back to local');
+$vKeepRemote = $envSsl->validate($remoteBase, ['SERVER_NAME1' => $vRemote['server']], 'SERVER_NAME1');
+assert_true(($vKeepRemote['server']['TARGET'] ?? '') === 'staging'
+    && ($vKeepRemote['server']['REMOTES']['uat-2'] ?? '') === 'http://uat.example.com:8080', 'omitted remote fields preserved');
+$vSwitch = $envSsl->validate($remoteBase + ['target' => 'uat-2'], ['SERVER_NAME1' => $vRemote['server']], 'SERVER_NAME1');
+assert_true(($vSwitch['server']['TARGET'] ?? '') === 'uat-2', 'switch target keeps stored remotes');
 
 $proj = sys_get_temp_dir() . '/mgr-ssl-ctrl-' . bin2hex(random_bytes(4));
 mkdir($proj, 0775, true);
@@ -1075,6 +1370,7 @@ file_put_contents($nginxTmp . '/requests/aaa__nginx__start.json', "{}\n");
 $nginxBusyDown = new NginxManagement($nginxTmp, '', '', $jobs);
 $nginxStatusDown = $nginxBusyDown->status();
 assert_true(($nginxStatusDown['state'] ?? '') !== 'busy', 'nginx not busy from a leftover request file');
+assert_true(is_string($nginxStatusDown['ip'] ?? null), 'nginx status carries container ip');
 @unlink($nginxTmp . '/requests/aaa__nginx__start.json');
 assert_true((glob($nginxTmp . '/requests/*.json') ?: []) === [], 'nginx request wrote no files');
 
@@ -1127,6 +1423,16 @@ try {
     assert_true(false, 'host ports require every key');
 } catch (HttpException $e) {
     assert_true($e->errorKey() === 'ports.invalid', 'host ports require every key');
+}
+// Nginx and Apache may share 80/443 (only one runs then); other services still conflict with them.
+HostPorts::save('nginx', ['http' => 80, 'https' => 443], $envFile);
+HostPorts::save('apache', ['http' => 80, 'https' => 443], $envFile);
+assert_true(HostPorts::read('apache', $envFile) === ['http' => 80, 'https' => 443], 'apache may share ports with nginx');
+try {
+    HostPorts::save('mailpit', ['smtp' => 1025, 'web' => 80], $envFile);
+    assert_true(false, 'web server port conflicts with other services');
+} catch (HttpException $e) {
+    assert_true($e->errorKey() === 'ports.conflict', 'web server port conflicts with other services');
 }
 $repoComposeDir = $repoRoot . '/compose';
 foreach (array_keys(HostPorts::MAP) as $portService) {
@@ -1588,6 +1894,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - ./scripts:/scripts:ro
       - .:/var/host-project
+      - ${SOURCE_DIR:-./server/source}:/var/www/source
 YAML);
 $rewriteScript = <<<'SH'
 host_project="$1"
@@ -1596,6 +1903,7 @@ repl=$(printf '%s' "$host_project" | sed -e 's/[\\&|]/\\&/g')
 sed \
   -e "s|- \\./|- ${repl}/|g" \
   -e "s|- \\.:|- ${repl}:|g" \
+  -e "s|:-\\./|:-${repl}/|g" \
   "$in_file"
 SH;
 $rewriteOut = [];
@@ -1606,6 +1914,7 @@ assert_true($rewriteCode === 0, 'compose path rewrite runs');
 assert_true(str_contains($rewritten, '- /opt/project/scripts:/scripts:ro'), 'compose rewrite keeps list marker for ./');
 assert_true(str_contains($rewritten, '- /opt/project:/var/host-project'), 'compose rewrite keeps list marker for .:');
 assert_true(!preg_match('/^ {6}\//m', $rewritten), 'compose rewrite does not drop the dash');
+assert_true(str_contains($rewritten, '- ${SOURCE_DIR:-/opt/project/server/source}:/var/www/source'), 'compose rewrite makes the SOURCE_DIR fallback a host path');
 $rewriteSources = array_values(array_unique(array_filter([
     dirname(__DIR__, 4) . '/scripts/php/php-controller.sh',
     '/var/host-project/scripts/php/php-controller.sh',
@@ -1615,6 +1924,139 @@ foreach ($rewriteSources as $rewriteSource) {
     $rewriteBody = (string) file_get_contents($rewriteSource);
     assert_true(str_contains($rewriteBody, 's|- \\\\./|- ${repl}/|'), basename($rewriteSource) . ' rewrite keeps list marker');
     assert_true(!str_contains($rewriteBody, 's|- \\\\./|${repl}/|'), basename($rewriteSource) . ' rewrite does not drop the dash');
+    assert_true(str_contains($rewriteBody, 's|:-\\\\./|:-${repl}/|'), basename($rewriteSource) . ' rewrite covers ${VAR:-./…} fallbacks');
 }
+
+$statsBody = [
+    'cpu_stats' => ['cpu_usage' => ['total_usage' => 3_000], 'system_cpu_usage' => 20_000, 'online_cpus' => 4],
+    'memory_stats' => ['usage' => 500, 'limit' => 2000, 'stats' => ['inactive_file' => 100]],
+];
+$first = ContainerStats::compute($statsBody, null);
+assert_true($first['stats']['cpu_percent'] === null, 'first stats poll has no cpu percent');
+assert_true($first['stats']['mem_bytes'] === 400, 'memory excludes page cache');
+assert_true($first['stats']['mem_limit'] === 2000, 'memory limit passes through');
+$second = ContainerStats::compute($statsBody, ['cpu' => 2_000, 'system' => 10_000]);
+assert_true($second['stats']['cpu_percent'] === 40.0, 'cpu percent from delta times cpus');
+
+$ini = "memory_limit = 256M\n";
+$xdebug = new PhpXdebug();
+$on = $xdebug->render($ini, true, 9003);
+assert_true(str_starts_with($on, "memory_limit = 256M\n"), 'keeps existing ini');
+assert_true(str_contains($on, 'zend_extension=xdebug'), 'enables the zend extension');
+assert_true(str_contains($on, 'xdebug.client_port=9003'), 'writes the client port');
+assert_true(str_contains($on, 'xdebug.client_host=host.docker.internal'), 'IDE on the host');
+assert_true(str_contains($on, 'xdebug.mode=debug'), 'debug mode');
+$off = $xdebug->render($on, false, 9003);
+assert_true(!str_contains($off, 'zend_extension=xdebug'), 'disable removes the block');
+assert_true(str_starts_with($off, "memory_limit = 256M\n"), 'disable keeps the rest');
+$again = $xdebug->render($on, true, 9004);
+assert_true(substr_count($again, 'manager-xdebug-begin') === 1, 'one block only');
+assert_true($xdebug->parse($again)['client_port'] === 9004, 'parse reads the port');
+$badPort = false;
+try {
+    $xdebug->render($ini, true, 9000);
+} catch (HttpException $e) {
+    $badPort = $e->errorKey() === 'xdebug.invalid_port';
+}
+assert_true($badPort, 'reject FPM port 9000');
+
+$trustRoot = sys_get_temp_dir() . '/mgr-ssl-trust-' . bin2hex(random_bytes(4));
+mkdir($trustRoot . '/runtime', 0775, true);
+$trustOut = (new SslTrust())->request($trustRoot, 'my-app', 'my-app.test');
+assert_true(str_starts_with($trustOut['url'], 'multi-php-ssl://issue?'), 'protocol url');
+assert_true(is_file($trustRoot . '/runtime/ssl.trust'), 'request file written');
+$trustRaw = json_decode((string) file_get_contents($trustRoot . '/runtime/ssl.trust'), true);
+assert_true($trustRaw['app_name'] === 'my-app' && $trustRaw['domain_name'] === 'my-app.test', 'payload');
+assert_true(hash_equals($trustRaw['token'], $trustOut['token']), 'token matches url');
+
+$siteCron = new SiteCron();
+$cronBody = $siteCron->render('abc123abc123', '/var/www/source/shop', 'php artisan schedule:run', 1);
+assert_true(str_contains($cronBody, '[program:cron_abc123abc123]'), 'program name');
+assert_true(str_contains($cronBody, 'directory=/var/www/source/shop'), 'directory');
+assert_true(str_contains($cronBody, 'php artisan schedule:run'), 'command');
+assert_true(str_contains($cronBody, 'sleep 60'), 'one minute is 60 seconds');
+assert_true(str_contains($cronBody, '; manager-cron minutes=1'), 'marker keeps the interval');
+$cronParsed = $siteCron->parse($cronBody);
+assert_true($cronParsed['minutes'] === 1 && $cronParsed['command'] === 'php artisan schedule:run', 'parse round trip');
+$badCron = false;
+try {
+    $siteCron->assertCommand('php artisan schedule:run; rm -rf /');
+} catch (HttpException $e) {
+    $badCron = $e->errorKey() === 'cron.invalid_command';
+}
+assert_true($badCron, 'reject shell separators');
+
+$health = new SiteHealth();
+assert_true($health->classifyHttp(200, 12, null)['state'] === 'up', '200 is up');
+assert_true($health->classifyHttp(500, 4, null)['state'] === 'down', '500 is down');
+assert_true($health->classifyHttp(0, 0, 'timeout')['state'] === 'error', 'transport error');
+$containers = [
+    ['name' => 'mysql_container', 'state' => 'running', 'ports' => [3306]],
+    ['name' => 'other', 'state' => 'exited', 'ports' => [5432]],
+];
+assert_true($health->conflicts($containers, 'mysql_container', [3306]) === [], 'own running container is not a conflict');
+$blocked = $health->conflicts($containers, 'postgres_container', [3306, 5432]);
+assert_true(count($blocked) === 1 && $blocked[0]['port'] === 3306 && $blocked[0]['holder'] === 'mysql_container', 'other running publisher conflicts');
+
+$dnsReject = static function (array $records): string {
+    try {
+        DnsRecords::validate($records, ['test', 'local']);
+    } catch (HttpException $e) {
+        return $e->errorKey();
+    }
+    return '';
+};
+$dnsOk = DnsRecords::validate([
+    ['name' => ' API.Partner.com ', 'target' => 'mock_container'],
+    ['name' => 'pay.partner.com', 'target' => '10.9.8.7'],
+], ['test', 'local']);
+assert_true($dnsOk[0] === ['name' => 'api.partner.com', 'target' => 'mock_container'], 'dns record normalized');
+$dnsConf = DnsRecords::render($dnsOk);
+assert_true(str_contains($dnsConf, "rewrite name exact api.partner.com. mock_container. answer auto\n"), 'dns container target renders rewrite');
+assert_true(str_contains($dnsConf, "hosts {\n    10.9.8.7 pay.partner.com\n    fallthrough\n}"), 'dns ip target renders hosts');
+assert_true(!str_contains(DnsRecords::render([]), 'hosts'), 'dns empty render has no hosts block');
+assert_true($dnsReject([['name' => 'a.com } evil {', 'target' => 'x']]) === 'dns.record.invalid_name', 'dns rejects corefile injection in name');
+assert_true($dnsReject([['name' => 'a.com', 'target' => "x\nhosts"]]) === 'dns.record.invalid_target', 'dns rejects corefile injection in target');
+assert_true($dnsReject([['name' => 'site.test', 'target' => 'x']]) === 'dns.record.site_tld', 'dns rejects site tld name');
+assert_true($dnsReject([['name' => 'a.com', 'target' => 'mock.test']]) === 'dns.record.invalid_target', 'dns rejects site domain target');
+assert_true($dnsReject([['name' => 'localhost', 'target' => 'x']]) === 'dns.record.invalid_name', 'dns rejects single label name');
+assert_true($dnsReject([['name' => 'a.com', 'target' => 'x'], ['name' => 'A.com', 'target' => 'y']]) === 'dns.record.duplicate', 'dns rejects duplicate');
+assert_true($dnsReject(array_fill(0, 201, ['name' => 'a.com', 'target' => 'x'])) === 'dns.record.too_many', 'dns caps record count');
+
+$wildDir = sys_get_temp_dir() . '/hosts-wildcard-' . bin2hex(random_bytes(4));
+mkdir($wildDir, 0775, true);
+$wildHosts = new HostsSync($wildDir);
+assert_true($wildHosts->wildcardTlds() === [] && !$wildHosts->coveredByWildcard('a.test'), 'no wildcard marker covers nothing');
+file_put_contents($wildDir . '/hosts.wildcard.json', '{"tlds":["test",""]}');
+assert_true($wildHosts->wildcardTlds() === ['test'], 'wildcard marker drops empty tlds');
+assert_true($wildHosts->coveredByWildcard('A.Test') && !$wildHosts->coveredByWildcard('a.local') && !$wildHosts->coveredByWildcard('test'), 'wildcard covers by last label only');
+$wildStates = array_column($wildHosts->listedDomains(['SERVER_NAME1' => ['DOMAIN_NAME' => 'a.test'], 'SERVER_NAME2' => ['DOMAIN_NAME' => 'b.local']], null), 'hosts_state', 'domain_name');
+assert_true($wildStates === ['a.test' => 'wildcard', 'b.local' => 'unknown'], 'wildcard domains listed as wildcard');
+
+$wildRecs = DnsRecords::validate([
+    ['name' => '*.partner.com', 'target' => 'mock_container'],
+    ['name' => '*.mock.org', 'target' => '10.9.8.7'],
+    ['name' => '*.v6.org', 'target' => 'fd00::7'],
+], ['test']);
+$wildConf = DnsRecords::render($wildRecs);
+assert_true(str_contains($wildConf, 'rewrite name regex ^(.+)\.partner\.com\.$ mock_container. answer auto'), 'dns wildcard container renders regex rewrite');
+assert_true(str_contains($wildConf, "template IN A mock.org {\n    match \"^(.+)\\.mock\\.org\\.$\"\n    answer \"{{ .Name }} 60 IN A 10.9.8.7\"\n    fallthrough\n}"), 'dns wildcard ipv4 renders A template');
+assert_true(str_contains($wildConf, "template IN AAAA mock.org {\n    match \"^(.+)\\.mock\\.org\\.$\"\n    rcode NOERROR"), 'dns wildcard ipv4 blanks AAAA');
+assert_true(str_contains($wildConf, 'IN AAAA fd00::7') && str_contains($wildConf, "template IN A v6.org {\n    match \"^(.+)\\.v6\\.org\\.$\"\n    rcode NOERROR"), 'dns wildcard ipv6 answers AAAA, blanks A');
+assert_true($dnsReject([['name' => '*.com', 'target' => 'x']]) === 'dns.record.invalid_name', 'dns rejects wildcard over a whole tld');
+assert_true($dnsReject([['name' => '*.site.test', 'target' => 'x']]) === 'dns.record.site_tld', 'dns rejects wildcard under site tld');
+assert_true($dnsReject([['name' => 'a.*.com', 'target' => 'x']]) === 'dns.record.invalid_name', 'dns rejects mid-name wildcard');
+
+$dnsCfgDir = sys_get_temp_dir() . '/dns-config-' . bin2hex(random_bytes(4));
+$dnsCfg = new DnsConfig($dnsCfgDir);
+$dnsCustom = $dnsCfg->syncSites(['a.test', 'shop.posapp', 'foo.com', 'bad domain', 'nodot'], ['test', 'local']);
+assert_true($dnsCustom === ['shop.posapp', 'foo.com'], 'dns sites: only valid custom-tld domains');
+assert_true($dnsCfg->customSiteDomains() === ['shop.posapp', 'foo.com'], 'dns sites: read back');
+assert_true(str_contains((string) file_get_contents($dnsCfgDir . '/coredns/sites.conf'), "rewrite name exact foo.com. nginx_container. answer auto\n"), 'dns sites: exact rule, not whole tld');
+assert_true(!$dnsCfg->queryLog(), 'dns query log off by default');
+$dnsCfg->setQueryLog(true);
+assert_true($dnsCfg->queryLog(), 'dns query log on');
+$dnsCfg->setQueryLog(false);
+assert_true(!$dnsCfg->queryLog(), 'dns query log off again');
 
 echo "All checks passed\n";

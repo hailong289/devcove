@@ -59,7 +59,7 @@ final class NginxManagement
             ComposeEnv::set(['NGINX_SCALE' => '1'], $env);
         }
 
-        return [...$status, ...$this->ports()];
+        return [...$status, ...$this->ports(), 'ip' => DockerLiveState::ipFor('nginx_container')];
     }
 
     /** @return array{http_port: int, https_port: int} */

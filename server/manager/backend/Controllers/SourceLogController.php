@@ -17,6 +17,11 @@ final class SourceLogController extends Controller
         ]);
     }
 
+    public function detect(Request $request, array $params = []): Response
+    {
+        return Response::json((new SourceLogs())->detectFolder((string) $request->queryParam('folder', '')));
+    }
+
     public function show(Request $request, array $params = []): Response
     {
         $key = (string) ($params['key'] ?? '');

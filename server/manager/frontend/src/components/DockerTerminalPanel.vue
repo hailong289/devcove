@@ -3,22 +3,31 @@ import { FitAddon } from '@xterm/addon-fit'
 import { SearchAddon } from '@xterm/addon-search'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
-import { onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch } from 'vue'
 import { apiRelativeUrl, apiSend } from '../api'
 import { useManager } from '../composables/useManager'
 import { terminalThemeFromDocument } from '../lib/monaco'
+import ArtisanPanel from './ArtisanPanel.vue'
+import {
+  PRESET_TERMINAL_COMMANDS,
+  loadCustomTerminalCommands,
+  saveCustomTerminalCommands,
+} from '../lib/terminalCommands'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import Tag from 'primevue/tag'
+import Textarea from 'primevue/textarea'
 
 const props = defineProps({
   serverKey: { type: String, required: true },
   title: { type: String, default: '' },
   page: { type: Boolean, default: false },
+  // Typed once the shell is up (e.g. the git clone after adding a site).
+  initialCommand: { type: String, default: '' },
 })
 
-const emit = defineEmits(['close'])
-const { showToast, translateApiError } = useManager()
+const emit = defineEmits(['close', 'status'])
+const { data, showToast, translateApiError } = useManager()
 
 const panelEl = ref(null)
 const hostEl = ref(null)
@@ -29,6 +38,29 @@ const cwdLabel = ref('')
 const searchQuery = ref('')
 const resultIndex = ref(-1)
 const resultCount = ref(0)
+const customCommands = ref(loadCustomTerminalCommands())
+// Artisan presets only make sense on a Laravel project.
+const presetCommands = computed(() =>
+  data.servers?.[props.serverKey]?.has_artisan ? PRESET_TERMINAL_COMMANDS : PRESET_TERMINAL_COMMANDS.filter((cmd) => !cmd.startsWith('php artisan')),
+)
+const newCommand = ref('')
+const scriptOpen = ref(false)
+const scriptText = ref('')
+const scriptSending = ref(false)
+// Mounted on first open, then only hidden, so the command list and the form survive toggling.
+const artisanOpen = ref(false)
+const artisanSeen = ref(false)
+
+function toggleArtisan() {
+  artisanOpen.value = !artisanOpen.value
+  artisanSeen.value = true
+  if (artisanOpen.value) scriptOpen.value = false
+}
+
+function runArtisan(cmd) {
+  artisanOpen.value = false
+  runCommand(cmd)
+}
 let term = null
 let fitAddon = null
 let searchAddon = null
@@ -52,6 +84,9 @@ let inputInFlight = null
 let eventSource = null
 let writeQueue = []
 let writeFrame = 0
+
+// The terminal page shows the connection state in its own header row.
+watch(status, (value) => emit('status', value), { immediate: true })
 
 function statusSeverity() {
   if (status.value === 'ready') return 'success'
@@ -192,7 +227,10 @@ function flushWriteQueue() {
     at += chunk.length
   }
   writeQueue = []
-  term.write(merged)
+  const followOutput = term.buffer.active.viewportY >= term.buffer.active.baseY
+  term.write(merged, () => {
+    if (followOutput) term?.scrollToBottom()
+  })
 }
 
 function queueTerminalWrite(bytes) {
@@ -357,6 +395,70 @@ async function flushInput() {
   if (inputBuf) queueInput('')
 }
 
+// Long commands go to a file in the container and are sourced, so the shell's line limit never applies.
+async function runAsScript(script) {
+  const { path } = await apiSend('POST', `/api/terminal/sessions/${sessionId.value}/script`, { script })
+  runQuickCommand(`. ${path}`)
+}
+
+async function runScript() {
+  if (status.value !== 'ready' || !scriptText.value.trim() || scriptSending.value) return
+  scriptSending.value = true
+  try {
+    await runAsScript(scriptText.value)
+    scriptOpen.value = false
+  } catch (err) {
+    showToast('failure', translateApiError(err))
+  } finally {
+    scriptSending.value = false
+  }
+}
+
+// Commands handed in from other pages (?run=); held until the shell is ready.
+let pendingCommand = props.initialCommand
+function runCommand(cmd) {
+  if (!cmd) return
+  if (status.value !== 'ready') {
+    pendingCommand = cmd
+    return
+  }
+  if (cmd.length < 1000 && !cmd.includes('\n')) {
+    runQuickCommand(cmd)
+    return
+  }
+  runAsScript(cmd).catch((err) => showToast('failure', translateApiError(err)))
+}
+
+defineExpose({ runCommand })
+
+function onScriptKeydown(ev) {
+  if ((ev.metaKey || ev.ctrlKey) && ev.key === 'Enter') {
+    ev.preventDefault()
+    runScript()
+  }
+}
+
+// Ctrl+U clears whatever is half-typed so the command runs alone.
+function runQuickCommand(cmd) {
+  if (status.value !== 'ready') return
+  term?.scrollToBottom()
+  queueInput(`\x15${cmd}\r`)
+  term?.focus()
+}
+
+function addCustomCommand() {
+  const cmd = newCommand.value.trim()
+  newCommand.value = ''
+  if (!cmd || customCommands.value.includes(cmd)) return
+  customCommands.value = [...customCommands.value, cmd]
+  saveCustomTerminalCommands(customCommands.value)
+}
+
+function removeCustomCommand(cmd) {
+  customCommands.value = customCommands.value.filter((entry) => entry !== cmd)
+  saveCustomTerminalCommands(customCommands.value)
+}
+
 function queueInput(data) {
   if (data) inputBuf += data
   if (!inputBuf) return
@@ -450,6 +552,12 @@ onMounted(async () => {
     })
     fitAddon = new FitAddon()
     searchAddon = new SearchAddon()
+    // busybox `clear` sends only ESC[H ESC[J (no ESC[3J), so the scrollback survived it.
+    term.parser.registerCsiHandler({ final: 'J' }, (params) => {
+      const buf = term.buffer.active
+      if (!params[0] && buf.type === 'normal' && buf.cursorX === 0 && buf.cursorY === 0) term.write('\x1b[3J')
+      return false
+    })
     term.loadAddon(fitAddon)
     term.loadAddon(searchAddon)
     searchAddon.onDidChangeResults(({ resultIndex: index, resultCount: count }) => {
@@ -479,6 +587,9 @@ onMounted(async () => {
     })
     await sendResize()
     startOutputStream()
+    const first = pendingCommand
+    pendingCommand = ''
+    runCommand(first)
   } catch (err) {
     status.value = 'error'
     showToast('failure', translateApiError(err))
@@ -522,7 +633,7 @@ onBeforeUnmount(() => {
         </p>
       </div>
       <div class="terminal-panel-actions">
-        <Tag v-if="status !== 'ready'" :severity="statusSeverity()" :value="$t(statusLabelKey())" />
+        <Tag v-if="!page && status !== 'ready'" :severity="statusSeverity()" :value="$t(statusLabelKey())" />
         <Button
           v-if="!page"
           type="button"
@@ -535,51 +646,159 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <div class="terminal-screen">
-      <form class="terminal-search" @submit.prevent>
-        <InputText
-          ref="searchInputEl"
-          v-model="searchQuery"
-          class="terminal-search-input"
-          type="search"
-          :placeholder="$t('terminal.search_placeholder')"
+      <div class="terminal-toolbar">
+        <div class="terminal-tools">
+          <Button
+            v-if="data.servers?.[serverKey]?.has_artisan"
+            type="button"
+            icon="pi pi-list"
+            label="Artisan"
+            severity="secondary"
+            :text="!artisanOpen"
+            size="small"
+            :aria-expanded="artisanOpen"
+            :disabled="status !== 'ready'"
+            @click="toggleArtisan"
+          />
+          <Button
+            type="button"
+            icon="pi pi-align-left"
+            :label="$t('terminal.script_toggle')"
+            severity="secondary"
+            :text="!scriptOpen"
+            size="small"
+            :aria-expanded="scriptOpen"
+            :disabled="status !== 'ready'"
+            @click="scriptOpen = !scriptOpen; artisanOpen = false"
+          />
+        </div>
+        <form class="terminal-search" @submit.prevent>
+          <InputText
+            ref="searchInputEl"
+            v-model="searchQuery"
+            class="terminal-search-input"
+            type="search"
+            :placeholder="$t('terminal.search_placeholder')"
+            autocomplete="off"
+            @keydown="onSearchKeydown"
+          />
+          <span
+            v-if="searchQuery"
+            class="terminal-search-count"
+            :class="{ 'is-empty': resultCount === 0 }"
+          >{{
+            resultCount === 0
+              ? $t('terminal.search_none')
+              : resultIndex >= 0
+                ? `${resultIndex + 1}/${resultCount}`
+                : String(resultCount)
+          }}</span>
+          <Button
+            type="button"
+            icon="pi pi-chevron-up"
+            severity="secondary"
+            text
+            rounded
+            size="small"
+            :disabled="!searchQuery"
+            :aria-label="$t('terminal.search_prev')"
+            :title="$t('terminal.search_prev')"
+            @click="runSearch('previous')"
+          />
+          <Button
+            type="button"
+            icon="pi pi-chevron-down"
+            severity="secondary"
+            text
+            rounded
+            size="small"
+            :disabled="!searchQuery"
+            :aria-label="$t('terminal.search_next')"
+            :title="$t('terminal.search_next')"
+            @click="runSearch('next')"
+          />
+        </form>
+      </div>
+      <div class="terminal-quick" :aria-label="$t('terminal.quick_label')">
+        <Button
+          v-for="cmd in presetCommands"
+          :key="`preset:${cmd}`"
+          type="button"
+          class="terminal-quick-cmd"
+          :label="cmd"
+          severity="secondary"
+          outlined
+          size="small"
+          :disabled="status !== 'ready'"
+          @click="runQuickCommand(cmd)"
+        />
+        <span v-for="cmd in customCommands" :key="`custom:${cmd}`" class="terminal-quick-custom">
+          <Button
+            type="button"
+            class="terminal-quick-cmd"
+            :label="cmd"
+            size="small"
+            outlined
+            :disabled="status !== 'ready'"
+            @click="runQuickCommand(cmd)"
+          />
+          <Button
+            type="button"
+            icon="pi pi-times"
+            severity="secondary"
+            text
+            rounded
+            size="small"
+            :aria-label="$t('terminal.quick_remove', { cmd })"
+            :title="$t('terminal.quick_remove', { cmd })"
+            @click="removeCustomCommand(cmd)"
+          />
+        </span>
+        <form class="terminal-quick-add" @submit.prevent="addCustomCommand">
+          <InputText
+            v-model="newCommand"
+            class="terminal-quick-input"
+            size="small"
+            :placeholder="$t('terminal.quick_add_placeholder')"
+            :aria-label="$t('terminal.quick_add_placeholder')"
+            autocomplete="off"
+          />
+          <Button
+            type="submit"
+            icon="pi pi-plus"
+            severity="secondary"
+            text
+            rounded
+            size="small"
+            :disabled="!newCommand.trim()"
+            :aria-label="$t('terminal.quick_add')"
+            :title="$t('terminal.quick_add')"
+          />
+        </form>
+      </div>
+      <ArtisanPanel v-if="artisanSeen" v-show="artisanOpen" :server-key="serverKey" @run="runArtisan" />
+      <form v-if="scriptOpen" class="terminal-script" @submit.prevent="runScript">
+        <Textarea
+          v-model="scriptText"
+          class="terminal-script-input"
+          rows="6"
+          spellcheck="false"
           autocomplete="off"
-          @keydown="onSearchKeydown"
+          :placeholder="$t('terminal.script_placeholder')"
+          :aria-label="$t('terminal.script_toggle')"
+          @keydown="onScriptKeydown"
         />
-        <span
-          v-if="searchQuery"
-          class="terminal-search-count"
-          :class="{ 'is-empty': resultCount === 0 }"
-        >{{
-          resultCount === 0
-            ? $t('terminal.search_none')
-            : resultIndex >= 0
-              ? `${resultIndex + 1}/${resultCount}`
-              : String(resultCount)
-        }}</span>
-        <Button
-          type="button"
-          icon="pi pi-chevron-up"
-          severity="secondary"
-          text
-          rounded
-          size="small"
-          :disabled="!searchQuery"
-          :aria-label="$t('terminal.search_prev')"
-          :title="$t('terminal.search_prev')"
-          @click="runSearch('previous')"
-        />
-        <Button
-          type="button"
-          icon="pi pi-chevron-down"
-          severity="secondary"
-          text
-          rounded
-          size="small"
-          :disabled="!searchQuery"
-          :aria-label="$t('terminal.search_next')"
-          :title="$t('terminal.search_next')"
-          @click="runSearch('next')"
-        />
+        <div class="terminal-script-actions">
+          <small>{{ $t('terminal.script_hint') }}</small>
+          <Button
+            type="submit"
+            icon="pi pi-play"
+            :label="$t('terminal.script_run')"
+            size="small"
+            :loading="scriptSending"
+            :disabled="status !== 'ready' || !scriptText.trim()"
+          />
+        </div>
       </form>
       <div ref="hostEl" class="terminal-host" lang="en" />
     </div>

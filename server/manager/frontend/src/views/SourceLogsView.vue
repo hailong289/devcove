@@ -5,13 +5,13 @@ import { useI18n } from 'vue-i18n'
 import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
-import Tag from 'primevue/tag'
+import SelectButton from 'primevue/selectbutton'
 import ToggleSwitch from 'primevue/toggleswitch'
 import { apiGet, apiRelativeUrl, apiSend } from '../api'
 import { useManager } from '../composables/useManager'
 import { confirmDialog } from '../lib/confirm'
 import { FRAMEWORK_PRESETS, LOG_PRESETS } from '../lib/frameworkPaths'
-import { highlightLog } from '../lib/logHighlight'
+import { appendLog, filterLog, highlightLog } from '../lib/logHighlight'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -34,6 +34,7 @@ const logPathDraft = ref('')
 const fieldErrors = ref({})
 const logPre = ref(null)
 const expanded = ref(false)
+const configOpen = ref(false)
 /** @type {EventSource|null} */
 let followSource = null
 
@@ -54,15 +55,24 @@ const customPath = computed(() =>
     .replace(/^\/+|\/+$/g, ''),
 )
 
-const pageSubtitle = computed(() => {
-  const item = source.value
-  if (!item) return ''
-  return [item.app_name, item.domain_name].filter(Boolean).join(' · ')
-})
+// Level and text filters work on the loaded tail; editing always shows the whole file.
+const levelFilter = ref('all')
+const logQuery = ref('')
+const levelOptions = computed(() => [
+  { value: 'all', label: t('source_logs.level_all') },
+  { value: 'warning', label: t('source_logs.level_warning') },
+  { value: 'error', label: t('source_logs.level_error') },
+])
+const filtered = computed(() =>
+  log.value?.available && log.value.content ? filterLog(log.value.content, { level: levelFilter.value, query: logQuery.value }) : null,
+)
+const filtering = computed(() => levelFilter.value !== 'all' || logQuery.value.trim() !== '')
 
 const logHtml = computed(() => {
   if (log.value?.available) {
-    return log.value.content ? highlightLog(log.value.content) : highlightLog(t('source_logs.log_empty'))
+    if (!log.value.content) return highlightLog(t('source_logs.log_empty'))
+    if (filtering.value && !filtered.value.shown) return highlightLog(t('source_logs.filter_empty'))
+    return highlightLog(filtering.value ? filtered.value.text : log.value.content)
   }
   if (selectedFile.value) return highlightLog(t('source_logs.missing'))
   return highlightLog(t('source_logs.unset'))
@@ -77,10 +87,6 @@ const resolvedPreview = computed(() => {
   const path = relative || presetPath.value
   return path ? `${project}/${path}` : ''
 })
-
-function goHome() {
-  router.push({ name: 'home' })
-}
 
 function formatSize(bytes) {
   const size = Number(bytes) || 0
@@ -108,6 +114,7 @@ function applyFieldErrors(error) {
     if (item?.key) next[name] = t(item.key, item.parameters || {})
   }
   fieldErrors.value = next
+  if (Object.keys(next).length) configOpen.value = true
   return Object.keys(next).length > 0
 }
 
@@ -120,7 +127,7 @@ function stopFollow() {
 
 function applyFollow(payload, mode) {
   const prev = log.value || { available: true, content: '', updated_at: '', size: 0 }
-  const content = mode === 'append' ? `${prev.content || ''}${payload.content || ''}` : payload.content || ''
+  const content = mode === 'append' ? appendLog(prev.content, payload.content) : payload.content || ''
   log.value = {
     available: true,
     content,
@@ -181,6 +188,8 @@ async function openSource(next, { resetDraft = false, preferredFile = '' } = {})
     frameworkDraft.value = next.framework || 'custom'
     logPathDraft.value = next.log_path || ''
     fieldErrors.value = {}
+    // Open the folder form only when there is no log to show yet.
+    configOpen.value = next.kind === 'unset' || next.kind === 'missing'
     followLogs.value = false
     stopFollow()
     stopEditing()
@@ -191,25 +200,43 @@ async function openSource(next, { resetDraft = false, preferredFile = '' } = {})
   if (nextFile) await loadLog()
 }
 
+// One Log page for every site: the URL holds the chosen site, the last one is remembered for the bare /logs.
+const LAST_SITE_KEY = 'manager-log-site'
+const sources = ref([])
+const siteOptions = computed(() =>
+  sources.value.map((item) => ({
+    value: item.key,
+    label: [item.app_name, item.domain_name].filter(Boolean).join(' · ') || item.key,
+  })),
+)
+
+function pickSite(key) {
+  if (key && key !== serverKey.value) router.replace({ name: 'logs', params: { serverKey: key } })
+}
+
 async function loadSource() {
   const key = serverKey.value
-  if (!/^SERVER_NAME\d+$/.test(key)) {
-    showToast('failure', t('source_logs.not_found'))
-    goHome()
-    return
-  }
   loading.value = true
   source.value = null
   log.value = null
   selectedFile.value = ''
   try {
     const result = await apiGet('/api/sources/logs')
-    const found = (result.sources || []).find((item) => item.key === key)
+    sources.value = result.sources || []
+    const found = sources.value.find((item) => item.key === key)
     if (!found) {
-      showToast('failure', t('source_logs.not_found'))
-      goHome()
+      let last = ''
+      try {
+        last = localStorage.getItem(LAST_SITE_KEY) || ''
+      } catch (_) {}
+      const fallback = sources.value.find((item) => item.key === last) || sources.value[0]
+      if (key) showToast('failure', t('source_logs.not_found'))
+      if (fallback) router.replace({ name: 'logs', params: { serverKey: fallback.key } })
       return
     }
+    try {
+      localStorage.setItem(LAST_SITE_KEY, key)
+    } catch (_) {}
     await openSource(found, { resetDraft: true })
   } catch (error) {
     showToast('failure', translateApiError(error))
@@ -436,23 +463,20 @@ onUnmounted(() => {
 <template>
   <section class="panel source-logs-page" data-tour="source-logs-panel">
     <div class="panel-heading nginx-heading">
-      <div class="php-detail-heading">
-        <Button
-          type="button"
-          class="icon-back"
-          icon="pi pi-arrow-left"
-          severity="secondary"
-          text
-          rounded
-          :aria-label="t('source_logs.back')"
-          :title="t('source_logs.back')"
-          @click="goHome"
+      <div class="source-logs-heading">
+        <h2>{{ t('nav.logs') }}</h2>
+        <Select
+          :model-value="serverKey || null"
+          :options="siteOptions"
+          option-label="label"
+          option-value="value"
+          filter
+          :filter-placeholder="t('source_logs.site_search')"
+          :placeholder="t('source_logs.site_pick')"
+          :aria-label="t('source_logs.site')"
+          class="source-logs-site"
+          @update:model-value="pickSite"
         />
-        <div>
-          <h2>{{ t('source_logs.title') }}</h2>
-          <p v-if="pageSubtitle">{{ pageSubtitle }}</p>
-          <p v-else class="status-line">{{ t('source_logs.hint') }}</p>
-        </div>
       </div>
       <div v-if="source" class="panel-heading-actions">
         <label class="follow-toggle" for="source-follow-logs">
@@ -487,32 +511,57 @@ onUnmounted(() => {
 
     <div class="panel-body">
       <div v-if="loading && !source" class="nginx-tab-pad">{{ t('loading') }}</div>
+      <p v-else-if="!sources.length" class="status-line">{{ t('source_logs.no_sites') }}</p>
       <template v-else-if="source">
-        <div class="nginx-template-title source-log-tags">
-          <Tag :value="t(`form.framework_${source.framework}`)" severity="secondary" rounded />
-          <span v-if="!source.framework_stored" class="nginx-template-meta">
-            {{ t('source_logs.detected') }}
+        <!-- One summary line; the framework/path form only opens on demand so the log gets the space. -->
+        <div class="source-log-folder">
+          <span class="source-log-folder-label">{{ t('source_logs.folder') }}</span>
+          <code v-if="resolvedPreview">{{ resolvedPreview }}</code>
+          <span v-else class="nginx-template-meta">{{ t('source_logs.path_unset') }}</span>
+          <span class="source-log-folder-note">
+            {{ t(`form.framework_${source.framework}`) }}<template v-if="!source.framework_stored"> ({{ t('source_logs.detected') }})</template>
+            · {{ source.log_path ? t('source_logs.custom_short') : t('source_logs.default_short') }}
           </span>
+          <Button
+            type="button"
+            class="source-log-folder-toggle"
+            size="small"
+            severity="secondary"
+            text
+            icon="pi pi-cog"
+            :label="t('source_logs.change_folder')"
+            :aria-expanded="configOpen ? 'true' : 'false'"
+            aria-controls="source-log-config"
+            @click="configOpen = !configOpen"
+          />
         </div>
 
-        <div class="source-log-config">
-          <label>{{ t('source_logs.framework') }}</label>
-          <Select
-            v-model="frameworkDraft"
-            :options="frameworkOptions"
-            option-label="label"
-            option-value="value"
-            fluid
-          />
-          <small v-if="fieldErrors.framework" class="p-error">{{ fieldErrors.framework }}</small>
-
-          <label>{{ t('source_logs.path') }}</label>
-          <InputText
-            v-model="logPathDraft"
-            :placeholder="t('source_logs.path_placeholder')"
-            autocomplete="off"
-            fluid
-          />
+        <div v-show="configOpen" id="source-log-config" class="source-log-config">
+          <div class="source-log-config-fields">
+            <div>
+              <label for="source-log-framework">{{ t('source_logs.framework') }}</label>
+              <Select
+                v-model="frameworkDraft"
+                input-id="source-log-framework"
+                :options="frameworkOptions"
+                option-label="label"
+                option-value="value"
+                fluid
+              />
+              <small v-if="fieldErrors.framework" class="p-error">{{ fieldErrors.framework }}</small>
+            </div>
+            <div>
+              <label for="source-log-path">{{ t('source_logs.path') }}</label>
+              <InputText
+                id="source-log-path"
+                v-model="logPathDraft"
+                :placeholder="presetPath || t('source_logs.path_placeholder')"
+                autocomplete="off"
+                fluid
+              />
+              <small v-if="fieldErrors.log_path" class="p-error">{{ fieldErrors.log_path }}</small>
+            </div>
+          </div>
           <p class="form-path-hint">
             {{
               presetPath
@@ -520,7 +569,6 @@ onUnmounted(() => {
                 : t('source_logs.preset_none')
             }}
           </p>
-          <small v-if="fieldErrors.log_path" class="p-error">{{ fieldErrors.log_path }}</small>
           <div class="source-log-config-actions">
             <Button
               type="button"
@@ -541,21 +589,6 @@ onUnmounted(() => {
               @click="useDefaultPath"
             />
           </div>
-        </div>
-
-        <div class="source-log-folder">
-          <span class="source-log-folder-label">{{ t('source_logs.folder') }}</span>
-          <code v-if="resolvedPreview">{{ resolvedPreview }}</code>
-          <span v-else class="nginx-template-meta">{{ t('source_logs.path_unset') }}</span>
-          <span class="source-log-folder-note">
-            {{
-              customPath
-                ? t('source_logs.using_custom')
-                : presetPath
-                  ? t('source_logs.using_default')
-                  : t('source_logs.preset_none')
-            }}
-          </span>
         </div>
 
         <p v-if="source.kind === 'unset'" class="status-line">{{ t('source_logs.unset') }}</p>
@@ -593,6 +626,31 @@ onUnmounted(() => {
           <div class="source-log-viewer" :class="{ 'is-expanded': expanded }">
             <div class="source-log-viewer-actions">
               <span v-if="expanded" class="source-log-viewer-file">{{ selectedFile }}</span>
+              <template v-if="!editing">
+                <SelectButton
+                  v-model="levelFilter"
+                  :options="levelOptions"
+                  option-label="label"
+                  option-value="value"
+                  :allow-empty="false"
+                  size="small"
+                  :aria-label="t('source_logs.level_label')"
+                />
+                <span class="source-log-search">
+                  <i class="pi pi-search" aria-hidden="true" />
+                  <InputText
+                    v-model="logQuery"
+                    type="search"
+                    size="small"
+                    :placeholder="t('source_logs.search')"
+                    :aria-label="t('source_logs.search')"
+                    autocomplete="off"
+                  />
+                </span>
+                <span v-if="filtering && filtered" class="source-log-filter-count" aria-live="polite">
+                  {{ t('source_logs.filter_count', { shown: filtered.shown, total: filtered.total }) }}
+                </span>
+              </template>
               <Button
                 v-if="!editing"
                 type="button"

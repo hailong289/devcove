@@ -4,3 +4,24 @@
 /server/manager/frontend/node_modules
 /server/manager/frontend/.vite
 /server/manager/public
+
+# Desktop app (Tauri target + node_modules can be multi-GB) and non-build artifacts.
+/desktop
+/.git
+/.github
+/.idea
+/.cursor
+/.superpowers
+/.docker-remote
+/docs
+/tests
+/logs
+/mysql
+/postgres
+/runtime
+/php-controller-runtime
+/nginx/logs
+/nginx/ssl
+/nginx/templates
+/env.json
+/.env

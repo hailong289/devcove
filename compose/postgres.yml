@@ -1,10 +1,11 @@
 services:
   postgres:
-    image: long301001/multi-php-docker:postgres
+    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:postgres
+    pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
     profiles: ["postgres"]
     build:
-      context: .
-      dockerfile: ./docker_files/postgres.Dockerfile
+      context: ./docker_files
+      dockerfile: postgres.Dockerfile
     container_name: postgres_container
     environment:
       POSTGRES_USER: postgres
@@ -15,6 +16,7 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ./postgres/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+      - ./server/backups:/backups
     command: ["postgres", "-c", "include=/etc/postgresql/postgresql.conf"]
     networks:
       - app-network
@@ -23,7 +25,3 @@ volumes:
   postgres-data:
     driver: local
     name: postgres-data
-
-networks:
-  app-network:
-    driver: bridge

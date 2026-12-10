@@ -19,6 +19,53 @@ export const LOG_PRESETS = {
   custom: '',
 }
 
+/** Shell command that scaffolds a new project in the (empty) current directory. */
+const CREATE_COMMANDS_BASE = {
+  laravel: 'composer create-project --no-interaction laravel/laravel .',
+  symfony: 'composer create-project --no-interaction symfony/skeleton .',
+  wordpress: 'curl -fsSL https://wordpress.org/latest.tar.gz | tar xz --strip-components=1',
+  codeigniter: 'composer create-project --no-interaction codeigniter4/appstarter .',
+  yii: 'composer create-project --no-interaction yiisoft/yii2-app-basic .',
+  cakephp: 'composer create-project --no-interaction cakephp/app .',
+  slim: 'composer create-project --no-interaction slim/slim-skeleton .',
+  drupal: 'composer create-project --no-interaction drupal/recommended-project .',
+}
+
+const RUNTIME_DIRS = {
+  laravel: ['storage', 'bootstrap/cache', 'database'],
+  symfony: ['var'],
+  wordpress: ['wp-content/uploads'],
+  codeigniter: ['writable'],
+  yii: ['runtime', 'web/assets'],
+  cakephp: ['tmp', 'logs'],
+  slim: ['var'],
+  drupal: ['web/sites/default/files'],
+}
+
+const PREPARE_RUNTIME_DIRS = {
+  laravel: 'mkdir -p storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache database && touch database/database.sqlite',
+  symfony: 'mkdir -p var/cache var/log',
+  wordpress: 'mkdir -p wp-content/uploads',
+  codeigniter: 'mkdir -p writable/cache writable/logs writable/session writable/uploads',
+  yii: 'mkdir -p runtime web/assets',
+  cakephp: 'mkdir -p tmp/cache/models tmp/cache/persistent tmp/cache/views logs',
+  slim: 'mkdir -p var',
+  drupal: 'mkdir -p web/sites/default/files',
+}
+
+function grantRuntimePermissions(directories) {
+  const list = directories.join(' ')
+  return `for dir in ${list}; do if [ -d "$dir" ]; then chown -R www-data:www-data "$dir" 2>/dev/null || true; chmod -R a+rwX "$dir" || exit 1; fi; done`
+}
+
+export const CREATE_COMMANDS = Object.fromEntries(
+  Object.entries(CREATE_COMMANDS_BASE).map(([framework, command]) => {
+    const prepare = PREPARE_RUNTIME_DIRS[framework]
+    const permissions = grantRuntimePermissions(RUNTIME_DIRS[framework] || [])
+    return [framework, [command, prepare, permissions].filter(Boolean).join(' && ')]
+  }),
+)
+
 /** @type {FrameworkPreset[]} */
 export const FRAMEWORK_PRESETS = [
   { id: 'laravel', suffix: '/public' },

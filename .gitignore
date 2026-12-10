@@ -1,5 +1,7 @@
 /nginx/templates
 /nginx/logs
+/apache/sites
+/apache/logs
 /nginx/ssl/*
 !/nginx/ssl/.gitkeep
 /logs/
@@ -8,6 +10,7 @@
 *.log
 /.ai/
 /env.json
+/access.json
 /.env
 /scripts/macos/
 *.app/
@@ -27,6 +30,8 @@
 # Bỏ qua source project local, giữ cấu trúc thư mục source chung
 /server/source/*/
 !/server/source/.gitkeep
+/server/backups/*
+!/server/backups/.gitkeep
 
 
 # Manager frontend (Vite)
@@ -42,3 +47,6 @@
 # Local agent brainstorming / plans (do not commit)
 .superpowers/
 docs/superpowers/
+
+# Rust Cargo workspace build artifacts
+/target/
