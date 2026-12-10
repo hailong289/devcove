@@ -516,6 +516,15 @@ try {
 
 $parsedImage = ComposeFileParser::services("services:\n  mysql:\n    image: mysql:8.4\n");
 assert_true(($parsedImage[0]['image'] ?? '') === 'mysql:8.4', 'compose parser image field');
+$parsedInterpolated = ComposeFileParser::services("services:\n  mysql:\n    image: \${DEVCOVE_IMAGE_REPO:-long301001/devcove}:mysql\n");
+assert_true(($parsedInterpolated[0]['image'] ?? '') === 'long301001/devcove:mysql', 'compose parser interpolates image default');
+$envTmp = sys_get_temp_dir() . '/mpd-interp-' . uniqid('', true) . '.env';
+file_put_contents($envTmp, "DEVCOVE_IMAGE_REPO=multi-php-local\n");
+assert_true(
+    ComposeFileParser::interpolateEnv('${DEVCOVE_IMAGE_REPO:-long301001/devcove}:mysql', $envTmp) === 'multi-php-local:mysql',
+    'compose parser interpolates image from .env',
+);
+@unlink($envTmp);
 $infraTargets = InfraRuntime::targets();
 assert_true(array_key_exists('image', $infraTargets['mysql'] ?? []), 'infra targets image key');
 assert_true(array_key_exists('image_present', $infraTargets['mysql'] ?? []), 'infra targets image_present key');

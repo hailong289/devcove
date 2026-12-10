@@ -72,10 +72,39 @@ final class ComposeFileParser
     private static function imageFromBlock(string $block): ?string
     {
         if (preg_match('/^\s{4}image:\s*([^\s#]+)/m', $block, $m)) {
-            return trim($m[1], " \t\"'");
+            $raw = trim($m[1], " \t\"'");
+
+            return self::interpolateEnv($raw);
         }
 
         return null;
+    }
+
+    /** Resolves `${VAR:-default}` references against project `.env` (or environment). */
+    public static function interpolateEnv(string $value, ?string $envPath = null): string
+    {
+        if (!str_contains($value, '${')) {
+            return $value;
+        }
+
+        return (string) preg_replace_callback(
+            '/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/',
+            static function (array $m) use ($envPath): string {
+                $key = $m[1];
+                $default = $m[2] ?? '';
+                $fromFile = \Manager\Support\ComposeEnv::get($key, $envPath);
+                if ($fromFile !== null && $fromFile !== '') {
+                    return $fromFile;
+                }
+                $fromEnv = getenv($key);
+                if (is_string($fromEnv) && $fromEnv !== '') {
+                    return $fromEnv;
+                }
+
+                return $default;
+            },
+            $value,
+        );
     }
 
     /** Dockerfile path relative to the compose project root, or null without build:. */
