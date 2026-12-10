@@ -44,13 +44,17 @@ function render() {
   else if (s.manager === 'other')
     setRow('manager', 'bad', s.port_owner ? t('manager.port_busy_by', { owner: s.port_owner }) : t('manager.port_busy'))
   else if (running === 'restart') setRow('manager', 'wait', t('manager.starting'))
+  else if (running === 'pull') setRow('manager', 'wait', t('manager.pulling'))
   else if (running === 'up' || running === 'build') setRow('manager', 'wait', t(running === 'build' ? 'manager.building' : 'manager.starting'))
   else setRow('manager', 'off', t(s.docker_running ? 'manager.off' : 'manager.off_need_docker'))
   const canStart = s.docker_running && s.manager === 'closed'
+  const canPull = s.docker_running && (s.manager === 'closed' || s.manager === 'manager')
   $('up-btn').hidden = !canStart
   $('build-btn').hidden = !canStart
+  $('pull-btn').hidden = !canPull
   $('up-btn').disabled = busy
   $('build-btn').disabled = busy
+  $('pull-btn').disabled = busy
   $('restart-btn').hidden = s.manager !== 'manager'
   $('restart-btn').disabled = busy
   $('change-dir').disabled = busy
@@ -276,6 +280,7 @@ $('docker-open').addEventListener('click', async () => {
   }
 })
 $('up-btn').addEventListener('click', () => run(['up']))
+$('pull-btn').addEventListener('click', () => run(['pull', 'up']))
 $('build-btn').addEventListener('click', () => run(['build', 'up']))
 $('restart-btn').addEventListener('click', () => run(['restart']))
 $('follow-stop').addEventListener('click', stopFollowing)

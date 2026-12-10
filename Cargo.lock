@@ -2334,6 +2334,7 @@ dependencies = [
 name = "multi-php-desktop"
 version = "0.1.0"
 dependencies = [
+ "devcove-core",
  "serde",
  "serde_json",
  "tauri",

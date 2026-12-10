@@ -1,9 +1,9 @@
 // Hide the console window on Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod docker;
-mod stack;
 mod tray;
+
+use devcove_core::{docker, stack};
 
 use std::path::PathBuf;
 use std::process::Child;
@@ -77,8 +77,10 @@ fn install_stack(app: &AppHandle, source: &std::path::Path) -> Result<(), String
     let bundled = app.path().resource_dir().map_err(|e| e.to_string())?.join("stack");
     let target = stack::stack_dir().ok_or("no home dir")?;
     stack::install(&bundled, &target).map_err(|e| format!("stack_install_failed|{e}"))?;
-    // Fixed project name: the stack dir's own name ("stack") would be a poor compose project name.
-    stack::set_env(&target, &[("SOURCE_DIR", &stack::env_path(source)), ("COMPOSE_PROJECT_NAME", "multi-php")])
+    // Keep any user-defined COMPOSE_PROJECT_NAME; default to "multi-php" for GUI/CLI parity.
+    stack::set_env(&target, &[("SOURCE_DIR", &stack::env_path(source))])
+        .map_err(|e| format!("stack_install_failed|{e}"))?;
+    stack::ensure_default_project_name(&target)
         .map_err(|e| format!("stack_install_failed|{e}"))?;
 
     if let Err(error) = ensure_hosts_writer(&target) {
@@ -358,8 +360,8 @@ async fn compose(app: AppHandle, action: String) -> Result<i32, String> {
 fn notify_done(app: &AppHandle, action: &str, result: &Result<i32, String>) {
     let focused = main_window(app).is_some_and(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false));
     let ok = matches!(result, Ok(0));
-    // A successful build is followed by "up"; only that one is worth a notification.
-    if focused || (ok && action == "build") {
+    // A successful pull/build is followed by "up"; only that one is worth a notification.
+    if focused || (ok && (action == "build" || action == "pull")) {
         return;
     }
     let lang = current_lang(app);

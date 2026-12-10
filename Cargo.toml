@@ -5,3 +5,7 @@ members = [
     "cli",
     "desktop/src-tauri",
 ]
+
+[profile.release]
+strip = true
+lto = true

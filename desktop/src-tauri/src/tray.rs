@@ -6,7 +6,9 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 use tauri_plugin_opener::OpenerExt;
 
-use crate::{current_lang, docker, go_launcher, go_manager, project_dir, work_dir};
+use devcove_core::docker;
+
+use crate::{current_lang, go_launcher, go_manager, project_dir, work_dir};
 
 /// Native strings (tray, dialogs, notifications). The launcher page sends its language via `set_lang`.
 pub fn tr(lang: &str, key: &str) -> &'static str {
@@ -31,6 +33,7 @@ pub fn tr(lang: &str, key: &str) -> &'static str {
         "status_wait" => if en { "Working…" } else { "Đang chạy lệnh…" },
         "status_off" => if en { "Manager is stopped" } else { "Manager đang tắt" },
         "action_up" => if en { "Start" } else { "Khởi động" },
+        "action_pull" => if en { "Pull images" } else { "Tải image" },
         "action_build" => if en { "Build" } else { "Build" },
         "action_stop" => if en { "Stop stack" } else { "Dừng stack" },
         "action_restart" => if en { "Restart" } else { "Khởi động lại" },
