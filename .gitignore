@@ -45,3 +45,6 @@
 # Local agent brainstorming / plans (do not commit)
 .superpowers/
 docs/superpowers/
+
+# Rust Cargo workspace build artifacts
+/target/
