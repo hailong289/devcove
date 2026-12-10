@@ -110,9 +110,9 @@ Devcove
 
 ## Stack đóng gói
 
-Người dùng chỉ chọn **thư mục source** (code các project PHP). App mang sẵn Docker stack (compose, Dockerfile, cấu hình, mã Manager; khoảng 2 MB) và cài vào `~/.multi-php/stack`. File `.env` ở đó có `SOURCE_DIR=<thư mục source>` và `COMPOSE_PROJECT_NAME=multi-php`.
+Người dùng chỉ chọn **thư mục source** (code các project PHP). App mang sẵn Docker stack (compose, Dockerfile, cấu hình, mã Manager; khoảng 2 MB) và cài vào `~/.devcove/stack` (tự giữ `~/.multi-php/stack` nếu máy đã cài bản cũ). File `.env` ở đó có `SOURCE_DIR=<thư mục source>` và `COMPOSE_PROJECT_NAME=multi-php` (dùng chung với `devcove` CLI).
 
-**Gói stack lúc build:** `scripts/copy-stack.mjs` (chạy trước `tauri build`/`tauri dev`) chép các file Git theo dõi của stack vào `src-tauri/stack/` và ghi `.stack-version` (hash nội dung). App cài lại stack khi hash khác bản đã cài, tức sau mỗi lần cập nhật app có stack mới.
+**Gói stack lúc build:** `scripts/copy-stack.mjs` gọi `../scripts/bundle-stack.mjs` (chạy trước `tauri build`/`tauri dev`) chép các file Git theo dõi của stack vào `src-tauri/stack/` và ghi `.stack-version` (hash nội dung). Logic cài/cập nhật stack và chạy Docker dùng chung trong crate `crates/devcove-core` với `devcove` CLI.
 
 **Cập nhật stack không làm mất dữ liệu:**
 - File sinh ra lúc chạy (`env.json`, `.env`, `runtime/`, `nginx/ssl`, log, phiên bản PHP thêm từ Manager) không có trong gói nên không bị đụng tới.
@@ -187,24 +187,19 @@ Windows: build trên máy Windows (cần Rust + Visual Studio Build Tools + WebV
 
 ## CI/CD và phát hành
 
-Workflow: [`.github/workflows/build-desktop.yml`](../.github/workflows/build-desktop.yml).
-
-| Khi nào | Làm gì |
-| --- | --- |
-| Push thay đổi trong `desktop/` lên `master`/`main`, hoặc chạy tay (Actions → Build Desktop App → Run workflow) | Chạy test Rust, build macOS (Apple Silicon + Intel) và Windows; file để ở mục **Artifacts** của lần chạy (giữ 14 ngày) |
-| Push tag `desktop-vX.Y.Z` | Build như trên rồi tạo **GitHub Release** kèm file tải: `.dmg` (aarch64, x64), `-setup.exe`, `.msi` |
+Workflow phát hành thống nhất: [`.github/workflows/release.yml`](../.github/workflows/release.yml) (tag `vX.Y.Z`, build cả CLI + Desktop + `checksums.txt` + Homebrew Formula/Cask) và [`.github/workflows/build-desktop.yml`](../.github/workflows/build-desktop.yml) (CI kiểm tra khi push lên `master`/`main` hoặc tag `desktop-v*`).
 
 Phát hành bản mới:
 
-1. Tăng `version` trong `src-tauri/tauri.conf.json` (và `package.json`, `src-tauri/Cargo.toml` cho khớp), commit.
-2. Tạo và đẩy tag đúng phiên bản; tag lệch phiên bản thì workflow dừng:
+1. Tăng `version` cho khớp trong `desktop/src-tauri/tauri.conf.json`, `desktop/package.json`, `desktop/src-tauri/Cargo.toml`, và `cli/Cargo.toml`, rồi commit.
+2. Tạo và đẩy tag `vX.Y.Z`:
 
    ```bash
-   git tag desktop-v0.1.0
-   git push origin desktop-v0.1.0
+   git tag v0.2.0
+   git push origin v0.2.0
    ```
 
-3. File tải ở trang **Releases** của repo.
+3. File tải (Desktop App, CLI binaries, `checksums.txt`, `latest.json`) nằm ở trang **Releases** của repo, và Homebrew tap được tự động cập nhật nếu đã cấu hình secret `HOMEBREW_TAP_TOKEN` (xem [`packaging/homebrew/README.md`](../packaging/homebrew/README.md)).
 
 ### Tự cập nhật: khoá ký
 

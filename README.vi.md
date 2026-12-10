@@ -4,7 +4,7 @@
 
 Môi trường phát triển PHP với Docker.
 
-Repository cung cấp môi trường phát triển cục bộ gồm Nginx, PHP 7.4, PHP 8.0–8.5, MySQL, PostgreSQL, Redis, RabbitMQ, Kafka, Mailpit và MinIO. Các service của môi trường phát triển dùng image local `multi-php-local` (Compose build từ Dockerfile trong repo). Giao diện Server Manager nằm trong `multi-php-local:manager` (frontend được build khi build image). `docker compose up -d` khởi động Server Manager và PHP Controller, đồng thời chạy service một lần `env-init` (tạo `env.json` khi file chưa có, rồi thoát). Nginx, mọi phiên bản PHP (kể cả 8.5) và các service khác dùng Compose profile và mặc định tắt cho đến khi bạn bật chúng. Nginx tự tạo virtual host từ file `env.json` local dựa trên mẫu [`env.example.json`](env.example.json), cho phép chạy nhiều project với domain và phiên bản PHP khác nhau.
+Repository cung cấp môi trường phát triển cục bộ gồm Nginx, Apache, PHP 7.4, PHP 8.0–8.5, MySQL, PostgreSQL, Redis, RabbitMQ, Kafka, Mailpit và MinIO. Mặc định các service kéo sẵn pre-built multi-arch image (`amd64` + `arm64`) từ Docker Hub (`long301001/devcove:<tag>`, có thể đổi qua `DEVCOVE_IMAGE_REPO` hoặc dùng `docker-compose.dev.yml` để build local). Bạn **không cần `git clone` repository** — chỉ cần cài **Devcove Desktop App** hoặc **`devcove` CLI** (qua Homebrew hoặc script 1 dòng) rồi trỏ tới thư mục chứa source code PHP của mình. `docker compose up -d` khởi động Server Manager, DNS và chạy service một lần `env-init` (tạo `env.json` khi file chưa có, rồi thoát). Nginx, mọi phiên bản PHP (kể cả 8.5) và các service khác dùng Compose profile và mặc định tắt cho đến khi bạn bật chúng từ Server Manager.
 
 ## Video hướng dẫn
 
@@ -39,27 +39,28 @@ Repository cung cấp môi trường phát triển cục bộ gồm Nginx, PHP 7
 
 `docker compose up -d` khởi động Server Manager và PHP Controller, và chạy `env-init` một lần trước đó (chỉ tạo `env.json` khi file chưa có). PHP 8.5 (`php-8.5`), các bản PHP còn lại, MySQL, PostgreSQL, Redis, RabbitMQ, Kafka, Mailpit, MinIO và Supervisor đều nằm trong profile riêng và mặc định không chạy cho đến khi bạn bật từ Server Manager hoặc bằng `--profile`. `docker compose pull` vẫn tải image Nginx nhưng không tạo container Nginx cho đến khi bạn nhấn **Cài đặt** ở trang **Nginx**; thao tác này ghi `NGINX_SCALE=1` vào `.env` để các lần `docker compose up -d` sau giữ Nginx. Nếu bạn đã chạy Nginx trước thay đổi này, hãy thêm `NGINX_SCALE=1` vào `.env` (hoặc mở Server Manager một lần) trước khi chạy `docker compose up -d`, nếu không Compose sẽ xóa container hiện có.
 
-Image local (`multi-php-local`):
+Pre-built images trên Docker Hub (`${DEVCOVE_IMAGE_REPO:-long301001/devcove}`):
 
 | Service | Image |
 | --- | --- |
-| `nginx` | `multi-php-local:nginx` |
-| `php-8.0`, `supervisor-8.0` | `multi-php-local:php-8.0` |
-| `php-8.1`, `supervisor-8.1` | `multi-php-local:php-8.1` |
-| `php-8.5`, `supervisor-8.5` | `multi-php-local:php-8.5` |
-| `manager` | `multi-php-local:manager` |
-| `php-8.4`, `supervisor-8.4` | `multi-php-local:php-8.4` |
-| `php-8.3`, `supervisor-8.3` | `multi-php-local:php-8.3` |
-| `php-8.2`, `supervisor-8.2` | `multi-php-local:php-8.2` |
-| `php-7.4` | `multi-php-local:php-7.4` |
-| `php-controller` | `docker:cli` |
-| `mysql` | `multi-php-local:mysql` |
-| `postgres` | `multi-php-local:postgres` |
-| `redis` | `multi-php-local:redis-alpine` |
-| `rabbitmq` | `multi-php-local:rabbitmq-3-management` |
-| `kafka` | `multi-php-local:kafka` |
-| `mailpit` | `multi-php-local:mailpit` |
-| `minio` | `multi-php-local:minio` |
+| `nginx` | `long301001/devcove:nginx` |
+| `apache` | `long301001/devcove:apache` |
+| `manager` | `long301001/devcove:manager` |
+| `php-8.5`, `supervisor-8.5` | `long301001/devcove:php-8.5` |
+| `php-8.4`, `supervisor-8.4` | `long301001/devcove:php-8.4` |
+| `php-8.3`, `supervisor-8.3` | `long301001/devcove:php-8.3` |
+| `php-8.2`, `supervisor-8.2` | `long301001/devcove:php-8.2` |
+| `php-8.1`, `supervisor-8.1` | `long301001/devcove:php-8.1` |
+| `php-8.0`, `supervisor-8.0` | `long301001/devcove:php-8.0` |
+| `php-7.4`, `supervisor-7.4` | `long301001/devcove:php-7.4` |
+| `mysql` | `long301001/devcove:mysql` |
+| `postgres` | `long301001/devcove:postgres` |
+| `redis` | `long301001/devcove:redis-alpine` |
+| `rabbitmq` | `long301001/devcove:rabbitmq-3-management` |
+| `kafka` | `long301001/devcove:kafka` |
+| `mailpit` | `long301001/devcove:mailpit` |
+| `minio` | `long301001/devcove:minio` |
+| `dns` | `coredns/coredns:1.11.3` |
 | `env-init` | `alpine:latest` |
 
 ## Yêu cầu
@@ -76,13 +77,57 @@ docker --version
 docker compose version
 ```
 
-## Cài đặt và sử dụng
+## Cài đặt nhanh (không cần `git clone`)
+
+Devcove đóng gói sẵn toàn bộ Docker stack và tự động kéo pre-built image từ `long301001/devcove`. Bạn chỉ cần cài sẵn Docker (Docker Desktop, OrbStack, Colima hoặc Docker Engine) và chọn một trong các cách sau:
+
+### Cách 1: Homebrew (macOS / Linux)
+
+```bash
+brew tap hailong289/tap
+brew install devcove          # Cài CLI `devcove`
+brew install --cask devcove   # Cài Desktop App (macOS)
+```
+
+### Cách 2: Cài nhanh CLI bằng 1 lệnh (macOS / Linux / WSL / Windows)
+
+macOS / Linux / WSL:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/hailong289/multi-php-docker/main/scripts/install.sh | sh
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/hailong289/multi-php-docker/main/scripts/install.ps1 | iex
+```
+
+Sau khi cài CLI, khởi tạo thư mục chứa các project PHP và bật Devcove:
+
+```bash
+devcove init ~/code    # Giải nén stack vào ~/.devcove/stack và gắn SOURCE_DIR
+devcove up             # Kéo pre-built image và khởi động Server Manager
+devcove open           # Mở http://127.0.0.1:8080/server-manage/
+```
+
+Các lệnh CLI thường dùng: `devcove status`, `devcove stop`, `devcove restart`, `devcove update`, `devcove logs [service] -f`, `devcove shell php-8.5`, `devcove config set source <dir>`, `devcove doctor`.
+
+### Cách 3: Tải trực tiếp Desktop App
+
+Tải bộ cài mới nhất tại trang **GitHub Releases** (`.dmg` cho macOS Apple Silicon/Intel, `-setup.exe`/`.msi` cho Windows, `.AppImage`/`.deb` cho Linux), mở app, chọn thư mục chứa các project PHP rồi bấm **Khởi động**. Xem thêm [`desktop/README.md`](desktop/README.md).
+
+---
+
+## Cài đặt từ source (Contributor / phát triển cục bộ)
+
+Dành cho contributor muốn chỉnh sửa Dockerfile, Compose hoặc mã nguồn Manager.
 
 ### 1. Clone repository
 
 ```bash
-git clone <repository-url>
-cd <repository-folder>
+git clone https://github.com/hailong289/multi-php-docker.git
+cd multi-php-docker
 ```
 
 `env.json` là cấu hình riêng của từng máy và không được push lên Git. Chỉ `env.example.json` được commit làm mẫu. Lần `docker compose up` đầu tiên, `env-init` copy `env.example.json` thành `env.json` nếu file chưa có; file đã tồn tại không bị ghi đè. Sau khi stack chạy, thêm và sửa project trong Server Manager thay vì sửa `env.json` bằng tay.
@@ -105,20 +150,18 @@ server/
     └── my-php7-app/
 ```
 
-### 3. Build image local và khởi động
+### 3. Khởi động (kéo pre-built image hoặc build local)
 
-Lần chạy đầu tiên, build image `multi-php-local` rồi khởi động. Không cần tạo `.env`:
+Mặc định `docker compose up -d` kéo sẵn pre-built image `long301001/devcove:*` (không cần chờ build):
 
-```powershell
-docker compose build
+```bash
 docker compose up -d
 ```
 
-macOS / Linux / WSL:
+Khi phát triển cục bộ và muốn build lại image từ Dockerfile trong repo:
 
 ```bash
-docker compose build
-docker compose up -d
+DEVCOVE_IMAGE_REPO=multi-php-local DEVCOVE_PULL_POLICY=build docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 ```
 
 Lệnh này khởi động Server Manager và PHP Controller. `env-init` chạy trước rồi thoát sau khi đảm bảo có `env.json`. Nginx, PHP (kể cả 8.5), MySQL, PostgreSQL, Redis, RabbitMQ, Kafka, Mailpit, MinIO và Supervisor mặc định tắt — bật chúng từ Server Manager.
