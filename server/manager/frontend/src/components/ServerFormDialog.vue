@@ -329,7 +329,8 @@ function openAdd() {
 function openEdit(key) {
   startEdit(key)
   frameworkId.value = detectFramework(form.server_path, sourcePrefix.value)
-  pathTouched.value = frameworkId.value === 'custom'
+  // A saved path is the user's choice: renaming the app must not move it to /var/www/source/<app name>.
+  pathTouched.value = true
   const parts = splitServerPath(form.server_path)
   projectDir.value = parts.projectDir
   docRoot.value = parts.docRoot

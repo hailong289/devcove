@@ -7,6 +7,11 @@ services:
       context: ./docker_files
       dockerfile: apache.Dockerfile
     container_name: apache_container
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     # Own ports, so it can run next to Nginx (80/443). To use Apache alone, stop Nginx and set 80/443 here.
     ports:
       - "${APACHE_HTTP_PORT:-8081}:80"

@@ -98,7 +98,7 @@ jobs:
 
       - name: Rust tests
         working-directory: .
-        run: cargo test -p devcove-core -p multi-php-desktop
+        run: cargo test -p devcove-core -p devcove-desktop
 
       - name: Build (and publish when tagged)
         uses: tauri-apps/tauri-action@v0

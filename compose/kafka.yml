@@ -7,6 +7,11 @@ services:
       context: ./docker_files
       dockerfile: kafka.Dockerfile
     container_name: kafka_container
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     hostname: kafka
     environment:
       KAFKA_NODE_ID: 1

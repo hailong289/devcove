@@ -77,7 +77,7 @@ fn install_stack(app: &AppHandle, source: &std::path::Path) -> Result<(), String
     let bundled = app.path().resource_dir().map_err(|e| e.to_string())?.join("stack");
     let target = stack::stack_dir().ok_or("no home dir")?;
     stack::install(&bundled, &target).map_err(|e| format!("stack_install_failed|{e}"))?;
-    // Keep any user-defined COMPOSE_PROJECT_NAME; default to "multi-php" for GUI/CLI parity.
+    // Keep any user-defined COMPOSE_PROJECT_NAME; default to "devcove" for GUI/CLI parity.
     stack::set_env(&target, &[("SOURCE_DIR", &stack::env_path(source))])
         .map_err(|e| format!("stack_install_failed|{e}"))?;
     stack::ensure_default_project_name(&target)
@@ -549,7 +549,7 @@ fn build_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .inner_size(1280.0, 840.0)
         .min_inner_size(720.0, 520.0)
         // Only the launcher and the Manager load inside the app; anything else (site links,
-        // multi-php-hosts: for the hosts helper) goes to the OS.
+        // devcove-hosts: for the hosts helper) goes to the OS.
         .on_navigation(move |url| {
             if is_launcher_url(url) || is_manager_url(url) || url.scheme() == "about" {
                 return true;
@@ -557,7 +557,7 @@ fn build_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             let _ = opener.opener().open_url(url.as_str(), None::<&str>);
             false
         })
-        // WKWebView drops clicks on links that open another window (site links, multi-php-hosts:); route them
+        // WKWebView drops clicks on links that open another window (site links, devcove-hosts:); route them
         // through window.open, which reaches on_new_window below.
         .initialization_script(OPEN_BLANK_LINKS)
         .on_page_load(move |_window, payload| {

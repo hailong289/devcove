@@ -7,6 +7,11 @@ services:
       context: ./docker_files
       dockerfile: mailpit.Dockerfile
     container_name: mailpit_container
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     hostname: mailpit
     ports:
       - "${MAILPIT_SMTP_HOST_PORT:-1025}:1025"

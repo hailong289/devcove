@@ -9,6 +9,7 @@ import DataTable from 'primevue/datatable'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
+import Select from 'primevue/select'
 import SelectButton from 'primevue/selectbutton'
 import Tag from 'primevue/tag'
 import ActionMenu from '../components/ActionMenu.vue'
@@ -33,6 +34,7 @@ const {
   regenerateSsl,
   toggleServerEnabled,
   setServerTarget,
+  setServerEnvFile,
   isServerEnabled,
   reloadNginx,
   nginxStatusText,
@@ -110,6 +112,13 @@ function targetOptions(server) {
   return names.length ? [{ value: 'local', label: 'Local' }, ...names.map((name) => ({ value: name, label: name }))] : []
 }
 
+// Default .env plus the site's other env files; a saved choice whose file is gone still shows.
+function envFileOptions(server) {
+  const names = [...(server.env_files || [])]
+  if (server.ENV_FILE && !names.includes(server.ENV_FILE)) names.push(server.ENV_FILE)
+  return [{ value: '', label: t('form.env_default') }, ...names.map((name) => ({ value: name, label: name }))]
+}
+
 function remoteUrl(server) {
   return (server.TARGET && server.REMOTES?.[server.TARGET]) || ''
 }
@@ -174,7 +183,7 @@ async function exportConfig() {
     const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }))
     const link = document.createElement('a')
     link.href = url
-    link.download = `multi-php-config-${new Date().toISOString().slice(0, 10)}.json`
+    link.download = `devcove-config-${new Date().toISOString().slice(0, 10)}.json`
     link.click()
     URL.revokeObjectURL(url)
   } catch (error) {
@@ -190,7 +199,7 @@ async function importConfig(event) {
   try {
     payload = JSON.parse(await file.text())
   } catch {}
-  if (payload?.format !== 'multi-php-config' || !Array.isArray(payload.servers)) {
+  if (payload?.format !== 'devcove-config' || !Array.isArray(payload.servers)) {
     showToast('failure', t('transfer.invalid_file'))
     return
   }
@@ -715,12 +724,18 @@ onUnmounted(() => window.clearInterval(healthTimer))
                       :severity="item.server.ssl_mode === 'uploaded' ? 'success' : 'info'"
                       rounded
                     />
-                    <Tag
-                      v-if="item.server.ENV_FILE && item.server.ENV_FILE !== '.env'"
-                      :value="item.server.ENV_FILE"
+                    <Select
+                      v-if="item.server.env_files?.length || item.server.ENV_FILE"
+                      :model-value="item.server.ENV_FILE || ''"
+                      :options="envFileOptions(item.server)"
+                      option-label="label"
+                      option-value="value"
+                      :disabled="busy"
+                      size="small"
+                      class="home-site-env-file"
                       :title="t('form.env_file')"
-                      severity="secondary"
-                      rounded
+                      :aria-label="t('form.env_file')"
+                      @update:model-value="(value) => setServerEnvFile(item.key, value)"
                     />
                     <Tag
                       v-if="tunnels[item.key]?.state === 'on'"

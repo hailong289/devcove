@@ -85,7 +85,7 @@ jq -r '
             fi
             ;;
     esac
-    header="# multi-php: host=$host path=$path php=$php ssl=$with_ssl${env_file:+ env=$env_file} (sửa site trong Manager hoặc dòng này thì file được sinh lại)"
+    header="# devcove: host=$host path=$path php=$php ssl=$with_ssl${env_file:+ env=$env_file} (sửa site trong Manager hoặc dòng này thì file được sinh lại)"
     if [ -f "$file" ] && [ "$(head -n 1 "$file")" = "$header" ]; then
         echo "Giữ vhost: $file ($host)"
         continue

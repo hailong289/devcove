@@ -34,6 +34,11 @@ services:
   env-init:
     image: alpine:latest
     container_name: env_init_container
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     volumes:
       - ./:/workspace
     working_dir: /workspace
@@ -74,6 +79,11 @@ services:
       context: .
       dockerfile: ./docker_files/nginx.Dockerfile
     container_name: nginx_container
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     # Image is pulled but no container is created until Manager sets NGINX_SCALE=1 in .env.
     scale: ${NGINX_SCALE:-0}
     ports:
@@ -103,6 +113,11 @@ services:
   dns:
     image: coredns/coredns:1.11.3
     container_name: dns_container
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     command: ["-conf", "/etc/coredns/Corefile"]
     # Host-side wildcard DNS (opt-in, scripts/hosts/wildcard_dns.sh); loopback only.
     ports:
@@ -124,6 +139,11 @@ services:
       context: .
       dockerfile: ./docker_files/manager.Dockerfile
     container_name: manager_container
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       - "127.0.0.1:8080:8080"
     volumes:

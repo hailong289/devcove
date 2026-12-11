@@ -7,6 +7,11 @@ services:
     image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:php-8.3
     pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
     container_name: php8.3_container
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     volumes:
       - ${SOURCE_DIR:-./server/source}:/var/www/source
       - ./scripts:/var/scripts
@@ -33,6 +38,11 @@ services:
     image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:php-8.3
     pull_policy: missing
     container_name: supervisor83_container
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     volumes:
       - ${SOURCE_DIR:-./server/source}:/var/www/source
       - ./scripts:/var/scripts

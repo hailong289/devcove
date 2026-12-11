@@ -103,17 +103,14 @@ Cấu hình RabbitMQ, Kafka, Mailpit và MinIO nằm ở [Kết nối dịch v�
 
 Phần lớn sự cố đều đã có cách xử lý. Hãy bắt đầu từ lỗi giống với điều bạn đang gặp:
 
-- [Không mở được domain](docs/troubleshooting.vi.md#domain-không-truy-cập-được)
+- [Không mở được domain](docs/troubleshooting.vi.md#domain-không-mở-được)
 - [Trang báo 404 hoặc `File not found`](docs/troubleshooting.vi.md#lỗi-404-hoặc-file-not-found)
-- [Cổng đã bị chương trình khác chiếm](docs/troubleshooting.vi.md#cổng-đã-được-sử-dụng)
-- [PHP không kết nối được MySQL, PostgreSQL, Redis hoặc dịch vụ khác](docs/troubleshooting.vi.md#không-kết-nối-được-mysql-postgresql-redis-rabbitmq-kafka-mailpit-hoặc-minio-từ-php)
-- [Build image thất bại](docs/troubleshooting.vi.md#build-image-thất-bại)
-- [Trên Windows, cài phiên bản PHP từ Server Manager bị lỗi](docs/troubleshooting.vi.md#windows-cài--tạo-phiên-bản-php-từ-server-manager-thất-bại)
-- [Trên Windows, `env.json` biến thành thư mục](docs/troubleshooting.vi.md#windows-envjson-thành-thư-mục)
-- [Docker báo `networks.app-network conflicts with imported resource`](docs/troubleshooting.vi.md#lỗi-networksapp-network-conflicts-with-imported-resource)
-- [Docker báo `no configured subnet or ip-range contain the IP address`](docs/troubleshooting.vi.md#lỗi-no-configured-subnet-or-ip-range-contain-the-ip-address-102135353)
+- [Cổng đã bị chương trình khác chiếm](docs/troubleshooting.vi.md#cổng-đã-bị-chiếm)
+- [PHP không kết nối được MySQL, Redis hay dịch vụ khác](docs/troubleshooting.vi.md#php-không-kết-nối-được-mysql-redis-hay-dịch-vụ-khác)
+- [Cài phiên bản PHP bị lỗi trên Windows](docs/troubleshooting.vi.md#cài-phiên-bản-php-bị-lỗi-trên-windows)
+- [Docker báo `no configured subnet or ip-range contain the IP address`](docs/troubleshooting.vi.md#no-configured-subnet-or-ip-range-contain-the-ip-address-102135353)
 
-Nếu lỗi của bạn không có trong danh sách, hãy xem toàn bộ [hướng dẫn xử lý lỗi](docs/troubleshooting.vi.md). Nếu vẫn chưa giải quyết được, hãy [tạo issue](https://github.com/hailong289/multi-php-docker/issues).
+Nếu lỗi của bạn không có trong danh sách, hãy [tạo issue](https://github.com/hailong289/multi-php-docker/issues).
 
 ## Tìm hiểu thêm
 

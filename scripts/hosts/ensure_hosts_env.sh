@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Detect OS hosts path and write HOSTS_FILE into project .env for docker compose.
-# On macOS also registers the multi-php-hosts: URL protocol (Manager → write hosts).
+# On macOS also registers the devcove-hosts: URL protocol (Manager → write hosts).
 # Usage:
 #   ./scripts/hosts/ensure_hosts_env.sh
 #   ./scripts/hosts/ensure_hosts_env.sh --unregister-protocol
@@ -10,7 +10,7 @@ set -eu
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 ENV_FILE="$REPO_ROOT/.env"
-MACOS_APP="$SCRIPT_DIR/../macos/MultiPhpHosts.app"
+MACOS_APP="$SCRIPT_DIR/../macos/DevcoveHosts.app"
 PROTOCOL_HANDLER="$SCRIPT_DIR/hosts_protocol_macos.sh"
 UNREGISTER=0
 
@@ -61,7 +61,7 @@ unregister_macos_protocol() {
 
 register_macos_protocol() {
   if ! command -v osacompile >/dev/null 2>&1; then
-    echo "WARNING: osacompile not found; skip multi-php-hosts: protocol registration"
+    echo "WARNING: osacompile not found; skip devcove-hosts: protocol registration"
     return 0
   fi
   if [ ! -f "$PROTOCOL_HANDLER" ]; then
@@ -75,7 +75,7 @@ register_macos_protocol() {
 
   # Relocatable: resolve scripts/hosts/hosts_protocol_macos.sh from scripts/macos/*.app
   local tmp_script
-  tmp_script="$(mktemp /tmp/multi-php-hosts-XXXXXX.applescript)"
+  tmp_script="$(mktemp /tmp/devcove-hosts-XXXXXX.applescript)"
   cat > "$tmp_script" <<'APPLESCRIPT'
 on handlerPath()
   set appPOSIX to POSIX path of (path to me as alias)
@@ -88,7 +88,7 @@ on launchDetached(theArg)
   set h to handlerPath()
   -- Return immediately. Blocking do shell script plus nested
   -- osascript-with-admin freezes this applet (Not Responding),
-  -- and later multi-php-hosts: opens pile onto the hung instance.
+  -- and later devcove-hosts: opens pile onto the hung instance.
   do shell script "/usr/bin/nohup " & quoted form of h & " " & quoted form of theArg & " </dev/null >/dev/null 2>&1 &"
 end launchDetached
 
@@ -110,7 +110,7 @@ APPLESCRIPT
   /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0 dict' "$plist"
   /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0:CFBundleURLName string Multi PHP Hosts Protocol' "$plist"
   /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes array' "$plist"
-  /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string multi-php-hosts' "$plist"
+  /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string devcove-hosts' "$plist"
 
   plist_set() {
     local key="$1"
@@ -125,10 +125,10 @@ APPLESCRIPT
   # One id per checkout. Two copies sharing an id make Launch Services
   # open the other repo's writer, which never sees this runtime/hosts.sync.
   local bundle_id
-  bundle_id="local.multi-php-hosts.$(printf '%s' "$REPO_ROOT" | shasum -a 256 | awk '{print substr($1, 1, 12)}')"
+  bundle_id="local.devcove-hosts.$(printf '%s' "$REPO_ROOT" | shasum -a 256 | awk '{print substr($1, 1, 12)}')"
   plist_set CFBundleIdentifier string "$bundle_id"
-  plist_set CFBundleName string MultiPhpHosts
-  plist_set CFBundleDisplayName string MultiPhpHosts
+  plist_set CFBundleName string DevcoveHosts
+  plist_set CFBundleDisplayName string DevcoveHosts
   plist_set LSUIElement bool true
 
   # Drop quarantine so browser/Launch Services can open the local app.
@@ -139,8 +139,8 @@ APPLESCRIPT
     "$lsregister" -f "$MACOS_APP" 2>/dev/null || true
   fi
 
-  echo "Registered multi-php-hosts: → $MACOS_APP"
-  echo "If the browser asks, allow opening MultiPhpHosts."
+  echo "Registered devcove-hosts: → $MACOS_APP"
+  echo "If the browser asks, allow opening DevcoveHosts."
 }
 
 if [ "$UNREGISTER" -eq 1 ]; then

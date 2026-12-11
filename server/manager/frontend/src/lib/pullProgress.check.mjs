@@ -35,7 +35,7 @@ assert.equal(composePull.phase, 'pull')
 assert.equal(composePull.percent, 5)
 
 // classic builder (nginx log shape): Step 1/7 FROM is not build
-assert.equal(parseProgress(' Image multi-php-local:nginx Building \nSending build context to Docker daemon  524.5kB').phase, 'prepare')
+assert.equal(parseProgress(' Image devcove-local:nginx Building \nSending build context to Docker daemon  524.5kB').phase, 'prepare')
 assert.equal(parseProgress('Step 1/7 : FROM nginx:alpine').phase, '')
 assert.deepEqual(parseProgress('Step 1/7 : FROM nginx:alpine\nStep 2/7 : RUN apk add'), {
   phase: 'build',

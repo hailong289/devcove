@@ -104,7 +104,7 @@ Each project uses one `SERVER_NAME<N>` entry:
 
 ### Hosts CLI
 
-The stack starts without mounting the OS hosts file. Manager reads `runtime/hosts.status.json` from the optional host helper. Before the helper runs, domains show **Unknown** and the UI still provides a manual fallback. The script only edits the `# multi-php-docker-serve:managed:*` block.
+The stack starts without mounting the OS hosts file. Manager reads `runtime/hosts.status.json` from the optional host helper. Before the helper runs, domains show **Unknown** and the UI still provides a manual fallback. The script only edits the `# devcove:managed:*` block.
 
 Unregister Windows: `powershell -ExecutionPolicy Bypass -File .\scripts\hosts\ensure_hosts_env.ps1 -UnregisterProtocol`
 
@@ -219,7 +219,7 @@ docker compose up -d
 
 ### Change an image
 
-Development images are already `multi-php-local:*` and already declare `build`. To change extensions, packages, or configuration, edit the matching Dockerfile and rebuild that service.
+Development images are already `devcove-local:*` and already declare `build`. To change extensions, packages, or configuration, edit the matching Dockerfile and rebuild that service.
 
 Example for a custom PHP 8.5 image:
 

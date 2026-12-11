@@ -7,6 +7,11 @@ services:
       context: ./docker_files
       dockerfile: php7.Dockerfile
     container_name: php7.4_container
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     volumes:
       - ${SOURCE_DIR:-./server/source}:/var/www/source
       - ./scripts:/var/scripts
@@ -32,6 +37,11 @@ services:
     image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:php-7.4
     pull_policy: missing
     container_name: supervisor74_container
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     volumes:
       - ${SOURCE_DIR:-./server/source}:/var/www/source
       - ./scripts:/var/scripts

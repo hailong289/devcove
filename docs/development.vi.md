@@ -44,7 +44,7 @@ docker compose up -d
 Khi phát triển cục bộ và muốn build lại image từ Dockerfile trong repo:
 
 ```bash
-DEVCOVE_IMAGE_REPO=multi-php-local DEVCOVE_PULL_POLICY=build docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+DEVCOVE_IMAGE_REPO=devcove-local DEVCOVE_PULL_POLICY=build docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 ```
 
 Lệnh này khởi động Server Manager và PHP Controller. `env-init` chạy trước rồi thoát sau khi đảm bảo có `env.json`. Nginx, PHP (kể cả 8.5), MySQL, PostgreSQL, Redis, RabbitMQ, Kafka, Mailpit, MinIO và Supervisor mặc định tắt — bật chúng từ Server Manager.
@@ -60,7 +60,7 @@ docker compose ps
 
 ### 4. Mở Server Manager
 
-Giao diện Manager nằm trong image local `multi-php-local:manager`. `docker compose build manager` build frontend bên trong image — không cần `npm run build` riêng trên máy. File Vite đã build trong `server/manager/public/` được Git bỏ qua.
+Giao diện Manager nằm trong image local `devcove-local:manager`. `docker compose build manager` build frontend bên trong image — không cần `npm run build` riêng trên máy. File Vite đã build trong `server/manager/public/` được Git bỏ qua.
 
 Mở:
 
@@ -92,7 +92,7 @@ chmod +x scripts/hosts/add_hostname.sh
 ./scripts/hosts/add_hostname.sh --watch
 ```
 
-Trình duyệt mở `multi-php-hosts:write` rồi ghi hosts (UAC trên Windows / hộp thoại admin trên macOS). Cho phép mở ứng dụng nếu trình duyệt hỏi.
+Trình duyệt mở `devcove-hosts:write` rồi ghi hosts (UAC trên Windows / hộp thoại admin trên macOS). Cho phép mở ứng dụng nếu trình duyệt hỏi.
 
 ### Tin cậy HTTPS local
 
@@ -344,7 +344,7 @@ Tham khảo tài liệu chính thức: [Docker Compose Build Specification](http
 │   ├── nginx/               # auto-add-template, reload, watch
 │   ├── hosts/               # add_hostname, ensure_hosts_env, protocol handlers
 │   ├── docker/              # entrypoint, supervisord, compose wrappers
-│   └── macos/               # MultiPhpHosts.app (protocol helper, gitignored)
+│   └── macos/               # DevcoveHosts.app (protocol helper, gitignored)
 ├── server/
 │   ├── manager/             # Source Manager (UI nằm trong image manager)
 │   └── source/              # Project cho mọi phiên bản PHP

@@ -45,7 +45,7 @@ fn init_config_and_doctor_json_work_without_git_clone() {
     let env_text = std::fs::read_to_string(stack_dir.join(".env")).unwrap();
     let canon_a = std::fs::canonicalize(&projects_a).unwrap();
     assert!(env_text.contains(&format!("SOURCE_DIR={}", canon_a.display().to_string().replace('\\', "/"))));
-    assert!(env_text.contains("COMPOSE_PROJECT_NAME=multi-php"));
+    assert!(env_text.contains("COMPOSE_PROJECT_NAME=devcove"));
 
     #[cfg(unix)]
     {

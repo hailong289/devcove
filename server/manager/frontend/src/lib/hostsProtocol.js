@@ -1,8 +1,8 @@
 /** Custom URL scheme registered by scripts/hosts/ensure_hosts_env.* */
 
-export const HOSTS_PROTOCOL_SCHEME = 'multi-php-hosts'
+export const HOSTS_PROTOCOL_SCHEME = 'devcove-hosts'
 export const HOSTS_PROTOCOL_ACTION = 'write'
-export const HOSTS_PROTOCOL_WINDOW = 'multiPhpHostsWriter'
+export const HOSTS_PROTOCOL_WINDOW = 'devcoveHostsWriter'
 
 export function normalizeHostsWriteToken(token) {
   const value = String(token || '')

@@ -7,6 +7,11 @@ services:
       context: ./docker_files
       dockerfile: php8.1.Dockerfile
     container_name: php8.1_container
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     volumes:
       - ${SOURCE_DIR:-./server/source}:/var/www/source
       - ./scripts:/var/scripts
@@ -33,6 +38,11 @@ services:
     image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:php-8.1
     pull_policy: missing
     container_name: supervisor81_container
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     volumes:
       - ${SOURCE_DIR:-./server/source}:/var/www/source
       - ./scripts:/var/scripts

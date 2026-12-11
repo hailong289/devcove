@@ -7,6 +7,11 @@ services:
       context: ./docker_files
       dockerfile: rabbitMQ.Dockerfile
     container_name: rabbitmq_container
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       - "${RABBITMQ_HOST_PORT:-5672}:5672"
       - "${RABBITMQ_MGMT_HOST_PORT:-15672}:15672"

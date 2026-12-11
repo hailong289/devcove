@@ -44,7 +44,7 @@ docker compose up -d
 To build images locally from the Dockerfiles in this repo:
 
 ```bash
-DEVCOVE_IMAGE_REPO=multi-php-local DEVCOVE_PULL_POLICY=build docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+DEVCOVE_IMAGE_REPO=devcove-local DEVCOVE_PULL_POLICY=build docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 ```
 
 This starts Server Manager and PHP Controller. `env-init` runs first and exits after ensuring `env.json` exists. Nginx, PHP (including 8.5), MySQL, PostgreSQL, Redis, RabbitMQ, Kafka, Mailpit, MinIO, and Supervisor stay off until you start them from Server Manager.
@@ -60,7 +60,7 @@ docker compose ps
 
 ### 4. Open Server Manager
 
-The Manager UI lives in the local image `multi-php-local:manager`. `docker compose build manager` builds the frontend inside that image — you do not need a separate `npm run build` on the host. Built Vite files under `server/manager/public/` are gitignored.
+The Manager UI lives in the local image `devcove-local:manager`. `docker compose build manager` builds the frontend inside that image — you do not need a separate `npm run build` on the host. Built Vite files under `server/manager/public/` are gitignored.
 
 Open:
 
@@ -92,7 +92,7 @@ chmod +x scripts/hosts/add_hostname.sh
 ./scripts/hosts/add_hostname.sh --watch
 ```
 
-The browser opens `multi-php-hosts:write` and writes hosts (UAC on Windows / admin prompt on macOS). Allow the app if the browser asks.
+The browser opens `devcove-hosts:write` and writes hosts (UAC on Windows / admin prompt on macOS). Allow the app if the browser asks.
 
 ### Trust local HTTPS
 
@@ -344,7 +344,7 @@ Official references: [Docker Compose Build Specification](https://docs.docker.co
 │   ├── nginx/               # auto-add-template, reload, watch
 │   ├── hosts/               # add_hostname, ensure_hosts_env, protocol handlers
 │   ├── docker/              # entrypoint, supervisord, compose wrappers
-│   └── macos/               # MultiPhpHosts.app (protocol helper, gitignored)
+│   └── macos/               # DevcoveHosts.app (protocol helper, gitignored)
 ├── server/
 │   ├── manager/             # Manager source (UI is baked into the manager image)
 │   └── source/              # Projects for every PHP version

@@ -2607,6 +2607,16 @@ button:not([class*='p-']):not(.appearance-swatch):not(.route-tab-close):not(.wor
   color: var(--muted);
 }
 
+/* Env file switch sits among the site's tags, so it keeps their height. */
+.home-site-env-file {
+  font-size: 0.75rem;
+  border-radius: 999px;
+}
+
+.home-site-env-file .p-select-label {
+  padding: 2px 4px 2px 10px;
+}
+
 .home-site-ssl {
   display: flex;
   flex-wrap: wrap;

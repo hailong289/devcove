@@ -7,6 +7,11 @@ services:
       context: ./docker_files
       dockerfile: redis.Dockerfile
     container_name: redis_container
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     volumes:
       - redis-data:/data
     ports:

@@ -30,8 +30,8 @@ $SyncFile = Join-Path $RuntimeDir 'hosts.sync'
 $StatusFile = Join-Path $RuntimeDir 'hosts.status.json'
 $ExtraFile = Join-Path $RuntimeDir 'hosts.extra.json'
 $HostsPath = Join-Path $env:SystemRoot 'System32\drivers\etc\hosts'
-$Begin = '# multi-php-docker-serve:managed:begin'
-$End = '# multi-php-docker-serve:managed:end'
+$Begin = '# devcove:managed:begin'
+$End = '# devcove:managed:end'
 $Ip = '127.0.0.1'
 
 New-Item -ItemType Directory -Force -Path $RuntimeDir | Out-Null
@@ -137,7 +137,7 @@ function Write-HostsFile([string[]]$Domains) {
         foreach ($managed in $managedLines) { $out.Add($managed) }
     }
 
-    $temp = Join-Path $env:TEMP ("multi-php-hosts-" + [guid]::NewGuid().ToString('N') + ".txt")
+    $temp = Join-Path $env:TEMP ("devcove-hosts-" + [guid]::NewGuid().ToString('N') + ".txt")
     [System.IO.File]::WriteAllLines($temp, $out.ToArray(), [System.Text.Encoding]::ASCII)
     try {
         Copy-Item -LiteralPath $temp -Destination $HostsPath -Force -ErrorAction Stop

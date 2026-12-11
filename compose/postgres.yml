@@ -7,6 +7,11 @@ services:
       context: ./docker_files
       dockerfile: postgres.Dockerfile
     container_name: postgres_container
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: "1"

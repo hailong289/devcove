@@ -17,6 +17,9 @@ final class SourceLogs
 {
     public const SOURCE_PREFIX = '/var/www/source';
 
+    /** Largest log opened whole for editing: the file, its JSON copy and the editor all sit in memory. */
+    public const EDIT_MAX_BYTES = 5242880;
+
     /** @var list<string> */
     public const FRAMEWORKS = [
         'laravel',
@@ -520,6 +523,13 @@ final class SourceLogs
     {
         if (!is_file($path) || !is_readable($path)) {
             return ['available' => false, 'content' => '', 'updated_at' => '', 'full' => true];
+        }
+        $size = (int) filesize($path);
+        if ($size > self::EDIT_MAX_BYTES) {
+            throw new HttpException('source_logs.too_large', 413, [], [
+                'size' => (int) ceil($size / 1048576),
+                'max' => (int) (self::EDIT_MAX_BYTES / 1048576),
+            ]);
         }
         $content = file_get_contents($path);
         if ($content === false) {

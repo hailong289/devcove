@@ -35,6 +35,7 @@ spl_autoload_register(static function (string $class): void {
     }
 });
 
+use Manager\Models\TerminalSession;
 use Manager\Support\DockerExec;
 
 function worker_read_meta(string $path): array
@@ -82,12 +83,11 @@ try {
     exit(1);
 }
 
-$outFile = $dir . '/out.bin';
 $inFile = $dir . '/in.bin';
 $offsetFile = $dir . '/in.offset';
 
 if ($preface !== '') {
-    file_put_contents($outFile, $preface, FILE_APPEND);
+    TerminalSession::appendOutput($dir, $preface);
 }
 
 $inOffset = is_file($offsetFile) ? (int) trim((string) file_get_contents($offsetFile)) : 0;
@@ -149,7 +149,7 @@ while (true) {
                 break;
             }
         } else {
-            file_put_contents($outFile, $data, FILE_APPEND);
+            TerminalSession::appendOutput($dir, $data);
         }
         if (worker_drain_input($inFile, $offsetFile, $fp, $inOffset) === null) {
             break;

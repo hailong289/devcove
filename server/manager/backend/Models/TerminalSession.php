@@ -13,6 +13,17 @@ final class TerminalSession
 {
     private const TTL_SECONDS = 1800;
 
+    /** Output per read; the stream loop fetches the rest on the next tick. */
+    public const READ_MAX_BYTES = 1048576;
+
+    /** out.bin past this keeps only its newest OUT_KEEP_BYTES (xterm only holds 4000 lines anyway). */
+    public const OUT_MAX_BYTES = 8388608;
+
+    public const OUT_KEEP_BYTES = 4194304;
+
+    /** out.bin starts with the stream offset of its first byte, so offsets stay absolute after a trim. */
+    private const OUT_HEADER_BYTES = 20;
+
     /** @return array<string, true> */
     public static function allowedPhpContainers(?string $projectPath = null): array
     {
@@ -185,21 +196,19 @@ final class TerminalSession
     {
         $dir = self::requireDir($id);
         $meta = self::readMeta($dir);
-        $outFile = $dir . '/out.bin';
-        clearstatcache(true, $outFile);
-        $size = is_file($outFile) ? (int) filesize($outFile) : 0;
         $since = max(0, $since);
         $data = '';
-        if ($size > $since) {
-            $fp = fopen($outFile, 'rb');
-            if ($fp !== false) {
-                fseek($fp, $since);
-                $chunk = stream_get_contents($fp);
-                fclose($fp);
-                if (is_string($chunk)) {
-                    $data = $chunk;
-                }
+        $fp = @fopen($dir . '/out.bin', 'rb');
+        if ($fp !== false) {
+            // One handle: a trim renames a new file in, so header and bytes always match.
+            $base = (int) fread($fp, self::OUT_HEADER_BYTES);
+            $end = $base + (int) fstat($fp)['size'] - self::OUT_HEADER_BYTES;
+            $since = max($since, $base);
+            if ($end > $since) {
+                fseek($fp, self::OUT_HEADER_BYTES + $since - $base);
+                $data = (string) stream_get_contents($fp, self::READ_MAX_BYTES);
             }
+            fclose($fp);
         }
 
         return [
@@ -371,6 +380,33 @@ final class TerminalSession
         // Leave files briefly for final output poll; cleanupExpired will wipe.
         $meta['created_at'] = time() - self::TTL_SECONDS;
         self::writeMeta($dir, $meta);
+    }
+
+    /** Worker side: append PTY output, trimming the file once it passes OUT_MAX_BYTES. */
+    public static function appendOutput(string $dir, string $data): void
+    {
+        $file = $dir . '/out.bin';
+        if (!is_file($file)) {
+            file_put_contents($file, sprintf('%019d', 0) . "\n");
+        }
+        file_put_contents($file, $data, FILE_APPEND);
+        clearstatcache(true, $file);
+        $size = (int) filesize($file) - self::OUT_HEADER_BYTES;
+        if ($size <= self::OUT_MAX_BYTES) {
+            return;
+        }
+        $fp = fopen($file, 'rb');
+        if ($fp === false) {
+            return;
+        }
+        $base = (int) fread($fp, self::OUT_HEADER_BYTES);
+        fseek($fp, -self::OUT_KEEP_BYTES, SEEK_END);
+        $kept = (string) stream_get_contents($fp);
+        fclose($fp);
+        $base += $size - strlen($kept);
+        if (file_put_contents($file . '.tmp', sprintf('%019d', $base) . "\n" . $kept) !== false) {
+            rename($file . '.tmp', $file);
+        }
     }
 
     public static function cleanupExpired(int $ttlSeconds = self::TTL_SECONDS): void

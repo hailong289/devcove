@@ -1,5 +1,5 @@
 //! The Docker stack bundled with Devcove (Desktop App and CLI).
-//! Installed to `~/.devcove/stack` (or `~/.multi-php/stack` if an existing legacy install is present).
+//! Installed to `~/.devcove/stack`.
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 
@@ -17,15 +17,10 @@ fn home_dir() -> Option<PathBuf> {
 
 /// Resolves the stack directory with deterministic precedence:
 /// 1. Explicit `override_dir` (`DEVCOVE_STACK_DIR`)
-/// 2. Legacy `~/.multi-php/stack` when it already contains `docker-compose.yml`
-/// 3. `~/.devcove/stack` for fresh installations
+/// 2. `~/.devcove/stack`
 pub fn resolve_stack_dir(override_dir: Option<&Path>, home: &Path) -> PathBuf {
     if let Some(dir) = override_dir.filter(|p| !p.as_os_str().is_empty()) {
         return dir.to_path_buf();
-    }
-    let legacy = home.join(".multi-php").join("stack");
-    if legacy.join("docker-compose.yml").is_file() {
-        return legacy;
     }
     home.join(".devcove").join("stack")
 }
@@ -121,9 +116,39 @@ fn merge_includes(old: &str, new: &str) -> String {
     }
 }
 
+fn is_prepend_line(line: &str) -> bool {
+    line.trim_start().strip_prefix("auto_prepend_file").is_some_and(|rest| rest.trim_start().starts_with('='))
+}
+
+/// A kept php.ini predating the per-site env feature has no auto_prepend_file, so the feature never turns on.
+/// Appends the bundle's line (and the comment above it) when the user has none of their own.
+fn with_bundled_prepend(existing: &str, bundled: &str) -> Option<String> {
+    let has_value = existing.lines().filter(|l| is_prepend_line(l)).any(|l| {
+        let value = l.split_once('=').map_or("", |(_, v)| v);
+        !value.trim().trim_matches('"').is_empty()
+    });
+    if has_value {
+        return None;
+    }
+    let lines: Vec<&str> = bundled.lines().collect();
+    let i = lines.iter().position(|l| is_prepend_line(l))?;
+    let block = match i.checked_sub(1).map(|j| lines[j]) {
+        Some(comment) if comment.trim_start().starts_with(';') => format!("{comment}\n{}\n", lines[i]),
+        _ => format!("{}\n", lines[i]),
+    };
+    let base = if existing.ends_with('\n') || existing.is_empty() { existing.to_string() } else { format!("{existing}\n") };
+    Some(format!("{base}\n{block}"))
+}
+
 fn write_stack_file(target: &Path, rel_str: &str, bytes: &[u8], unix_mode: Option<u32>) -> io::Result<()> {
     let to = target.join(rel_str);
     if to.exists() && keep_existing(rel_str) {
+        if rel_str.ends_with("/php.ini") {
+            let existing = std::fs::read_to_string(&to)?;
+            if let Some(updated) = with_bundled_prepend(&existing, &String::from_utf8_lossy(bytes)) {
+                std::fs::write(&to, updated)?;
+            }
+        }
         return Ok(());
     }
     if let Some(parent) = to.parent() {
@@ -261,10 +286,10 @@ pub fn set_env(stack: &Path, pairs: &[(&str, &str)]) -> io::Result<()> {
     std::fs::write(file, lines.join("\n") + "\n")
 }
 
-/// Ensures `COMPOSE_PROJECT_NAME` is present in `.env` (defaults to `multi-php` for GUI/CLI parity).
+/// Ensures `COMPOSE_PROJECT_NAME` is present in `.env` (defaults to `devcove` for GUI/CLI parity).
 pub fn ensure_default_project_name(stack: &Path) -> io::Result<()> {
     if get_env(stack, "COMPOSE_PROJECT_NAME").is_none() {
-        set_env(stack, &[("COMPOSE_PROJECT_NAME", "multi-php")])?;
+        set_env(stack, &[("COMPOSE_PROJECT_NAME", "devcove")])?;
     }
     Ok(())
 }
@@ -290,7 +315,7 @@ mod tests {
     }
 
     #[test]
-    fn resolves_stack_dir_with_override_and_legacy_fallback() {
+    fn resolves_stack_dir_with_override() {
         let tmp = std::env::temp_dir().join(format!("devcove-stack-dir-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         let home = tmp.join("home");
@@ -303,14 +328,11 @@ mod tests {
         let custom = tmp.join("custom");
         assert_eq!(resolve_stack_dir(Some(&custom), &home), custom);
 
-        // Existing legacy ~/.multi-php/stack/docker-compose.yml is preserved
-        let legacy = home.join(".multi-php/stack");
-        std::fs::create_dir_all(&legacy).unwrap();
-        std::fs::write(legacy.join("docker-compose.yml"), "services:\n  manager: {}\n").unwrap();
-        assert_eq!(resolve_stack_dir(None, &home), legacy);
-
-        // Explicit override still wins over legacy
-        assert_eq!(resolve_stack_dir(Some(&custom), &home), custom);
+        // An old ~/.devcove/stack is no longer picked up
+        let old = home.join(".devcove/stack");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("docker-compose.yml"), "services:\n  manager: {}\n").unwrap();
+        assert_eq!(resolve_stack_dir(None, &home), home.join(".devcove/stack"));
 
         std::fs::remove_dir_all(&tmp).unwrap();
     }
@@ -354,6 +376,25 @@ mod tests {
         assert_eq!(std::fs::read_to_string(target.join("configs/php8/php.ini")).unwrap(), "mine");
         assert!(target.join("env.json").exists());
         std::fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    #[test]
+    fn kept_php_ini_gets_the_bundled_auto_prepend_line() {
+        let bundled = "[PHP]\n; Managed by the manager: loads the site env file named by APP_ENV_FILE.\nauto_prepend_file = /var/scripts/php/env-prepend.php\nmemory_limit = 512M\n";
+        let added = with_bundled_prepend("[PHP]\nmemory_limit = 2G\n", bundled).unwrap();
+        assert_eq!(
+            added,
+            "[PHP]\nmemory_limit = 2G\n\n; Managed by the manager: loads the site env file named by APP_ENV_FILE.\nauto_prepend_file = /var/scripts/php/env-prepend.php\n"
+        );
+        // Missing trailing newline and a commented-out line still count as "no prepend".
+        let added = with_bundled_prepend("memory_limit = 2G\n;auto_prepend_file = /x.php", bundled).unwrap();
+        assert!(added.ends_with("\nauto_prepend_file = /var/scripts/php/env-prepend.php\n"));
+        assert!(added.contains(";auto_prepend_file = /x.php\n"));
+        // An existing value, ours or the user's own, is left alone.
+        assert_eq!(with_bundled_prepend("auto_prepend_file = /mine.php\n", bundled), None);
+        assert_eq!(with_bundled_prepend("auto_prepend_file=\"/var/scripts/php/env-prepend.php\"\n", bundled), None);
+        // A bundle without the line adds nothing.
+        assert_eq!(with_bundled_prepend("memory_limit = 2G\n", "[PHP]\n"), None);
     }
 
     #[test]
@@ -426,13 +467,13 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).unwrap();
         std::fs::write(tmp.join(".env"), "NGINX_SCALE=1\nSOURCE_DIR=/old\n").unwrap();
-        set_env(&tmp, &[("SOURCE_DIR", "/new"), ("COMPOSE_PROJECT_NAME", "multi-php")]).unwrap();
+        set_env(&tmp, &[("SOURCE_DIR", "/new"), ("COMPOSE_PROJECT_NAME", "devcove")]).unwrap();
         assert_eq!(
             std::fs::read_to_string(tmp.join(".env")).unwrap(),
-            "NGINX_SCALE=1\nSOURCE_DIR=/new\nCOMPOSE_PROJECT_NAME=multi-php\n"
+            "NGINX_SCALE=1\nSOURCE_DIR=/new\nCOMPOSE_PROJECT_NAME=devcove\n"
         );
         assert_eq!(get_env(&tmp, "SOURCE_DIR").as_deref(), Some("/new"));
-        assert_eq!(get_env(&tmp, "COMPOSE_PROJECT_NAME").as_deref(), Some("multi-php"));
+        assert_eq!(get_env(&tmp, "COMPOSE_PROJECT_NAME").as_deref(), Some("devcove"));
         assert_eq!(get_env(&tmp, "MISSING"), None);
         std::fs::remove_dir_all(&tmp).unwrap();
     }
