@@ -482,6 +482,7 @@ export const en = {
   'env.menu': 'Environments…',
   'env.edit': 'Edit',
   'flash.env_saved': 'Environments saved. Takes effect in a few seconds.',
+  'flash.env_file_switched': 'Now using {file}.',
   'flash.target_switched': 'Switched to {target}. Takes effect in a few seconds.',
   'form.remote_name': 'Environment name',
   'form.remote_name_placeholder': 'e.g. staging',

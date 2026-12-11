@@ -121,9 +121,39 @@ fn merge_includes(old: &str, new: &str) -> String {
     }
 }
 
+fn is_prepend_line(line: &str) -> bool {
+    line.trim_start().strip_prefix("auto_prepend_file").is_some_and(|rest| rest.trim_start().starts_with('='))
+}
+
+/// A kept php.ini predating the per-site env feature has no auto_prepend_file, so the feature never turns on.
+/// Appends the bundle's line (and the comment above it) when the user has none of their own.
+fn with_bundled_prepend(existing: &str, bundled: &str) -> Option<String> {
+    let has_value = existing.lines().filter(|l| is_prepend_line(l)).any(|l| {
+        let value = l.split_once('=').map_or("", |(_, v)| v);
+        !value.trim().trim_matches('"').is_empty()
+    });
+    if has_value {
+        return None;
+    }
+    let lines: Vec<&str> = bundled.lines().collect();
+    let i = lines.iter().position(|l| is_prepend_line(l))?;
+    let block = match i.checked_sub(1).map(|j| lines[j]) {
+        Some(comment) if comment.trim_start().starts_with(';') => format!("{comment}\n{}\n", lines[i]),
+        _ => format!("{}\n", lines[i]),
+    };
+    let base = if existing.ends_with('\n') || existing.is_empty() { existing.to_string() } else { format!("{existing}\n") };
+    Some(format!("{base}\n{block}"))
+}
+
 fn write_stack_file(target: &Path, rel_str: &str, bytes: &[u8], unix_mode: Option<u32>) -> io::Result<()> {
     let to = target.join(rel_str);
     if to.exists() && keep_existing(rel_str) {
+        if rel_str.ends_with("/php.ini") {
+            let existing = std::fs::read_to_string(&to)?;
+            if let Some(updated) = with_bundled_prepend(&existing, &String::from_utf8_lossy(bytes)) {
+                std::fs::write(&to, updated)?;
+            }
+        }
         return Ok(());
     }
     if let Some(parent) = to.parent() {
@@ -354,6 +384,25 @@ mod tests {
         assert_eq!(std::fs::read_to_string(target.join("configs/php8/php.ini")).unwrap(), "mine");
         assert!(target.join("env.json").exists());
         std::fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    #[test]
+    fn kept_php_ini_gets_the_bundled_auto_prepend_line() {
+        let bundled = "[PHP]\n; Managed by the manager: loads the site env file named by APP_ENV_FILE.\nauto_prepend_file = /var/scripts/php/env-prepend.php\nmemory_limit = 512M\n";
+        let added = with_bundled_prepend("[PHP]\nmemory_limit = 2G\n", bundled).unwrap();
+        assert_eq!(
+            added,
+            "[PHP]\nmemory_limit = 2G\n\n; Managed by the manager: loads the site env file named by APP_ENV_FILE.\nauto_prepend_file = /var/scripts/php/env-prepend.php\n"
+        );
+        // Missing trailing newline and a commented-out line still count as "no prepend".
+        let added = with_bundled_prepend("memory_limit = 2G\n;auto_prepend_file = /x.php", bundled).unwrap();
+        assert!(added.ends_with("\nauto_prepend_file = /var/scripts/php/env-prepend.php\n"));
+        assert!(added.contains(";auto_prepend_file = /x.php\n"));
+        // An existing value, ours or the user's own, is left alone.
+        assert_eq!(with_bundled_prepend("auto_prepend_file = /mine.php\n", bundled), None);
+        assert_eq!(with_bundled_prepend("auto_prepend_file=\"/var/scripts/php/env-prepend.php\"\n", bundled), None);
+        // A bundle without the line adds nothing.
+        assert_eq!(with_bundled_prepend("memory_limit = 2G\n", "[PHP]\n"), None);
     }
 
     #[test]

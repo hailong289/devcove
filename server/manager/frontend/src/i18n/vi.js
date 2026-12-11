@@ -482,6 +482,7 @@ export const vi = {
   'env.menu': 'Môi trường…',
   'env.edit': 'Sửa',
   'flash.env_saved': 'Đã lưu môi trường. Có hiệu lực sau vài giây.',
+  'flash.env_file_switched': 'Đã chuyển sang {file}.',
   'flash.target_switched': 'Đã chuyển sang {target}. Có hiệu lực sau vài giây.',
   'form.remote_name': 'Tên môi trường',
   'form.remote_name_placeholder': 'vd: staging',

@@ -673,6 +673,32 @@ export function useManager() {
     }
   }
 
+  // Env file switch on the site list; the server keeps every field it is not sent and regenerates the vhost.
+  async function setServerEnvFile(key, envFile) {
+    const server = data.servers[key]
+    if (!server || (server.ENV_FILE || '') === envFile) return
+    busy.value = true
+    pendingAction.value = { kind: 'env-file', key }
+    try {
+      const body = {
+        app_name: server.APP_NAME || '',
+        domain_name: server.DOMAIN_NAME || '',
+        server_path: server.SERVER_PATH || '',
+        php_version: versionFromContainer(server.CONTAINER_PHP_VERSION || ''),
+        enabled: isServerEnabled(server),
+        env_file: envFile,
+      }
+      const result = await apiSend('PUT', `/api/servers/${key}`, body)
+      if (result.bootstrap) applyBootstrap(result.bootstrap)
+      showToast('success', t('flash.env_file_switched', { file: envFile || '.env' }))
+    } catch (error) {
+      showToast('failure', translateApiError(error))
+    } finally {
+      busy.value = false
+      pendingAction.value = null
+    }
+  }
+
   // Environment switch (site list) and environment dialog; omitted remotes are kept by the server,
   // which also reloads nginx itself. Returns true on success.
   async function setServerTarget(key, target, remotes) {
@@ -1792,6 +1818,7 @@ export function useManager() {
     regenerateSsl,
     toggleServerEnabled,
     setServerTarget,
+    setServerEnvFile,
     isServerEnabled,
     deleteDomain,
     removeDomainEntry,
