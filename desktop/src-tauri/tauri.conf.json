@@ -48,7 +48,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEMzRURDQjIxMjJENUY3NUUKUldSZTk5VWlJY3Z0dzJIQXdQaFVtYU00TUQyNjU4Z2dlNHB2d1FCNTFBRjFnQVVOVjFUUHJhaTMK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDI4MkM2N0QwRDEzQThDMjkKUldRcGpEclIwR2NzS0k2M1FpMEppOCsrS0ZsL01CN3M3bWZwdll4OEIyT1dMdGlsdzdaTE5WUTcK%",
       "endpoints": [
         "https://github.com/hailong289/multi-php-docker/releases/latest/download/latest.json"
       ],
