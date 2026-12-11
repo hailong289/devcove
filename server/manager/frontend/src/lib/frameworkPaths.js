@@ -171,8 +171,9 @@ export function detectFramework(serverPath, sourcePrefix) {
 }
 
 /** Host-relative hint under the repo: source/my-app/public */
-export function hostRelativeHint(sourcePrefix, appName, frameworkId) {
-  const containerPath = buildServerPath(sourcePrefix, appName, frameworkId)
-  if (!containerPath) return ''
-  return containerPath.replace(/^\/var\/www\//, '')
+/** Maps a container path under sourcePrefix to the host folder mounted there (SOURCE_DIR). */
+export function hostPathFor(containerPath, sourcePrefix, hostSourceDir) {
+  const path = String(containerPath || '')
+  if (!path || !(path === sourcePrefix || path.startsWith(`${sourcePrefix}/`))) return path
+  return String(hostSourceDir || '').replace(/\/+$/, '') + path.slice(sourcePrefix.length)
 }

@@ -467,7 +467,7 @@ export const en = {
   'form.framework_hint.plain': 'Plain PHP / static: point to the folder that contains index.php.',
   'form.framework_hint.custom': 'Custom: enter SERVER_PATH yourself, pointing at the app’s index.php directory.',
   'form.path_in_container': 'In container',
-  'form.path_on_host': 'On host (in repo)',
+  'form.path_on_host': 'On host',
   'form.add': 'Add server',
   'form.save': 'Save changes',
   'form.ssl_enable': 'Enable HTTPS',

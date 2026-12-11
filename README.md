@@ -27,7 +27,7 @@ Devcove needs Docker (Docker Desktop, OrbStack, Colima, or Docker Engine) with D
 **With Homebrew** on macOS or Linux, you can install the command-line tool, the desktop app, or both:
 
 ```bash
-brew tap hailong289/tap
+brew tap hailong289/devcove https://github.com/hailong289/multi-php-docker
 brew install devcove          # command-line tool
 brew install --cask devcove   # desktop app (macOS)
 ```

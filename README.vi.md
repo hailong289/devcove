@@ -27,7 +27,7 @@ Devcove cần Docker (Docker Desktop, OrbStack, Colima hoặc Docker Engine) cù
 **Bằng Homebrew** trên macOS hoặc Linux, bạn có thể cài công cụ dòng lệnh, ứng dụng desktop, hoặc cả hai:
 
 ```bash
-brew tap hailong289/tap
+brew tap hailong289/devcove https://github.com/hailong289/multi-php-docker
 brew install devcove          # công cụ dòng lệnh
 brew install --cask devcove   # ứng dụng desktop (macOS)
 ```

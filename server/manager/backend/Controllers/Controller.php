@@ -18,6 +18,7 @@ use Manager\Models\SiteTools;
 use Manager\Models\SslCertificates;
 use Manager\Models\SupervisorRuntime;
 use Manager\Support\HostPorts;
+use Manager\Support\ComposeEnv;
 use Manager\Support\Config;
 use Manager\Support\Csrf;
 
@@ -40,6 +41,8 @@ abstract class Controller
             'php_versions' => PhpVersionCatalog::forApi(),
             'profiles' => $env->requiredProfiles($servers),
             'apply_command' => $env->applyCommand($servers),
+            // Host folder mounted at /var/www/source (same default as docker-compose.yml).
+            'source_dir' => ComposeEnv::get('SOURCE_DIR') ?: './server/source',
             // Sites with WEB_SERVER=apache are served on these host ports instead of Nginx's.
             'apache_ports' => [
                 'http_port' => HostPorts::read('apache')['http'],
