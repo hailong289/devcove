@@ -44,7 +44,11 @@ fn init_config_and_doctor_json_work_without_git_clone() {
     assert!(stack_dir.join(".stack-version").is_file());
     let env_text = std::fs::read_to_string(stack_dir.join(".env")).unwrap();
     let canon_a = std::fs::canonicalize(&projects_a).unwrap();
-    assert!(env_text.contains(&format!("SOURCE_DIR={}", canon_a.display().to_string().replace('\\', "/"))));
+    let expected_a = devcove_core::stack::env_path(&canon_a);
+    assert!(
+        env_text.contains(&format!("SOURCE_DIR={expected_a}")),
+        "expected SOURCE_DIR={expected_a} in .env:\n{env_text}"
+    );
     assert!(env_text.contains("COMPOSE_PROJECT_NAME=devcove"));
 
     #[cfg(unix)]
@@ -67,7 +71,7 @@ fn init_config_and_doctor_json_work_without_git_clone() {
     assert!(get_out.status.success());
     assert_eq!(
         String::from_utf8_lossy(&get_out.stdout).trim(),
-        canon_a.display().to_string().replace('\\', "/")
+        expected_a
     );
 
     let set_out = Command::new(devcove_bin())
@@ -78,8 +82,12 @@ fn init_config_and_doctor_json_work_without_git_clone() {
         .expect("run devcove config set source");
     assert!(set_out.status.success());
     let canon_b = std::fs::canonicalize(&projects_b).unwrap();
+    let expected_b = devcove_core::stack::env_path(&canon_b);
     let env_after = std::fs::read_to_string(stack_dir.join(".env")).unwrap();
-    assert!(env_after.contains(&format!("SOURCE_DIR={}", canon_b.display().to_string().replace('\\', "/"))));
+    assert!(
+        env_after.contains(&format!("SOURCE_DIR={expected_b}")),
+        "expected SOURCE_DIR={expected_b} in .env:\n{env_after}"
+    );
 
     // 3. doctor --json emits valid JSON with expected fields
     let doc_out = Command::new(devcove_bin())
