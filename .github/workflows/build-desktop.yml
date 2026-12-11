@@ -124,7 +124,8 @@ jobs:
 
             **Cài qua Homebrew (macOS)**
             ```bash
-            brew install --cask hailong289/tap/devcove
+            brew tap hailong289/devcove https://github.com/hailong289/multi-php-docker
+            brew install --cask devcove
             ```
 
             **macOS: app chưa ký số Apple.** Lần đầu mở, macOS sẽ chặn. Vào **System Settings → Privacy & Security** và bấm **Open Anyway**, hoặc chạy:

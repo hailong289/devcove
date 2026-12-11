@@ -59,6 +59,7 @@ const data = reactive({
   infra_services: { targets: {}, statuses: {}, compose_files: [] },
   supervisor_services: { targets: {}, statuses: {} },
   apache_ports: { http_port: 8081, https_port: 8443 },
+  source_dir: './server/source',
 })
 
 watch(() => data.infra_services?.targets, setInfraHostPorts, { immediate: true })
@@ -312,6 +313,7 @@ export function useManager() {
         if (payload.profiles !== undefined) data.profiles = payload.profiles
         if (payload.apply_command !== undefined) data.apply_command = payload.apply_command || ''
         if (payload.apache_ports) data.apache_ports = payload.apache_ports
+        if (payload.source_dir) data.source_dir = payload.source_dir
         break
       case 'nginx':
         if (payload.nginx_status !== undefined) data.nginx_status = payload.nginx_status

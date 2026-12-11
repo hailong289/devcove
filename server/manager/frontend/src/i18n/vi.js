@@ -467,7 +467,7 @@ export const vi = {
   'form.framework_hint.plain': 'PHP thuần / static: trỏ tới thư mục chứa index.php.',
   'form.framework_hint.custom': 'Tùy chỉnh: tự nhập SERVER_PATH trỏ tới thư mục chứa index.php của app.',
   'form.path_in_container': 'Trong container',
-  'form.path_on_host': 'Trên máy host (trong repo)',
+  'form.path_on_host': 'Trên máy host',
   'form.add': 'Thêm máy chủ',
   'form.save': 'Lưu thay đổi',
   'form.ssl_enable': 'Bật HTTPS',

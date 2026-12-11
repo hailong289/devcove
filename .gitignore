@@ -33,8 +33,10 @@
 /server/backups/*
 !/server/backups/.gitkeep
 
+
 # Manager frontend (Vite)
 /server/manager/frontend/node_modules/
+/server/manager/frontend/dist/
 /server/manager/frontend/.vite/
 .cache/
 **/.cache/

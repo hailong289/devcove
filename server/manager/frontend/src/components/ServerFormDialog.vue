@@ -20,6 +20,7 @@ import {
   buildProjectDir,
   buildServerPath,
   detectFramework,
+  hostPathFor,
   joinServerPath,
   splitServerPath,
 } from '../lib/frameworkPaths'
@@ -137,7 +138,7 @@ const hostExample = computed(() => {
       ? form.server_path
       : buildServerPath(sourcePrefix.value, form.app_name, frameworkId.value)) ||
     ''
-  return String(container).replace(/^\/var\/www\//, '') || '—'
+  return hostPathFor(container, sourcePrefix.value, data.source_dir) || '—'
 })
 
 const hostProjectFolder = computed(() => {
