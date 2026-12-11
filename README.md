@@ -115,7 +115,7 @@ Common CLI commands: `devcove status`, `devcove stop`, `devcove restart`, `devco
 
 ### Option 3: Desktop App direct download
 
-Download the latest installer from **GitHub Releases** (`.dmg` for macOS Apple Silicon/Intel, `-setup.exe`/`.msi` for Windows, `.AppImage`/`.deb` for Linux), open the app, choose your PHP projects folder, and click **Start**. See [`desktop/README.md`](desktop/README.md).
+Download the latest installer from **GitHub Releases** (`.dmg` for macOS Apple Silicon, `-setup.exe`/`.msi` for Windows, `.AppImage`/`.deb` for Linux), open the app, choose your PHP projects folder, and click **Start**. See [`desktop/README.md`](desktop/README.md).
 
 ---
 

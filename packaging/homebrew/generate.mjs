@@ -63,13 +63,9 @@ function renderFormula({ version, repo, hashes }) {
   license "MIT"
 
   on_macos do
-    if Hardware::CPU.arm?
-      url "${base}/devcove-aarch64-apple-darwin.tar.gz"
-      sha256 "${hashes.macArm}"
-    else
-      url "${base}/devcove-x86_64-apple-darwin.tar.gz"
-      sha256 "${hashes.macX64}"
-    end
+    depends_on arch: :arm64
+    url "${base}/devcove-aarch64-apple-darwin.tar.gz"
+    sha256 "${hashes.macArm}"
   end
 
   on_linux do
@@ -102,20 +98,19 @@ end
 `
 }
 
-function renderCask({ version, repo, dmgArm, dmgX64 }) {
+function renderCask({ version, repo, dmgArm }) {
   const base = `https://github.com/${repo}/releases/download/v${version}`
   return `cask "devcove" do
-  arch arm: "aarch64", intel: "x64"
-
   version "${version}"
-  sha256 arm:   "${dmgArm.hash}",
-         intel: "${dmgX64.hash}"
+  sha256 "${dmgArm.hash}"
 
-  url "${base}/Devcove_\#{version}_\#{arch}.dmg",
+  url "${base}/Devcove_\#{version}_aarch64.dmg",
       verified: "github.com/${repo}/"
   name "Devcove"
   desc "Desktop manager for the Devcove Docker PHP development environment"
   homepage "https://github.com/${repo}"
+
+  depends_on arch: :arm64
 
   app "Devcove.app"
 
@@ -133,13 +128,11 @@ const map = parseChecksums(opts.checksums)
 
 const hashes = {
   macArm: requireHash(map, 'devcove-aarch64-apple-darwin.tar.gz'),
-  macX64: requireHash(map, 'devcove-x86_64-apple-darwin.tar.gz'),
   linuxX64: requireHash(map, 'devcove-x86_64-unknown-linux-gnu.tar.gz'),
   linuxArm: requireHash(map, 'devcove-aarch64-unknown-linux-gnu.tar.gz'),
 }
 
 const dmgArm = findDmg(map, '_aarch64.dmg')
-const dmgX64 = findDmg(map, '_x64.dmg')
 
 const formulaDir = join(opts.out, 'Formula')
 const caskDir = join(opts.out, 'Casks')
@@ -147,6 +140,6 @@ mkdirSync(formulaDir, { recursive: true })
 mkdirSync(caskDir, { recursive: true })
 
 writeFileSync(join(formulaDir, 'devcove.rb'), renderFormula({ version: opts.version, repo: opts.repo, hashes }))
-writeFileSync(join(caskDir, 'devcove.rb'), renderCask({ version: opts.version, repo: opts.repo, dmgArm, dmgX64 }))
+writeFileSync(join(caskDir, 'devcove.rb'), renderCask({ version: opts.version, repo: opts.repo, dmgArm }))
 
 console.log(`Generated Homebrew Formula & Cask for v${opts.version} → ${opts.out}`)

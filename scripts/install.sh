@@ -37,6 +37,12 @@ detect_target() {
     *) fail "unsupported CPU architecture: $arch" ;;
   esac
 
+  if [ "$os_part" = "apple-darwin" ] && [ "$arch_part" = "x86_64" ]; then
+    # Rosetta shells report x86_64 on Apple Silicon.
+    [ "$(sysctl -n sysctl.proc_translated 2>/dev/null)" = "1" ] && arch_part="aarch64" \
+      || fail "Intel Macs are not supported; Devcove ships for Apple Silicon only"
+  fi
+
   printf '%s-%s' "$arch_part" "$os_part"
 }
 
