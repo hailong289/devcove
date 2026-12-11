@@ -147,23 +147,28 @@ final class SiteTools
      * the Artisan picker when it has an artisan file.
      *
      * @param array<string, mixed> $server
-     * @return array{has_env: bool, has_artisan: bool}
+     * @return array{has_env: bool, has_artisan: bool, env_files: list<string>}
      */
     public static function projectFlags(array $server): array
     {
         $dir = (new SourceLogs())->hostProjectDir((string) ($server['SERVER_PATH'] ?? ''));
         if ($dir === '' || !is_dir($dir)) {
-            return ['has_env' => false, 'has_artisan' => false];
+            return ['has_env' => false, 'has_artisan' => false, 'env_files' => []];
         }
         $hasEnv = false;
+        // Pickable alternatives to the default .env (same rule as envFileInfo).
+        $envFiles = [];
         foreach (scandir($dir) ?: [] as $name) {
             if (self::isEnvName($name) && is_file($dir . '/' . $name)) {
                 $hasEnv = true;
-                break;
+                if ($name !== '.env' && $name !== '.env.example') {
+                    $envFiles[] = $name;
+                }
             }
         }
+        sort($envFiles);
 
-        return ['has_env' => $hasEnv, 'has_artisan' => is_file($dir . '/artisan')];
+        return ['has_env' => $hasEnv, 'has_artisan' => is_file($dir . '/artisan'), 'env_files' => $envFiles];
     }
 
     /**

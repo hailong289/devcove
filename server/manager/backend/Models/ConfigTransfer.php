@@ -14,7 +14,7 @@ use Manager\Support\Config;
  */
 final class ConfigTransfer
 {
-    public const FORMAT = 'multi-php-config';
+    public const FORMAT = 'devcove-config';
     public const VERSION = 1;
     private const MAX_SERVERS = 500;
 

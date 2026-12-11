@@ -1,5 +1,5 @@
 #!/bin/sh
-# MultiPhpHosts.app must return immediately after a protocol open.
+# DevcoveHosts.app must return immediately after a protocol open.
 # A blocking `do shell script` plus nested `osascript with administrator
 # privileges` freezes the applet (macOS "Application Not Responding"),
 # especially when several host writes launch the handler at once.

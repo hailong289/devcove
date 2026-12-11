@@ -2,7 +2,7 @@
 
 # Đóng góp
 
-Cảm ơn bạn đã giúp cải thiện multi-php-docker. Mọi báo lỗi, ý tưởng tính năng, sửa tài liệu và pull request đều được hoan nghênh.
+Cảm ơn bạn đã giúp cải thiện devcove. Mọi báo lỗi, ý tưởng tính năng, sửa tài liệu và pull request đều được hoan nghênh.
 
 Thiết lập môi trường phát triển (chạy từ source, thêm phiên bản PHP, build image): xem [docs/development.vi.md](docs/development.vi.md).
 

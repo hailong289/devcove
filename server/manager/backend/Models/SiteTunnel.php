@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Manager\Models;
 
 use Manager\Http\HttpException;
+use Manager\Support\Config;
 use Manager\Support\DockerEndpoint;
 use Manager\Support\DockerExec;
 use Manager\Support\DockerLiveState;
@@ -18,11 +19,11 @@ final class SiteTunnel
 {
     public const IMAGE = 'cloudflare/cloudflared';
     public const TAG = '2025.11.1';
-    public const UPSTREAM_LABEL = 'multi-php.upstream';
+    public const UPSTREAM_LABEL = 'devcove.upstream';
 
     public static function containerName(array $server): string
     {
-        return 'multi-php-tunnel-' . strtolower((string) ($server['APP_NAME'] ?? ''));
+        return 'devcove-tunnel-' . strtolower((string) ($server['APP_NAME'] ?? ''));
     }
 
     /** @return array{state: string, url: string} state: off | starting | on | error */
@@ -45,19 +46,48 @@ final class SiteTunnel
             return ['state' => 'error', 'url' => ''];
         }
         $url = self::urlFromLogs((string) DockerExec::containerLogs($name, 200));
+        if ($url === '' || !self::resolves($url)) {
+            return ['state' => 'starting', 'url' => ''];
+        }
 
-        return ['state' => $url === '' ? 'starting' : 'on', 'url' => $url];
+        return ['state' => 'on', 'url' => $url];
+    }
+
+    /**
+     * Cloudflare publishes the random hostname a few seconds after cloudflared prints it; opening it earlier
+     * makes the user's machine cache "not found". Asks 1.1.1.1 directly so this check cannot poison that cache.
+     */
+    private static function resolves(string $url): bool
+    {
+        $marker = Config::runtimePath() . '/tunnel-dns-' . md5($url);
+        if (is_file($marker)) {
+            return true;
+        }
+        $query = 'https://1.1.1.1/dns-query?type=A&name=' . rawurlencode((string) parse_url($url, PHP_URL_HOST));
+        $body = @file_get_contents($query, false, stream_context_create(['http' => ['header' => "Accept: application/dns-json\r\n", 'timeout' => 3]]));
+        if (!self::dnsPublished($body)) {
+            return false;
+        }
+        @touch($marker);
+
+        return true;
+    }
+
+    /** DNS-over-HTTPS JSON body, or false when the query itself failed (then the link is not held back). */
+    public static function dnsPublished(string|false $body): bool
+    {
+        return $body === false || !empty(json_decode($body, true)['Answer'] ?? null);
     }
 
     /** Removes every tunnel whose nginx/Apache container is not running; returns how many. */
     public static function stopOrphaned(): int
     {
-        $filters = rawurlencode((string) json_encode(['label' => ['multi-php.tunnel']]));
+        $filters = rawurlencode((string) json_encode(['label' => ['devcove.tunnel']]));
         $rows = json_decode((string) DockerEndpoint::request('GET', '/containers/json?all=1&filters=' . $filters, timeout: 5.0), true);
         $stopped = 0;
         foreach (is_array($rows) ? $rows : [] as $row) {
             $name = ltrim((string) ($row['Names'][0] ?? ''), '/');
-            if (str_starts_with($name, 'multi-php-tunnel-') && DockerLiveState::stateFor(self::upstreamOf($row)) !== 'running') {
+            if (str_starts_with($name, 'devcove-tunnel-') && DockerLiveState::stateFor(self::upstreamOf($row)) !== 'running') {
                 $stopped += DockerExec::removeNamedContainer($name) ? 1 : 0;
             }
         }
@@ -105,7 +135,7 @@ final class SiteTunnel
             'Image' => self::IMAGE . ':' . self::TAG,
             // argv, no shell; the Host header makes nginx/Apache pick this site's server block.
             'Cmd' => ['tunnel', '--no-autoupdate', '--url', 'http://' . $upstream . ':80', '--http-host-header', $domain],
-            'Labels' => ['multi-php.tunnel' => $domain, self::UPSTREAM_LABEL => $upstream],
+            'Labels' => ['devcove.tunnel' => $domain, self::UPSTREAM_LABEL => $upstream],
             // No restart: a tunnel that comes back after a reboot would be public without anyone noticing.
             'HostConfig' => ['NetworkMode' => $network, 'RestartPolicy' => ['Name' => 'no']],
         ];

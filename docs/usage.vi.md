@@ -104,7 +104,7 @@ Mỗi project tương ứng với một mục `SERVER_NAME<N>`:
 
 ### CLI hosts
 
-Stack không cần mount file hosts để khởi động. Manager đọc `runtime/hosts.status.json` do helper trên host ghi. Khi helper chưa chạy, domain hiển thị **Chưa rõ** và UI vẫn cho thêm thủ công. Script chỉ sửa block `# multi-php-docker-serve:managed:*`.
+Stack không cần mount file hosts để khởi động. Manager đọc `runtime/hosts.status.json` do helper trên host ghi. Khi helper chưa chạy, domain hiển thị **Chưa rõ** và UI vẫn cho thêm thủ công. Script chỉ sửa block `# devcove:managed:*`.
 
 Gỡ protocol Windows: `powershell -ExecutionPolicy Bypass -File .\scripts\hosts\ensure_hosts_env.ps1 -UnregisterProtocol`
 
@@ -219,7 +219,7 @@ docker compose up -d
 
 ### Tự sửa image
 
-Image môi trường phát triển đã là `multi-php-local:*` và đã có `build`. Muốn đổi extension, package hoặc cấu hình thì sửa Dockerfile tương ứng rồi build lại service đó.
+Image môi trường phát triển đã là `devcove-local:*` và đã có `build`. Muốn đổi extension, package hoặc cấu hình thì sửa Dockerfile tương ứng rồi build lại service đó.
 
 Ví dụ tự build PHP 8.5:
 

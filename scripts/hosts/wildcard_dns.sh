@@ -12,7 +12,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 MARKER="$REPO_ROOT/runtime/hosts.wildcard.json"
 SUPPORTED="test internal lan"
-RESOLVED_CONF="/etc/systemd/resolved.conf.d/multi-php-local.conf"
+RESOLVED_CONF="/etc/systemd/resolved.conf.d/devcove-local.conf"
 
 PORT="$(sed -n 's/^DNS_HOST_PORT=//p' "$REPO_ROOT/.env" 2>/dev/null | tail -1)"
 PORT="${PORT:-10053}"

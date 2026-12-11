@@ -34,7 +34,7 @@ final class SslTrust
         }
 
         return [
-            'url' => 'multi-php-ssl://issue?id=' . $token,
+            'url' => 'devcove-ssl://issue?id=' . $token,
             'token' => $token,
         ];
     }

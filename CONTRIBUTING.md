@@ -2,7 +2,7 @@
 
 # Contributing
 
-Thanks for helping improve multi-php-docker. Bug reports, feature ideas, documentation fixes, and pull requests are all welcome.
+Thanks for helping improve devcove. Bug reports, feature ideas, documentation fixes, and pull requests are all welcome.
 
 Developer setup (run from source, add a PHP version, build images): see [docs/development.md](docs/development.md).
 

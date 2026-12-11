@@ -209,6 +209,11 @@ services:
     profiles: ["example"]
     image: apache/kafka:latest
     container_name: example_container
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     networks:
       - app-network
 YAML;
@@ -228,6 +233,11 @@ services:
     profiles: ["{$stem}"]
     image: alpine:latest
     container_name: {$stem}_container
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     networks:
       - app-network
 YAML;

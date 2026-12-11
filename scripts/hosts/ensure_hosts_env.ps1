@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  Detect OS hosts path for docker compose, and register the multi-php-hosts: protocol.
+  Detect OS hosts path for docker compose, and register the devcove-hosts: protocol.
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File .\scripts\hosts\ensure_hosts_env.ps1
   powershell -ExecutionPolicy Bypass -File .\scripts\hosts\ensure_hosts_env.ps1 -UnregisterProtocol
@@ -16,7 +16,7 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path))
 $EnvFile = Join-Path $RepoRoot '.env'
 $ProtocolScript = Join-Path $RepoRoot 'scripts\hosts\hosts_protocol.ps1'
-$ProtocolName = 'multi-php-hosts'
+$ProtocolName = 'devcove-hosts'
 $ClassesRoot = "HKCU:\Software\Classes\$ProtocolName"
 
 function Unregister-HostsProtocol {

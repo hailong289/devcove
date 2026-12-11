@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Register multi-php-ssl: on macOS. One-time, same idea as scripts/hosts/ensure_hosts_env.sh.
+# Register devcove-ssl: on macOS. One-time, same idea as scripts/hosts/ensure_hosts_env.sh.
 set -eu
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-MACOS_APP="$REPO_ROOT/scripts/macos/MultiPhpSsl.app"
+MACOS_APP="$REPO_ROOT/scripts/macos/DevcoveSsl.app"
 PROTOCOL_HANDLER="$SCRIPT_DIR/ssl_protocol_macos.sh"
 
 if [ "$(uname -s)" != "Darwin" ]; then
@@ -18,7 +18,7 @@ fi
 chmod +x "$PROTOCOL_HANDLER" "$SCRIPT_DIR/trust_local_ca.sh"
 mkdir -p "$(dirname "$MACOS_APP")"
 rm -rf "$MACOS_APP"
-tmp_script="$(mktemp /tmp/multi-php-ssl-XXXXXX.applescript)"
+tmp_script="$(mktemp /tmp/devcove-ssl-XXXXXX.applescript)"
 cat > "$tmp_script" <<'APPLESCRIPT'
 on handlerPath()
   set appPOSIX to POSIX path of (path to me as alias)
@@ -48,5 +48,5 @@ plist="$MACOS_APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0 dict' "$plist"
 /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0:CFBundleURLName string Multi PHP SSL Protocol' "$plist"
 /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes array' "$plist"
-/usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string multi-php-ssl' "$plist"
-echo "Registered multi-php-ssl: → $MACOS_APP"
+/usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string devcove-ssl' "$plist"
+echo "Registered devcove-ssl: → $MACOS_APP"

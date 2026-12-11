@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# multi-php-ssl://issue?id=<token> → trust_local_ca.sh when the token matches runtime/ssl.trust
+# devcove-ssl://issue?id=<token> → trust_local_ca.sh when the token matches runtime/ssl.trust
 set -eu
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 URL="${1:-}"
-raw="${URL#multi-php-ssl:}"
+raw="${URL#devcove-ssl:}"
 raw="${raw#//}"
 token=""
 if printf '%s' "$raw" | grep -Eq '[?&]id=[a-fA-F0-9]{8,64}'; then

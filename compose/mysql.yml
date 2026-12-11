@@ -7,6 +7,11 @@ services:
       context: ./docker_files
       dockerfile: mysql.Dockerfile
     container_name: mysql_container
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     environment:
       MYSQL_ALLOW_EMPTY_PASSWORD: "yes"  # Cho phép mật khẩu trống cho root
       MYSQL_ROOT_PASSWORD: "1"
