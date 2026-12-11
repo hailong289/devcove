@@ -690,6 +690,7 @@ export const en = {
   'source_logs.deleted': 'Log file deleted.',
   'source_logs.delete_failed': 'Unable to delete the log file.',
   'source_logs.write_failed': 'Unable to write the log file.',
+  'source_logs.too_large': 'This log is {size} MB, over the {max} MB limit for editing. View its tail, or clear or delete the file.',
   'source_logs.clear': 'Clear log',
   'source_logs.clear_confirm': 'Clear the contents of {file}?',
   'source_logs.cleared': 'Log file cleared.',

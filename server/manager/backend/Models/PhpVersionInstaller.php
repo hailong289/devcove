@@ -190,6 +190,11 @@ services:
       dockerfile: {$dockerfile}
     image: {$image}
     container_name: {$container}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     volumes:
       - \${SOURCE_DIR:-./server/{$source}}:/var/www/{$source}
       - ./scripts:/var/scripts
@@ -215,6 +220,11 @@ services:
     profiles: ["{$supervisorName}"]
     image: {$image}
     container_name: {$supervisorContainer}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     volumes:
       - \${SOURCE_DIR:-./server/{$source}}:/var/www/{$source}
       - ./scripts:/var/scripts

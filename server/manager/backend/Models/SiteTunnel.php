@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Manager\Models;
 
 use Manager\Http\HttpException;
+use Manager\Support\Config;
 use Manager\Support\DockerEndpoint;
 use Manager\Support\DockerExec;
 use Manager\Support\DockerLiveState;
@@ -45,8 +46,37 @@ final class SiteTunnel
             return ['state' => 'error', 'url' => ''];
         }
         $url = self::urlFromLogs((string) DockerExec::containerLogs($name, 200));
+        if ($url === '' || !self::resolves($url)) {
+            return ['state' => 'starting', 'url' => ''];
+        }
 
-        return ['state' => $url === '' ? 'starting' : 'on', 'url' => $url];
+        return ['state' => 'on', 'url' => $url];
+    }
+
+    /**
+     * Cloudflare publishes the random hostname a few seconds after cloudflared prints it; opening it earlier
+     * makes the user's machine cache "not found". Asks 1.1.1.1 directly so this check cannot poison that cache.
+     */
+    private static function resolves(string $url): bool
+    {
+        $marker = Config::runtimePath() . '/tunnel-dns-' . md5($url);
+        if (is_file($marker)) {
+            return true;
+        }
+        $query = 'https://1.1.1.1/dns-query?type=A&name=' . rawurlencode((string) parse_url($url, PHP_URL_HOST));
+        $body = @file_get_contents($query, false, stream_context_create(['http' => ['header' => "Accept: application/dns-json\r\n", 'timeout' => 3]]));
+        if (!self::dnsPublished($body)) {
+            return false;
+        }
+        @touch($marker);
+
+        return true;
+    }
+
+    /** DNS-over-HTTPS JSON body, or false when the query itself failed (then the link is not held back). */
+    public static function dnsPublished(string|false $body): bool
+    {
+        return $body === false || !empty(json_decode($body, true)['Answer'] ?? null);
     }
 
     /** Removes every tunnel whose nginx/Apache container is not running; returns how many. */

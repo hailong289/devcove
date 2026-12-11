@@ -597,6 +597,38 @@ assert_true(
     TerminalSession::projectDirFromServerPath('/tmp/evil') === '',
     'terminal cwd rejects non-source paths',
 );
+
+// Terminal output is read in bounded chunks: a huge `cat` must not load all of out.bin into memory.
+$prevRuntime = getenv('MANAGER_RUNTIME_PATH');
+$termRuntime = sys_get_temp_dir() . '/mgr-term-' . bin2hex(random_bytes(4));
+putenv('MANAGER_RUNTIME_PATH=' . $termRuntime);
+$termId = str_repeat('ab', 8);
+mkdir(TerminalSession::sessionDir($termId), 0775, true);
+file_put_contents(TerminalSession::sessionDir($termId) . '/meta.json', '{}');
+TerminalSession::appendOutput(TerminalSession::sessionDir($termId), str_repeat('x', 3 * 1024 * 1024));
+$firstChunk = TerminalSession::readOutput($termId, 0);
+assert_true(strlen($firstChunk['data']) === TerminalSession::READ_MAX_BYTES, 'terminal read is capped');
+assert_true($firstChunk['offset'] === TerminalSession::READ_MAX_BYTES, 'terminal offset follows the capped chunk');
+$rest = 0;
+for ($since = $firstChunk['offset']; ($chunk = TerminalSession::readOutput($termId, $since))['data'] !== ''; $since = $chunk['offset']) {
+    $rest += strlen($chunk['data']);
+}
+assert_true($firstChunk['offset'] + $rest === 3 * 1024 * 1024, 'terminal output resumes from the offset without loss');
+// A chatty command (`yes`, a busy `tail -f`) must not grow out.bin without bound.
+$chattyId = str_repeat('cd', 8);
+mkdir(TerminalSession::sessionDir($chattyId), 0775, true);
+file_put_contents(TerminalSession::sessionDir($chattyId) . '/meta.json', '{}');
+for ($i = 0; $i < 9; $i++) {
+    TerminalSession::appendOutput(TerminalSession::sessionDir($chattyId), str_repeat((string) $i, 1024 * 1024));
+}
+clearstatcache();
+assert_true(filesize(TerminalSession::sessionDir($chattyId) . '/out.bin') <= TerminalSession::OUT_MAX_BYTES + 64, 'out.bin is trimmed');
+$late = TerminalSession::readOutput($chattyId, 0);
+assert_true($late['offset'] > 4 * 1024 * 1024 && $late['data'][0] !== '0', 'a reader behind the trim resumes at the kept output');
+$end = TerminalSession::readOutput($chattyId, 9 * 1024 * 1024 - 3);
+assert_true($end['data'] === '888' && $end['offset'] === 9 * 1024 * 1024, 'offsets stay absolute after a trim');
+putenv($prevRuntime === false ? 'MANAGER_RUNTIME_PATH' : 'MANAGER_RUNTIME_PATH=' . $prevRuntime);
+exec('rm -rf ' . escapeshellarg($termRuntime));
 assert_true(
     TerminalSession::projectDirFromServerPath('/var/www/source_php8.5/app/public') === '',
     'terminal cwd rejects legacy version path',
@@ -960,6 +992,9 @@ assert_true(Manager\Support\DockerLiveState::stackIp(['bridge' => ['IPAddress' =
 // Tunnel: the public URL is the last trycloudflare link cloudflared logs.
 assert_true(Manager\Models\SiteTunnel::urlFromLogs("INF Requesting new quick Tunnel\nINF |  https://calm-river-12ab.trycloudflare.com  |\n") === 'https://calm-river-12ab.trycloudflare.com', 'tunnel url parsed');
 assert_true(Manager\Models\SiteTunnel::urlFromLogs("ERR failed to request quick Tunnel: https://api.trycloudflare.com/tunnel") === '', 'tunnel api url ignored');
+assert_true(Manager\Models\SiteTunnel::dnsPublished('{"Status":0,"Answer":[{"type":1,"data":"104.16.231.132"}]}'), 'tunnel dns answer means published');
+assert_true(!Manager\Models\SiteTunnel::dnsPublished('{"Status":3,"Question":[{"type":1}]}'), 'tunnel dns nxdomain means not yet');
+assert_true(Manager\Models\SiteTunnel::dnsPublished(false), 'tunnel dns check unreachable does not hold the link back');
 assert_true(Manager\Models\SiteTunnel::upstreamOf(['Labels' => ['devcove.upstream' => 'apache_container']]) === 'apache_container', 'tunnel upstream from label');
 assert_true(Manager\Models\SiteTunnel::upstreamOf(['Cmd' => ['tunnel', '--url', 'http://apache_container:80']]) === 'apache_container' && Manager\Models\SiteTunnel::upstreamOf(['Command' => 'cloudflared tunnel --url http://nginx_container:80']) === 'nginx_container', 'tunnel upstream from command');
 
@@ -1765,6 +1800,14 @@ $names = array_column($described['files'], 'name');
 assert_true(in_array('laravel.log', $names, true) && !in_array('secret.log', $names, true), 'only inside log files');
 $read = $sourceLogs->read('SERVER_NAME2', 'laravel.log', 50);
 assert_true(str_contains((string) ($read['log']['content'] ?? ''), 'hello log'), 'tail reads laravel.log');
+file_put_contents($appDir . '/storage/logs/laravel.log', str_repeat("big line\n", (int) (SourceLogs::EDIT_MAX_BYTES / 9) + 2));
+try {
+    $sourceLogs->read('SERVER_NAME2', 'laravel.log', 50, true);
+    assert_true(false, 'full read rejects a log over the edit limit');
+} catch (HttpException $e) {
+    assert_true($e->errorKey() === 'source_logs.too_large', 'huge log is too large to edit');
+}
+assert_true(str_contains((string) ($sourceLogs->read('SERVER_NAME2', 'laravel.log', 50)['log']['content'] ?? ''), 'big line'), 'tail still reads a huge log');
 $cleared = $sourceLogs->clear('SERVER_NAME2', 'laravel.log');
 assert_true(($cleared['log']['content'] ?? 'x') === '', 'clear truncates log file');
 assert_true(is_file($appDir . '/storage/logs/laravel.log'), 'clear keeps the file');

@@ -690,6 +690,7 @@ export const vi = {
   'source_logs.deleted': 'Đã xóa file log.',
   'source_logs.delete_failed': 'Không thể xóa file log.',
   'source_logs.write_failed': 'Không thể ghi file log.',
+  'source_logs.too_large': 'File log nặng {size} MB, quá giới hạn {max} MB để mở sửa. Hãy xem phần cuối, hoặc làm trống hay xoá file.',
   'source_logs.clear': 'Xóa nội dung log',
   'source_logs.clear_confirm': 'Xóa nội dung file {file}?',
   'source_logs.cleared': 'Đã xóa nội dung file log.',
