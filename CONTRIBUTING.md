@@ -8,17 +8,17 @@ Developer setup (run from source, add a PHP version, build images): see [docs/de
 
 ## Reporting a bug
 
-Open a [bug report](https://github.com/hailong289/multi-php-docker/issues/new?template=bug_report.yml) instead of messaging privately, so the problem is tracked and others can find it. The form asks for:
+Open a [bug report](https://github.com/hailong289/devcove/issues/new?template=bug_report.yml) instead of messaging privately, so the problem is tracked and others can find it. The form asks for:
 
 - Steps to reproduce, expected and actual behavior
 - OS, `docker --version`, `docker compose version`
 - Relevant logs (`docker compose logs <service>`, Manager UI errors, files under `runtime/` or `php-controller-runtime/status/`)
 
-Search [existing issues](https://github.com/hailong289/multi-php-docker/issues) first. Never paste passwords, tokens, or private project paths.
+Search [existing issues](https://github.com/hailong289/devcove/issues) first. Never paste passwords, tokens, or private project paths.
 
 ## Suggesting a feature
 
-Open a [feature request](https://github.com/hailong289/multi-php-docker/issues/new?template=feature_request.yml) describing the problem you want solved, not only the solution. For large changes, wait for agreement on the issue before writing code.
+Open a [feature request](https://github.com/hailong289/devcove/issues/new?template=feature_request.yml) describing the problem you want solved, not only the solution. For large changes, wait for agreement on the issue before writing code.
 
 ## Branches
 

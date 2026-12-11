@@ -13,7 +13,7 @@ When a `vX.Y.Z` tag is pushed, `.github/workflows/release.yml` generates both Ru
 ## End-user commands
 
 ```bash
-brew tap hailong289/devcove https://github.com/hailong289/multi-php-docker
+brew tap hailong289/devcove https://github.com/hailong289/devcove
 brew install devcove          # CLI
 brew install --cask devcove   # Desktop App (macOS)
 ```

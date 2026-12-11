@@ -124,7 +124,7 @@ jobs:
 
             **Cài qua Homebrew (macOS)**
             ```bash
-            brew tap hailong289/devcove https://github.com/hailong289/multi-php-docker
+            brew tap hailong289/devcove https://github.com/hailong289/devcove
             brew install --cask devcove
             ```
 

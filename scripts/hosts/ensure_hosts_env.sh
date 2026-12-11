@@ -108,7 +108,7 @@ APPLESCRIPT
   /usr/libexec/PlistBuddy -c 'Delete :CFBundleURLTypes' "$plist" 2>/dev/null || true
   /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes array' "$plist"
   /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0 dict' "$plist"
-  /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0:CFBundleURLName string Multi PHP Hosts Protocol' "$plist"
+  /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0:CFBundleURLName string Devcove Hosts Protocol' "$plist"
   /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes array' "$plist"
   /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string devcove-hosts' "$plist"
 

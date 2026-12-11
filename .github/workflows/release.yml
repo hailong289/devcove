@@ -197,17 +197,17 @@ jobs:
             ### Cài nhanh (khuyến nghị)
             - **Homebrew (macOS / Linux):**
               ```bash
-              brew tap hailong289/devcove https://github.com/hailong289/multi-php-docker
+              brew tap hailong289/devcove https://github.com/hailong289/devcove
               brew install devcove          # CLI
               brew install --cask devcove   # Desktop App (macOS)
               ```
             - **1-line CLI installer (macOS / Linux / WSL):**
               ```bash
-              curl -fsSL https://raw.githubusercontent.com/hailong289/multi-php-docker/master/scripts/install.sh | sh
+              curl -fsSL https://raw.githubusercontent.com/hailong289/devcove/master/scripts/install.sh | sh
               ```
             - **1-line CLI installer (Windows PowerShell):**
               ```powershell
-              irm https://raw.githubusercontent.com/hailong289/multi-php-docker/master/scripts/install.ps1 | iex
+              irm https://raw.githubusercontent.com/hailong289/devcove/master/scripts/install.ps1 | iex
               ```
 
             ### Tải trực tiếp Desktop App
@@ -292,7 +292,7 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         shell: bash
         run: |
-          # This repo doubles as the tap: brew tap hailong289/devcove https://github.com/hailong289/multi-php-docker
+          # This repo doubles as the tap: brew tap hailong289/devcove https://github.com/hailong289/devcove
           git fetch origin "$DEFAULT_BRANCH"
           git checkout -B "$DEFAULT_BRANCH" "origin/$DEFAULT_BRANCH"
           mkdir -p Formula Casks

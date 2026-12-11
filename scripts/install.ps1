@@ -1,16 +1,16 @@
 # Install the `devcove` CLI binary on Windows without cloning the repository.
 # Usage:
-#   irm https://raw.githubusercontent.com/hailong289/multi-php-docker/master/scripts/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/hailong289/devcove/master/scripts/install.ps1 | iex
 # Optional environment variables:
 #   DEVCOVE_VERSION      Release tag (default: latest, e.g. v0.1.0)
 #   DEVCOVE_INSTALL_DIR  Destination directory (default: %LOCALAPPDATA%\Devcove\bin)
-#   DEVCOVE_REPO         GitHub repo owner/name (default: hailong289/multi-php-docker)
+#   DEVCOVE_REPO         GitHub repo owner/name (default: hailong289/devcove)
 #   DEVCOVE_BASE_URL     Override base URL hosting archives and checksums.txt
 
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$Repo = if ($env:DEVCOVE_REPO) { $env:DEVCOVE_REPO } else { 'hailong289/multi-php-docker' }
+$Repo = if ($env:DEVCOVE_REPO) { $env:DEVCOVE_REPO } else { 'hailong289/devcove' }
 $Version = if ($env:DEVCOVE_VERSION) { $env:DEVCOVE_VERSION } else { 'latest' }
 $InstallDir = if ($env:DEVCOVE_INSTALL_DIR) { $env:DEVCOVE_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'Devcove\bin' }
 

@@ -129,7 +129,7 @@ test('homebrew generator outputs valid Ruby Formula and Cask with exact SHA256s'
     assert.match(formula, new RegExp(h('1')))
     assert.match(formula, new RegExp(h('3')))
     assert.match(formula, new RegExp(h('4')))
-    assert.match(formula, /hailong289\/multi-php-docker\/releases\/download\/v0\.2\.0\//)
+    assert.match(formula, /hailong289\/devcove\/releases\/download\/v0\.2\.0\//)
 
     assert.match(cask, /version "0\.2\.0"/)
     assert.match(cask, new RegExp(h('5')))

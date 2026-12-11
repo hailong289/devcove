@@ -9,8 +9,8 @@ Dành cho contributor muốn chỉnh sửa Dockerfile, Compose hoặc mã nguồ
 ### 1. Clone repository
 
 ```bash
-git clone https://github.com/hailong289/multi-php-docker.git
-cd multi-php-docker
+git clone https://github.com/hailong289/devcove.git
+cd devcove
 ```
 
 `env.json` là cấu hình riêng của từng máy và không được push lên Git. Chỉ `env.example.json` được commit làm mẫu. Lần `docker compose up` đầu tiên, `env-init` copy `env.example.json` thành `env.json` nếu file chưa có; file đã tồn tại không bị ghi đè. Sau khi stack chạy, thêm và sửa project trong Server Manager thay vì sửa `env.json` bằng tay.

@@ -1,15 +1,15 @@
 #!/bin/sh
 # Install the `devcove` CLI binary (macOS, Linux, WSL) without cloning the repository.
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/hailong289/multi-php-docker/master/scripts/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/hailong289/devcove/master/scripts/install.sh | sh
 # Optional environment variables:
 #   DEVCOVE_VERSION      Release tag (default: latest, e.g. v0.1.0)
 #   DEVCOVE_INSTALL_DIR  Destination directory (default: /usr/local/bin if writable, else ~/.local/bin)
-#   DEVCOVE_REPO         GitHub repo owner/name (default: hailong289/multi-php-docker)
+#   DEVCOVE_REPO         GitHub repo owner/name (default: hailong289/devcove)
 #   DEVCOVE_BASE_URL     Override base URL hosting archives and checksums.txt (for testing/mirrors)
 set -eu
 
-REPO="${DEVCOVE_REPO:-hailong289/multi-php-docker}"
+REPO="${DEVCOVE_REPO:-hailong289/devcove}"
 VERSION="${DEVCOVE_VERSION:-latest}"
 
 fail() {
