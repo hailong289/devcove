@@ -1,8 +1,8 @@
 # Homebrew Tap Setup for Devcove
 
 `packaging/homebrew/generate.mjs` generates both:
-- `Formula/devcove.rb` — the `devcove` CLI binary (macOS arm64/x64, Linux x64/arm64)
-- `Casks/devcove.rb` — the `Devcove.app` desktop installer (macOS arm64/x64)
+- `Formula/devcove.rb` — the `devcove` CLI binary (macOS Apple Silicon, Linux x64/arm64)
+- `Casks/devcove.rb` — the `Devcove.app` desktop installer (macOS Apple Silicon)
 
 ## One-time GitHub setup
 

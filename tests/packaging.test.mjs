@@ -107,11 +107,9 @@ test('homebrew generator outputs valid Ruby Formula and Cask with exact SHA256s'
       checksums,
       [
         `${h('1')}  devcove-aarch64-apple-darwin.tar.gz`,
-        `${h('2')}  devcove-x86_64-apple-darwin.tar.gz`,
         `${h('3')}  devcove-x86_64-unknown-linux-gnu.tar.gz`,
         `${h('4')}  devcove-aarch64-unknown-linux-gnu.tar.gz`,
         `${h('5')}  Devcove_0.2.0_aarch64.dmg`,
-        `${h('6')}  Devcove_0.2.0_x64.dmg`,
       ].join('\n') + '\n',
     )
 
@@ -129,14 +127,13 @@ test('homebrew generator outputs valid Ruby Formula and Cask with exact SHA256s'
 
     assert.match(formula, /version "0\.2\.0"/)
     assert.match(formula, new RegExp(h('1')))
-    assert.match(formula, new RegExp(h('2')))
     assert.match(formula, new RegExp(h('3')))
     assert.match(formula, new RegExp(h('4')))
     assert.match(formula, /hailong289\/multi-php-docker\/releases\/download\/v0\.2\.0\//)
 
     assert.match(cask, /version "0\.2\.0"/)
     assert.match(cask, new RegExp(h('5')))
-    assert.match(cask, new RegExp(h('6')))
+    assert.match(cask, /depends_on arch: :arm64/)
     assert.match(cask, /app "Devcove\.app"/)
     assert.match(cask, /com\.apple\.quarantine/)
 
