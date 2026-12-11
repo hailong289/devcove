@@ -820,7 +820,7 @@ dependencies = [
 
 [[package]]
 name = "devcove-cli"
-version = "0.1.0"
+version = "26.0.0"
 dependencies = [
  "clap",
  "devcove-core",
@@ -829,7 +829,7 @@ dependencies = [
 
 [[package]]
 name = "devcove-core"
-version = "0.1.0"
+version = "26.0.0"
 dependencies = [
  "flate2",
  "serde",
@@ -839,7 +839,7 @@ dependencies = [
 
 [[package]]
 name = "devcove-desktop"
-version = "0.1.0"
+version = "26.0.0"
 dependencies = [
  "devcove-core",
  "serde",
