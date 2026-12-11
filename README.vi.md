@@ -115,7 +115,7 @@ Các lệnh CLI thường dùng: `devcove status`, `devcove stop`, `devcove rest
 
 ### Cách 3: Tải trực tiếp Desktop App
 
-Tải bộ cài mới nhất tại trang **GitHub Releases** (`.dmg` cho macOS Apple Silicon/Intel, `-setup.exe`/`.msi` cho Windows, `.AppImage`/`.deb` cho Linux), mở app, chọn thư mục chứa các project PHP rồi bấm **Khởi động**. Xem thêm [`desktop/README.md`](desktop/README.md).
+Tải bộ cài mới nhất tại trang **GitHub Releases** (`.dmg` cho macOS Apple Silicon, `-setup.exe`/`.msi` cho Windows, `.AppImage`/`.deb` cho Linux), mở app, chọn thư mục chứa các project PHP rồi bấm **Khởi động**. Xem thêm [`desktop/README.md`](desktop/README.md).
 
 ---
 
