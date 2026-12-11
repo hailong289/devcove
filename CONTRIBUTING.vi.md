@@ -4,6 +4,8 @@
 
 Cảm ơn bạn đã giúp cải thiện multi-php-docker. Mọi báo lỗi, ý tưởng tính năng, sửa tài liệu và pull request đều được hoan nghênh.
 
+Thiết lập môi trường phát triển (chạy từ source, thêm phiên bản PHP, build image): xem [docs/development.vi.md](docs/development.vi.md).
+
 ## Báo lỗi
 
 Tạo [bug report](https://github.com/hailong289/multi-php-docker/issues/new?template=bug_report.yml) thay vì chỉ nhắn riêng, để lỗi được theo dõi và người khác dễ tìm lại. Form sẽ hỏi:

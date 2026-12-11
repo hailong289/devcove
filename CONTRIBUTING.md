@@ -4,6 +4,8 @@
 
 Thanks for helping improve multi-php-docker. Bug reports, feature ideas, documentation fixes, and pull requests are all welcome.
 
+Developer setup (run from source, add a PHP version, build images): see [docs/development.md](docs/development.md).
+
 ## Reporting a bug
 
 Open a [bug report](https://github.com/hailong289/multi-php-docker/issues/new?template=bug_report.yml) instead of messaging privately, so the problem is tracked and others can find it. The form asks for:
