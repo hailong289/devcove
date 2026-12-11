@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# URL protocol handler for multi-php-hosts: on macOS (registered by ensure_hosts_env.sh).
-# Browser opens multi-php-hosts://write?id=<token> → wait for matching runtime/hosts.sync
+# URL protocol handler for devcove-hosts: on macOS (registered by ensure_hosts_env.sh).
+# Browser opens devcove-hosts://write?id=<token> → wait for matching runtime/hosts.sync
 # → add_hostname.sh --force-admin.
-# MultiPhpHosts.app launches this via nohup so the applet stays responsive.
+# DevcoveHosts.app launches this via nohup so the applet stays responsive.
 
 set -eu
 
@@ -11,14 +11,14 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 ADD_HOSTNAME="$SCRIPT_DIR/add_hostname.sh"
 SYNC_FILE="$REPO_ROOT/runtime/hosts.sync"
 LOG_FILE="$REPO_ROOT/runtime/hosts.protocol.log"
-URL="${1:-multi-php-hosts://write}"
+URL="${1:-devcove-hosts://write}"
 
 log() {
   mkdir -p "$REPO_ROOT/runtime"
   printf '%s %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$1" >> "$LOG_FILE" 2>/dev/null || true
 }
 
-raw="${URL#multi-php-hosts:}"
+raw="${URL#devcove-hosts:}"
 raw="${raw#//}"
 action="$(printf '%s' "${raw%%[/?#]*}" | tr '[:upper:]' '[:lower:]')"
 token=""
@@ -43,7 +43,7 @@ log "url=$URL action=$action token=$token"
 
 if [ "$action" != 'write' ]; then
   log "unsupported action"
-  echo "Unsupported multi-php-hosts action: $action" >&2
+  echo "Unsupported devcove-hosts action: $action" >&2
   exit 1
 fi
 

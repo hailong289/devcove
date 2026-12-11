@@ -1,5 +1,5 @@
 //! The Docker stack bundled with Devcove (Desktop App and CLI).
-//! Installed to `~/.devcove/stack` (or `~/.multi-php/stack` if an existing legacy install is present).
+//! Installed to `~/.devcove/stack`.
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 
@@ -17,15 +17,10 @@ fn home_dir() -> Option<PathBuf> {
 
 /// Resolves the stack directory with deterministic precedence:
 /// 1. Explicit `override_dir` (`DEVCOVE_STACK_DIR`)
-/// 2. Legacy `~/.multi-php/stack` when it already contains `docker-compose.yml`
-/// 3. `~/.devcove/stack` for fresh installations
+/// 2. `~/.devcove/stack`
 pub fn resolve_stack_dir(override_dir: Option<&Path>, home: &Path) -> PathBuf {
     if let Some(dir) = override_dir.filter(|p| !p.as_os_str().is_empty()) {
         return dir.to_path_buf();
-    }
-    let legacy = home.join(".multi-php").join("stack");
-    if legacy.join("docker-compose.yml").is_file() {
-        return legacy;
     }
     home.join(".devcove").join("stack")
 }
@@ -291,10 +286,10 @@ pub fn set_env(stack: &Path, pairs: &[(&str, &str)]) -> io::Result<()> {
     std::fs::write(file, lines.join("\n") + "\n")
 }
 
-/// Ensures `COMPOSE_PROJECT_NAME` is present in `.env` (defaults to `multi-php` for GUI/CLI parity).
+/// Ensures `COMPOSE_PROJECT_NAME` is present in `.env` (defaults to `devcove` for GUI/CLI parity).
 pub fn ensure_default_project_name(stack: &Path) -> io::Result<()> {
     if get_env(stack, "COMPOSE_PROJECT_NAME").is_none() {
-        set_env(stack, &[("COMPOSE_PROJECT_NAME", "multi-php")])?;
+        set_env(stack, &[("COMPOSE_PROJECT_NAME", "devcove")])?;
     }
     Ok(())
 }
@@ -320,7 +315,7 @@ mod tests {
     }
 
     #[test]
-    fn resolves_stack_dir_with_override_and_legacy_fallback() {
+    fn resolves_stack_dir_with_override() {
         let tmp = std::env::temp_dir().join(format!("devcove-stack-dir-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         let home = tmp.join("home");
@@ -333,14 +328,11 @@ mod tests {
         let custom = tmp.join("custom");
         assert_eq!(resolve_stack_dir(Some(&custom), &home), custom);
 
-        // Existing legacy ~/.multi-php/stack/docker-compose.yml is preserved
-        let legacy = home.join(".multi-php/stack");
-        std::fs::create_dir_all(&legacy).unwrap();
-        std::fs::write(legacy.join("docker-compose.yml"), "services:\n  manager: {}\n").unwrap();
-        assert_eq!(resolve_stack_dir(None, &home), legacy);
-
-        // Explicit override still wins over legacy
-        assert_eq!(resolve_stack_dir(Some(&custom), &home), custom);
+        // An old ~/.devcove/stack is no longer picked up
+        let old = home.join(".devcove/stack");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("docker-compose.yml"), "services:\n  manager: {}\n").unwrap();
+        assert_eq!(resolve_stack_dir(None, &home), home.join(".devcove/stack"));
 
         std::fs::remove_dir_all(&tmp).unwrap();
     }
@@ -475,13 +467,13 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).unwrap();
         std::fs::write(tmp.join(".env"), "NGINX_SCALE=1\nSOURCE_DIR=/old\n").unwrap();
-        set_env(&tmp, &[("SOURCE_DIR", "/new"), ("COMPOSE_PROJECT_NAME", "multi-php")]).unwrap();
+        set_env(&tmp, &[("SOURCE_DIR", "/new"), ("COMPOSE_PROJECT_NAME", "devcove")]).unwrap();
         assert_eq!(
             std::fs::read_to_string(tmp.join(".env")).unwrap(),
-            "NGINX_SCALE=1\nSOURCE_DIR=/new\nCOMPOSE_PROJECT_NAME=multi-php\n"
+            "NGINX_SCALE=1\nSOURCE_DIR=/new\nCOMPOSE_PROJECT_NAME=devcove\n"
         );
         assert_eq!(get_env(&tmp, "SOURCE_DIR").as_deref(), Some("/new"));
-        assert_eq!(get_env(&tmp, "COMPOSE_PROJECT_NAME").as_deref(), Some("multi-php"));
+        assert_eq!(get_env(&tmp, "COMPOSE_PROJECT_NAME").as_deref(), Some("devcove"));
         assert_eq!(get_env(&tmp, "MISSING"), None);
         std::fs::remove_dir_all(&tmp).unwrap();
     }

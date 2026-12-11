@@ -103,17 +103,14 @@ Settings for RabbitMQ, Kafka, Mailpit, and MinIO are in [Connecting applications
 
 Most problems have a known fix. Start with the one that matches what you see:
 
-- [The domain does not open](docs/troubleshooting.md#a-domain-cannot-be-reached)
+- [The domain does not open](docs/troubleshooting.md#a-domain-does-not-open)
 - [The page shows 404 or `File not found`](docs/troubleshooting.md#404-or-file-not-found)
 - [A port is already in use](docs/troubleshooting.md#a-port-is-already-in-use)
-- [PHP cannot reach MySQL, PostgreSQL, Redis, or another service](docs/troubleshooting.md#php-cannot-connect-to-mysql-postgresql-redis-rabbitmq-kafka-mailpit-or-minio)
-- [An image fails to build](docs/troubleshooting.md#an-image-fails-to-build)
-- [On Windows, installing a PHP version from Server Manager fails](docs/troubleshooting.md#windows-install--create-php-version-from-server-manager-fails)
-- [On Windows, `env.json` turned into a folder](docs/troubleshooting.md#windows-envjson-became-a-folder)
-- [Docker reports `networks.app-network conflicts with imported resource`](docs/troubleshooting.md#error-networksapp-network-conflicts-with-imported-resource)
-- [Docker reports `no configured subnet or ip-range contain the IP address`](docs/troubleshooting.md#error-no-configured-subnet-or-ip-range-contain-the-ip-address-102135353)
+- [PHP cannot reach MySQL, Redis, or another service](docs/troubleshooting.md#php-cannot-reach-mysql-redis-or-another-service)
+- [Installing a PHP version fails on Windows](docs/troubleshooting.md#installing-a-php-version-fails-on-windows)
+- [Docker reports `no configured subnet or ip-range contain the IP address`](docs/troubleshooting.md#no-configured-subnet-or-ip-range-contain-the-ip-address-102135353)
 
-If yours is not on the list, the full [troubleshooting guide](docs/troubleshooting.md) may help. If it does not, [open an issue](https://github.com/hailong289/multi-php-docker/issues).
+If yours is not on the list, [open an issue](https://github.com/hailong289/multi-php-docker/issues).
 
 ## Learn more
 

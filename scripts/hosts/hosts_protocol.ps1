@@ -1,14 +1,14 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  URL protocol handler for multi-php-hosts: (registered by ensure_hosts_env.ps1).
+  URL protocol handler for devcove-hosts: (registered by ensure_hosts_env.ps1).
 .DESCRIPTION
-  Browser opens multi-php-hosts://write?id=<token> → wait for matching runtime/hosts.sync
+  Browser opens devcove-hosts://write?id=<token> → wait for matching runtime/hosts.sync
   → add_hostname.ps1 -ForceAdmin.
 #>
 param(
     [Parameter(Mandatory = $false, Position = 0)]
-    [string]$Url = 'multi-php-hosts://write'
+    [string]$Url = 'devcove-hosts://write'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -27,8 +27,8 @@ function Write-ProtocolLog([string]$Message) {
     } catch { }
 }
 
-# Accept multi-php-hosts:write, multi-php-hosts://write, ?id=token, or legacy write/token
-$raw = ($Url -replace '^multi-php-hosts:(?://)?', '').Trim().TrimStart('/')
+# Accept devcove-hosts:write, devcove-hosts://write, ?id=token, or legacy write/token
+$raw = ($Url -replace '^devcove-hosts:(?://)?', '').Trim().TrimStart('/')
 $action = ($raw -split '[/?#]', 2)[0].ToLowerInvariant()
 $token = ''
 if ($raw -match '[?&]id=([a-fA-F0-9]{8,64})') {
@@ -44,7 +44,7 @@ Write-ProtocolLog ("url={0} action={1} token={2}" -f $Url, $action, $token)
 
 if ($action -ne 'write') {
     Write-ProtocolLog "unsupported action"
-    [Console]::Error.WriteLine("Unsupported multi-php-hosts action: $action")
+    [Console]::Error.WriteLine("Unsupported devcove-hosts action: $action")
     exit 1
 }
 

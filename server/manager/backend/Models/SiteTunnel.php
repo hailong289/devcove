@@ -18,11 +18,11 @@ final class SiteTunnel
 {
     public const IMAGE = 'cloudflare/cloudflared';
     public const TAG = '2025.11.1';
-    public const UPSTREAM_LABEL = 'multi-php.upstream';
+    public const UPSTREAM_LABEL = 'devcove.upstream';
 
     public static function containerName(array $server): string
     {
-        return 'multi-php-tunnel-' . strtolower((string) ($server['APP_NAME'] ?? ''));
+        return 'devcove-tunnel-' . strtolower((string) ($server['APP_NAME'] ?? ''));
     }
 
     /** @return array{state: string, url: string} state: off | starting | on | error */
@@ -52,12 +52,12 @@ final class SiteTunnel
     /** Removes every tunnel whose nginx/Apache container is not running; returns how many. */
     public static function stopOrphaned(): int
     {
-        $filters = rawurlencode((string) json_encode(['label' => ['multi-php.tunnel']]));
+        $filters = rawurlencode((string) json_encode(['label' => ['devcove.tunnel']]));
         $rows = json_decode((string) DockerEndpoint::request('GET', '/containers/json?all=1&filters=' . $filters, timeout: 5.0), true);
         $stopped = 0;
         foreach (is_array($rows) ? $rows : [] as $row) {
             $name = ltrim((string) ($row['Names'][0] ?? ''), '/');
-            if (str_starts_with($name, 'multi-php-tunnel-') && DockerLiveState::stateFor(self::upstreamOf($row)) !== 'running') {
+            if (str_starts_with($name, 'devcove-tunnel-') && DockerLiveState::stateFor(self::upstreamOf($row)) !== 'running') {
                 $stopped += DockerExec::removeNamedContainer($name) ? 1 : 0;
             }
         }
@@ -105,7 +105,7 @@ final class SiteTunnel
             'Image' => self::IMAGE . ':' . self::TAG,
             // argv, no shell; the Host header makes nginx/Apache pick this site's server block.
             'Cmd' => ['tunnel', '--no-autoupdate', '--url', 'http://' . $upstream . ':80', '--http-host-header', $domain],
-            'Labels' => ['multi-php.tunnel' => $domain, self::UPSTREAM_LABEL => $upstream],
+            'Labels' => ['devcove.tunnel' => $domain, self::UPSTREAM_LABEL => $upstream],
             // No restart: a tunnel that comes back after a reboot would be public without anyone noticing.
             'HostConfig' => ['NetworkMode' => $network, 'RestartPolicy' => ['Name' => 'no']],
         ];

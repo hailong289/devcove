@@ -1,7 +1,7 @@
 # Local development override: build local images instead of pulling pre-built images from Docker Hub.
 # Usage:
-#   DEVCOVE_IMAGE_REPO=multi-php-local DEVCOVE_PULL_POLICY=build docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
-# Or set DEVCOVE_IMAGE_REPO=multi-php-local and DEVCOVE_PULL_POLICY=build in .env.
+#   DEVCOVE_IMAGE_REPO=devcove-local DEVCOVE_PULL_POLICY=build docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+# Or set DEVCOVE_IMAGE_REPO=devcove-local and DEVCOVE_PULL_POLICY=build in .env.
 
 services:
   nginx:

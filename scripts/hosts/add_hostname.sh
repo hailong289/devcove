@@ -8,8 +8,8 @@
 set -eu
 
 IP_ADDRESS="127.0.0.1"
-BEGIN='# multi-php-docker-serve:managed:begin'
-END='# multi-php-docker-serve:managed:end'
+BEGIN='# devcove:managed:begin'
+END='# devcove:managed:end'
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"

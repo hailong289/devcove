@@ -9,8 +9,8 @@ import {
 
 assert.equal(normalizeHostsWriteToken('DEADBEEFcafe'), 'deadbeefcafe')
 assert.equal(normalizeHostsWriteToken('nope!'), '')
-assert.equal(hostsProtocolUrl('deadbeefcafebabe'), 'multi-php-hosts://write?id=deadbeefcafebabe')
-assert.equal(hostsProtocolUrl(''), 'multi-php-hosts://write')
+assert.equal(hostsProtocolUrl('deadbeefcafebabe'), 'devcove-hosts://write?id=deadbeefcafebabe')
+assert.equal(hostsProtocolUrl(''), 'devcove-hosts://write')
 assert.equal(isHostsProtocolPlatform('Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'Win32'), true)
 assert.equal(isHostsProtocolPlatform('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 'MacIntel'), true)
 assert.equal(isHostsProtocolPlatform('Mozilla/5.0 (X11; Linux x86_64)', 'Linux x86_64'), false)
@@ -55,7 +55,7 @@ assert.equal(
 assert.deepEqual(clicks, [
   {
     tag: 'a',
-    href: 'multi-php-hosts://write?id=aabbccddeeff0011',
+    href: 'devcove-hosts://write?id=aabbccddeeff0011',
     target: HOSTS_PROTOCOL_WINDOW,
   },
 ])

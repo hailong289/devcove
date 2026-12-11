@@ -401,14 +401,14 @@ assert_true(($both[0]['has_build'] ?? true) === false, 'image plus build uses pu
 assert_true(($parsed[0]['profile'] ?? '') === 'kafka', 'parser profile');
 assert_true(array_key_exists('dockerfile', $parsed[0]) && $parsed[0]['dockerfile'] === null, 'image-only service has no dockerfile');
 assert_true(($built[0]['dockerfile'] ?? '') === './Dockerfile', 'build context defaults dockerfile');
-$phpBuild = ComposeFileParser::services("services:\n  php-8.3:\n    build:\n      context: ./docker_files\n      dockerfile: php8.3.Dockerfile\n    image: multi-php-local:php-8.3\n    container_name: php8.3_container\n");
+$phpBuild = ComposeFileParser::services("services:\n  php-8.3:\n    build:\n      context: ./docker_files\n      dockerfile: php8.3.Dockerfile\n    image: devcove-local:php-8.3\n    container_name: php8.3_container\n");
 assert_true(($phpBuild[0]['dockerfile'] ?? '') === './docker_files/php8.3.Dockerfile', 'dockerfile joined to context');
 assert_true(\Manager\Models\SiteTools::isEnvName('.env') && \Manager\Models\SiteTools::isEnvName('.env.testing') && \Manager\Models\SiteTools::isEnvName('.env.local.backup'), 'env file names accepted');
 assert_true(!\Manager\Models\SiteTools::isEnvName('.envrc') && !\Manager\Models\SiteTools::isEnvName('.env/../x') && !\Manager\Models\SiteTools::isEnvName('.env.') && !\Manager\Models\SiteTools::isEnvName('a.env'), 'env file names rejected');
 $df = DockerDisk::summarize([
     'LayersSize' => 900,
     'Images' => [
-        ['RepoTags' => ['multi-php-local:php-8.2'], 'Size' => 500, 'SharedSize' => 100, 'Containers' => 1],
+        ['RepoTags' => ['devcove-local:php-8.2'], 'Size' => 500, 'SharedSize' => 100, 'Containers' => 1],
         ['RepoTags' => ['<none>:<none>'], 'Size' => 300, 'SharedSize' => 100, 'Containers' => 0],
         ['RepoTags' => [], 'Size' => 50, 'SharedSize' => -1, 'Containers' => 0],
         ['RepoTags' => [], 'Size' => 70, 'SharedSize' => 0, 'Containers' => 1],
@@ -519,9 +519,9 @@ assert_true(($parsedImage[0]['image'] ?? '') === 'mysql:8.4', 'compose parser im
 $parsedInterpolated = ComposeFileParser::services("services:\n  mysql:\n    image: \${DEVCOVE_IMAGE_REPO:-long301001/devcove}:mysql\n");
 assert_true(($parsedInterpolated[0]['image'] ?? '') === 'long301001/devcove:mysql', 'compose parser interpolates image default');
 $envTmp = sys_get_temp_dir() . '/mpd-interp-' . uniqid('', true) . '.env';
-file_put_contents($envTmp, "DEVCOVE_IMAGE_REPO=multi-php-local\n");
+file_put_contents($envTmp, "DEVCOVE_IMAGE_REPO=devcove-local\n");
 assert_true(
-    ComposeFileParser::interpolateEnv('${DEVCOVE_IMAGE_REPO:-long301001/devcove}:mysql', $envTmp) === 'multi-php-local:mysql',
+    ComposeFileParser::interpolateEnv('${DEVCOVE_IMAGE_REPO:-long301001/devcove}:mysql', $envTmp) === 'devcove-local:mysql',
     'compose parser interpolates image from .env',
 );
 @unlink($envTmp);
@@ -960,14 +960,14 @@ assert_true(Manager\Support\DockerLiveState::stackIp(['bridge' => ['IPAddress' =
 // Tunnel: the public URL is the last trycloudflare link cloudflared logs.
 assert_true(Manager\Models\SiteTunnel::urlFromLogs("INF Requesting new quick Tunnel\nINF |  https://calm-river-12ab.trycloudflare.com  |\n") === 'https://calm-river-12ab.trycloudflare.com', 'tunnel url parsed');
 assert_true(Manager\Models\SiteTunnel::urlFromLogs("ERR failed to request quick Tunnel: https://api.trycloudflare.com/tunnel") === '', 'tunnel api url ignored');
-assert_true(Manager\Models\SiteTunnel::upstreamOf(['Labels' => ['multi-php.upstream' => 'apache_container']]) === 'apache_container', 'tunnel upstream from label');
+assert_true(Manager\Models\SiteTunnel::upstreamOf(['Labels' => ['devcove.upstream' => 'apache_container']]) === 'apache_container', 'tunnel upstream from label');
 assert_true(Manager\Models\SiteTunnel::upstreamOf(['Cmd' => ['tunnel', '--url', 'http://apache_container:80']]) === 'apache_container' && Manager\Models\SiteTunnel::upstreamOf(['Command' => 'cloudflared tunnel --url http://nginx_container:80']) === 'nginx_container', 'tunnel upstream from command');
 
 // Config import: valid new sites are added, duplicates and unknown PHP versions skipped.
 $appOne = $envSsl->validate($webBase, [])['server'];
 $phpVersions = Manager\Models\PhpVersionCatalog::versions();
 $transfer = Manager\Models\ConfigTransfer::mergeServers([
-    'format' => 'multi-php-config',
+    'format' => 'devcove-config',
     'servers' => [
         $appOne,
         ['APP_NAME' => 'app-two', 'DOMAIN_NAME' => 'app-two.test', 'SERVER_PATH' => '/var/www/source/app-two/public', 'CONTAINER_PHP_VERSION' => $appOne['CONTAINER_PHP_VERSION'], 'RATE_LIMIT' => 3, 'SSL_ENABLED' => true, 'SSL_MODE' => 'uploaded'],
@@ -1607,15 +1607,15 @@ assert_true(str_contains($dcEnvBody, 'DOCKER_TLS_VERIFY=1'), 'docker.env TLS ver
 assert_true(str_contains($dcEnvBody, 'DOCKER_CERT_PATH=' . $dcTlsDir), 'docker.env cert path');
 assert_true(str_contains($dcEnvBody, 'HOST_PROJECT_PATH=/opt/web'), 'docker.env remote project path');
 assert_true(
-    DockerExec::daemonBindPath('D:\\Project\\Docker\\multi-php-docker') === '/run/desktop/mnt/host/d/Project/Docker/multi-php-docker',
+    DockerExec::daemonBindPath('D:\\Project\\Docker\\devcove') === '/run/desktop/mnt/host/d/Project/Docker/devcove',
     'windows backslash bind path'
 );
 assert_true(
-    DockerExec::daemonBindPath('D:/Project/Docker/multi-php-docker') === '/run/desktop/mnt/host/d/Project/Docker/multi-php-docker',
+    DockerExec::daemonBindPath('D:/Project/Docker/devcove') === '/run/desktop/mnt/host/d/Project/Docker/devcove',
     'windows slash bind path'
 );
 assert_true(
-    DockerExec::daemonBindPath('/Users/me/multi-php-docker') === '/Users/me/multi-php-docker',
+    DockerExec::daemonBindPath('/Users/me/devcove') === '/Users/me/devcove',
     'macos bind path unchanged'
 );
 assert_true(
@@ -1963,7 +1963,7 @@ assert_true($badPort, 'reject FPM port 9000');
 $trustRoot = sys_get_temp_dir() . '/mgr-ssl-trust-' . bin2hex(random_bytes(4));
 mkdir($trustRoot . '/runtime', 0775, true);
 $trustOut = (new SslTrust())->request($trustRoot, 'my-app', 'my-app.test');
-assert_true(str_starts_with($trustOut['url'], 'multi-php-ssl://issue?'), 'protocol url');
+assert_true(str_starts_with($trustOut['url'], 'devcove-ssl://issue?'), 'protocol url');
 assert_true(is_file($trustRoot . '/runtime/ssl.trust'), 'request file written');
 $trustRaw = json_decode((string) file_get_contents($trustRoot . '/runtime/ssl.trust'), true);
 assert_true($trustRaw['app_name'] === 'my-app' && $trustRaw['domain_name'] === 'my-app.test', 'payload');

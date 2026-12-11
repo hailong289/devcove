@@ -66,7 +66,7 @@ Manager vẫn là backend PHP trong `manager_container` (`http://127.0.0.1:8080/
 Khi Manager sẵn sàng (và người dùng bấm **Mở Manager**, hoặc app mở lúc Manager đã chạy sẵn), cửa sổ tải `http://127.0.0.1:8080/server-manage/`.
 
 - Link mở tab mới (`target="_blank"`, ví dụ domain site) mở bằng trình duyệt mặc định.
-- Link `multi-php-hosts:…` (ghi hosts) chuyển cho hệ điều hành, để `MultiPhpHosts.app` / helper Windows xử lý như hiện tại.
+- Link `devcove-hosts:…` (ghi hosts) chuyển cho hệ điều hành, để `DevcoveHosts.app` / helper Windows xử lý như hiện tại.
 - Mất kết nối tới 8080 (ví dụ stack bị dừng): quay về màn hình khởi động.
 
 ### 4. Menu trên thanh menu / khay
@@ -110,7 +110,7 @@ Devcove
 
 ## Stack đóng gói
 
-Người dùng chỉ chọn **thư mục source** (code các project PHP). App mang sẵn Docker stack (compose, Dockerfile, cấu hình, mã Manager; khoảng 2 MB) và cài vào `~/.devcove/stack` (tự giữ `~/.multi-php/stack` nếu máy đã cài bản cũ). File `.env` ở đó có `SOURCE_DIR=<thư mục source>` và `COMPOSE_PROJECT_NAME=multi-php` (dùng chung với `devcove` CLI).
+Người dùng chỉ chọn **thư mục source** (code các project PHP). App mang sẵn Docker stack (compose, Dockerfile, cấu hình, mã Manager; khoảng 2 MB) và cài vào `~/.devcove/stack` (tự giữ `~/.devcove/stack` nếu máy đã cài bản cũ). File `.env` ở đó có `SOURCE_DIR=<thư mục source>` và `COMPOSE_PROJECT_NAME=devcove` (dùng chung với `devcove` CLI).
 
 **Gói stack lúc build:** `scripts/copy-stack.mjs` gọi `../scripts/bundle-stack.mjs` (chạy trước `tauri build`/`tauri dev`) chép các file Git theo dõi của stack vào `src-tauri/stack/` và ghi `.stack-version` (hash nội dung). Logic cài/cập nhật stack và chạy Docker dùng chung trong crate `crates/devcove-core` với `devcove` CLI.
 
@@ -143,7 +143,7 @@ desktop/
       └─ tray.rs             menu thanh menu / khay
 ```
 
-- **Tauri v2.** Plugin: `dialog` (chọn thư mục, hỏi xác nhận), `opener` (mở link ngoài và `multi-php-hosts:`). Thư mục source lưu ở `config.json` trong thư mục cấu hình của app (macOS: `~/Library/Application Support/vn.posapp.multiphp/`).
+- **Tauri v2.** Plugin: `dialog` (chọn thư mục, hỏi xác nhận), `opener` (mở link ngoài và `devcove-hosts:`). Thư mục source lưu ở `config.json` trong thư mục cấu hình của app (macOS: `~/Library/Application Support/vn.posapp.devcove/`).
 - **Màn hình khởi động** là trang tĩnh đóng gói trong app, gọi Rust qua `invoke`. Không dùng Vue/PrimeVue để app nhẹ và không phụ thuộc frontend Manager.
 - **Lệnh Rust** (danh sách cố định):
 
@@ -203,16 +203,16 @@ Phát hành bản mới:
 
 ### Tự cập nhật: khoá ký
 
-Bản cập nhật được ký bằng khoá riêng (không phải chứng chỉ Apple/Windows). Public key nằm trong `tauri.conf.json` (`plugins.updater.pubkey`); private key ở `~/.tauri/multi-php-updater.key` trên máy tạo khoá, **không commit**. Mất private key thì các bản đã cài không nhận cập nhật được nữa: hãy lưu nó vào trình quản lý mật khẩu.
+Bản cập nhật được ký bằng khoá riêng (không phải chứng chỉ Apple/Windows). Public key nằm trong `tauri.conf.json` (`plugins.updater.pubkey`); private key ở `~/.tauri/devcove-updater.key` trên máy tạo khoá, **không commit**. Mất private key thì các bản đã cài không nhận cập nhật được nữa: hãy lưu nó vào trình quản lý mật khẩu.
 
 - CI cần secret `TAURI_SIGNING_PRIVATE_KEY` (nội dung file key) và `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (để trống nếu key không có mật khẩu):
   ```bash
-  gh secret set TAURI_SIGNING_PRIVATE_KEY < ~/.tauri/multi-php-updater.key
+  gh secret set TAURI_SIGNING_PRIVATE_KEY < ~/.tauri/devcove-updater.key
   gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --body ""
   ```
 - Build ở máy cũng cần biến này (thiếu thì `tauri build` báo lỗi):
   ```bash
-  export TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/multi-php-updater.key)" TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
+  export TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/devcove-updater.key)" TAURI_SIGNING_PRIVATE_KEY_PASSWORD=""
   ```
 - Endpoint là Release **mới nhất** của repo, nên repo không được phát hành Release nào khác ngoài `desktop-v*`.
 - Phát hành bản mới: tăng `version` trong `tauri.conf.json`, rồi tag `desktop-vX.Y.Z` như trên.
@@ -229,6 +229,6 @@ App chưa ký số Apple/Windows (macOS chỉ ký ad-hoc), nên lần đầu m�
 - [x] Mở app với PATH tối thiểu (như khi mở từ Finder) vẫn tìm thấy `docker`.
 - [x] Trang Manager gọi `invoke` → bị từ chối (`not allowed`).
 - [ ] Đóng cửa sổ → app còn trên thanh menu; **Thoát** → container vẫn chạy.
-- [ ] Chọn thư mục source → **Khởi động** build và chạy stack từ `~/.multi-php/stack`, site trong thư mục source mở được.
+- [ ] Chọn thư mục source → **Khởi động** build và chạy stack từ `~/.devcove/stack`, site trong thư mục source mở được.
 - [ ] Manager tạo/cài thêm container PHP ở chế độ stack đóng gói → container gắn đúng thư mục source.
 - [ ] Windows: chế độ stack đóng gói (đường dẫn `C:/…` trong `SOURCE_DIR`).

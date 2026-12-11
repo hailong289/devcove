@@ -143,6 +143,14 @@ sed -i.bak 's/"TARGET": "staging"/"TARGET": "dev"/' "$PROJ/env.json"
 run_proj
 grep -q 'set $remote_upstream http://dev.example.com:8080;' "$proj_out" || fail "dev proxy missing"
 grep -q 'proxy_set_header Host dev.example.com;' "$proj_out" || fail "dev Host header should drop the port"
+grep -q 'proxy_set_header Upgrade $http_upgrade;' "$proj_out" || fail "proxy should pass WebSocket upgrades"
+
+# A dev server on the Mac (Node on localhost:3000) is reached from the nginx container via host.docker.internal.
+sed -i.bak 's#"http://dev.example.com:8080"#"http://localhost:3000"#' "$PROJ/env.json"
+run_proj
+grep -q 'set $remote_upstream http://host.docker.internal:3000;' "$proj_out" || fail "localhost should proxy to host.docker.internal"
+grep -q 'proxy_set_header Host localhost;' "$proj_out" || fail "localhost Host header should stay localhost"
+grep -q '# remote: http://localhost:3000' "$proj_out" || fail "remote comment should keep the saved URL"
 
 sed -i.bak 's/"TARGET": "dev"/"TARGET": "local"/' "$PROJ/env.json"
 run_proj

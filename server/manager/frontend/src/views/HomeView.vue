@@ -183,7 +183,7 @@ async function exportConfig() {
     const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }))
     const link = document.createElement('a')
     link.href = url
-    link.download = `multi-php-config-${new Date().toISOString().slice(0, 10)}.json`
+    link.download = `devcove-config-${new Date().toISOString().slice(0, 10)}.json`
     link.click()
     URL.revokeObjectURL(url)
   } catch (error) {
@@ -199,7 +199,7 @@ async function importConfig(event) {
   try {
     payload = JSON.parse(await file.text())
   } catch {}
-  if (payload?.format !== 'multi-php-config' || !Array.isArray(payload.servers)) {
+  if (payload?.format !== 'devcove-config' || !Array.isArray(payload.servers)) {
     showToast('failure', t('transfer.invalid_file'))
     return
   }
