@@ -7,7 +7,7 @@ import {
   buildProjectDir,
   buildServerPath,
   detectFramework,
-  hostRelativeHint,
+  hostPathFor,
   joinServerPath,
   splitServerPath,
 } from './frameworkPaths.js'
@@ -24,7 +24,10 @@ assert.equal(buildDocRoot('yii'), 'web')
 assert.equal(buildServerPath(SOURCE_PREFIX, 'shop', 'laravel'), '/var/www/source/shop/public')
 assert.equal(buildServerPath(SOURCE_PREFIX, 'blog', 'wordpress'), '/var/www/source/blog')
 assert.equal(buildServerPath(SOURCE_PREFIX, 'shop', 'custom'), null)
-assert.equal(hostRelativeHint(SOURCE_PREFIX, 'shop', 'laravel'), 'source/shop/public')
+assert.equal(hostPathFor('/var/www/source/shop/public', SOURCE_PREFIX, '/Users/me/code'), '/Users/me/code/shop/public')
+assert.equal(hostPathFor('/var/www/source/shop', SOURCE_PREFIX, './server/source/'), './server/source/shop')
+assert.equal(hostPathFor('/var/www/sourcery/x', SOURCE_PREFIX, '/h'), '/var/www/sourcery/x')
+assert.equal(hostPathFor('', SOURCE_PREFIX, '/h'), '')
 
 assert.equal(joinServerPath('/var/www/source/shop', 'public'), '/var/www/source/shop/public')
 assert.equal(joinServerPath('/var/www/source/shop/', '/web/'), '/var/www/source/shop/web')
