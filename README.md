@@ -27,7 +27,8 @@ Devcove needs Docker (Docker Desktop, OrbStack, Colima, or Docker Engine) with D
 **With Homebrew** on macOS or Linux, you can install the command-line tool, the desktop app, or both:
 
 ```bash
-brew tap hailong289/devcove https://github.com/hailong289/devcove
+brew tap hailong289/devcove
+brew trust hailong289/devcove # Homebrew 6+
 brew install devcove          # command-line tool
 brew install --cask devcove   # desktop app (macOS)
 ```
@@ -52,7 +53,7 @@ If you installed the command-line tool, three commands bring Devcove to life. De
 
 ```bash
 devcove init ~/code    # use ~/code as your projects folder
-devcove up             # download the images and start Server Manager
+devcove up             # start Docker if needed, download images, and start Server Manager
 devcove open           # open Server Manager in your browser
 ```
 
@@ -64,7 +65,19 @@ Server Manager opens at `http://127.0.0.1:8080/server-manage/`. This is where yo
 
 Installing with `devcove init` or the desktop app sets up the helper that writes your `hosts` file. If you are running Devcove from source, [Open Server Manager](docs/development.md#4-open-server-manager) explains how to set it up yourself.
 
-From then on, a handful of commands covers daily work: `devcove status`, `devcove stop`, `devcove restart`, `devcove update`, `devcove logs [service] -f`, `devcove shell php-8.5`, `devcove config set source <dir>`, and `devcove doctor` when something feels off.
+From then on, these commands cover daily work:
+
+- `devcove docker start` — start Docker (Docker Desktop, OrbStack, Rancher Desktop, or Colima) and wait until ready
+- `devcove status` — show Docker, Server Manager, and service container status
+- `devcove stop` — stop running containers without removing them
+- `devcove restart` — restart Devcove containers
+- `devcove down` — stop and remove containers and network (database volumes are preserved)
+- `devcove update` — sync bundled stack files and pull the latest pre-built images
+- `devcove logs [service] -f` — view or follow logs for a service (defaults to `manager`)
+- `devcove shell <service>` — open an interactive shell inside a running container (for example, `devcove shell php-8.5`)
+- `devcove config get [key]` / `devcove config set source <dir>` — inspect or update configuration
+- `devcove doctor` — check Docker, Compose, port `8080`, and stack configuration
+- `devcove version` — print CLI version and embedded stack hash
 
 ## Connecting to databases
 

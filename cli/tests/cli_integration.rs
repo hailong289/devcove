@@ -18,6 +18,26 @@ fn version_prints_cli_and_stack_hash() {
 }
 
 #[test]
+fn docker_start_and_up_expose_expected_flags() {
+    let docker_help = Command::new(devcove_bin())
+        .args(["docker", "start", "--help"])
+        .output()
+        .expect("run devcove docker start --help");
+    assert!(docker_help.status.success());
+    let docker_text = String::from_utf8_lossy(&docker_help.stdout);
+    assert!(docker_text.contains("--timeout"), "got: {docker_text}");
+    assert!(docker_text.contains("--no-wait"), "got: {docker_text}");
+
+    let up_help = Command::new(devcove_bin())
+        .args(["up", "--help"])
+        .output()
+        .expect("run devcove up --help");
+    assert!(up_help.status.success());
+    let up_text = String::from_utf8_lossy(&up_help.stdout);
+    assert!(up_text.contains("--no-start-docker"), "got: {up_text}");
+}
+
+#[test]
 fn init_config_and_doctor_json_work_without_git_clone() {
     let tmp = std::env::temp_dir().join(format!("devcove-cli-int-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);

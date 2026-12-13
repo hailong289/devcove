@@ -27,7 +27,8 @@ Devcove cần Docker (Docker Desktop, OrbStack, Colima hoặc Docker Engine) cù
 **Bằng Homebrew** trên macOS hoặc Linux, bạn có thể cài công cụ dòng lệnh, ứng dụng desktop, hoặc cả hai:
 
 ```bash
-brew tap hailong289/devcove https://github.com/hailong289/devcove
+brew tap hailong289/devcove
+brew trust hailong289/devcove # Homebrew 6+
 brew install devcove          # công cụ dòng lệnh
 brew install --cask devcove   # ứng dụng desktop (macOS)
 ```
@@ -52,7 +53,7 @@ Nếu bạn cài công cụ dòng lệnh, ba lệnh dưới đây sẽ đánh th
 
 ```bash
 devcove init ~/code    # dùng ~/code làm thư mục chứa project
-devcove up             # tải image và khởi động Server Manager
+devcove up             # tự khởi động Docker nếu đang tắt, tải image và chạy Server Manager
 devcove open           # mở Server Manager trên trình duyệt
 ```
 
@@ -64,7 +65,19 @@ Server Manager mở ở địa chỉ `http://127.0.0.1:8080/server-manage/`. Đ�
 
 Khi cài bằng `devcove init` hoặc ứng dụng desktop, helper ghi file `hosts` đã được thiết lập sẵn. Nếu bạn chạy Devcove từ source, mục [Mở Server Manager](docs/development.vi.md#4-mở-server-manager) hướng dẫn cách tự thiết lập.
 
-Từ đó trở đi, vài lệnh là đủ cho công việc hằng ngày: `devcove status`, `devcove stop`, `devcove restart`, `devcove update`, `devcove logs [service] -f`, `devcove shell php-8.5`, `devcove config set source <dir>`, và `devcove doctor` khi thấy có gì đó không ổn.
+Từ đó trở đi, các lệnh dưới đây đủ cho công việc hằng ngày:
+
+- `devcove docker start` — tự khởi động Docker (Docker Desktop, OrbStack, Rancher Desktop hoặc Colima) và chờ sẵn sàng
+- `devcove status` — xem trạng thái Docker, Server Manager và các container dịch vụ
+- `devcove stop` — dừng các container đang chạy mà không xóa
+- `devcove restart` — khởi động lại các container của Devcove
+- `devcove down` — dừng và xóa container, network (giữ nguyên volume database)
+- `devcove update` — đồng bộ file stack đóng gói sẵn và kéo image mới nhất
+- `devcove logs [service] -f` — xem hoặc theo dõi log của dịch vụ (mặc định là `manager`)
+- `devcove shell <service>` — mở shell tương tác bên trong container đang chạy (ví dụ `devcove shell php-8.5`)
+- `devcove config get [key]` / `devcove config set source <dir>` — xem hoặc cập nhật cấu hình
+- `devcove doctor` — kiểm tra Docker, Compose, cổng `8080` và cấu hình stack
+- `devcove version` — in phiên bản CLI và mã hash của stack đóng gói
 
 ## Kết nối database
 

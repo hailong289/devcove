@@ -199,7 +199,7 @@ Phát hành bản mới:
    git push origin v0.2.0
    ```
 
-3. File tải (Desktop App, CLI binaries, `checksums.txt`, `latest.json`) nằm ở trang **Releases** của repo, và file Homebrew Formula/Cask được tự động commit vào `Formula/` và `Casks/` của repo này (xem [`packaging/homebrew/README.md`](../packaging/homebrew/README.md)).
+3. File tải (Desktop App, CLI binaries, `checksums.txt`, `latest.json`) nằm ở trang **Releases** của repo, và file Homebrew Formula/Cask được tự động đẩy sang repo tap `hailong289/homebrew-devcove` khi đã cấu hình secret `HOMEBREW_TAP_TOKEN` (xem [`packaging/homebrew/README.md`](../packaging/homebrew/README.md)).
 
 ### Tự cập nhật: khoá ký
 

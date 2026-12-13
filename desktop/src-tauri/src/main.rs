@@ -11,7 +11,7 @@ use std::process::Child;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use tauri::{AppHandle, Emitter, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::{ManagerExt as _, MacosLauncher};
@@ -274,21 +274,7 @@ async fn pick_source_dir(app: AppHandle) -> Result<Option<String>, String> {
 }
 
 fn wait_for_docker_engine() -> Result<(), String> {
-    let deadline = Instant::now() + Duration::from_secs(120);
-    let mut consecutive_successes = 0;
-    while Instant::now() < deadline {
-        if docker::docker_running() {
-            consecutive_successes += 1;
-            if consecutive_successes == 2 {
-                return Ok(());
-            }
-        } else {
-            consecutive_successes = 0;
-        }
-        std::thread::sleep(Duration::from_secs(2));
-    }
-
-    Err("docker_engine_timeout".into())
+    docker::wait_for_docker_engine(Duration::from_secs(120))
 }
 
 fn ensure_docker_engine() -> Result<(), String> {

@@ -33,7 +33,7 @@ enum Commands {
         #[arg(long)]
         skip_hosts: bool,
     },
-    /// Start Devcove (Manager + DNS); pulls missing pre-built images automatically
+    /// Start Devcove (Manager + DNS); starts Docker and pulls missing pre-built images automatically
     Up {
         /// Optional source folder to initialize or update before starting
         #[arg(long)]
@@ -47,6 +47,14 @@ enum Commands {
         /// Do not wait for Manager HTTP readiness on 127.0.0.1:8080
         #[arg(long)]
         no_wait: bool,
+        /// Do not automatically start Docker if the daemon is stopped
+        #[arg(long)]
+        no_start_docker: bool,
+    },
+    /// Manage the local Docker engine
+    Docker {
+        #[command(subcommand)]
+        action: DockerAction,
     },
     /// Stop all running Devcove containers without removing them
     Stop,
@@ -105,6 +113,19 @@ enum Commands {
 }
 
 #[derive(Subcommand)]
+enum DockerAction {
+    /// Start the local Docker engine (Docker Desktop, OrbStack, Rancher Desktop, Colima) and wait until ready
+    Start {
+        /// Maximum seconds to wait for the Docker daemon to become ready
+        #[arg(long, default_value_t = 120)]
+        timeout: u64,
+        /// Launch Docker without waiting for the daemon to respond
+        #[arg(long)]
+        no_wait: bool,
+    },
+}
+
+#[derive(Subcommand)]
 enum ConfigAction {
     /// Read a configuration value (e.g. `source`, `stack`)
     Get {
@@ -144,7 +165,9 @@ fn run(cli: Cli) -> Result<(), String> {
             pull,
             build,
             no_wait,
-        } => cmd_up(source, pull, build, no_wait),
+            no_start_docker,
+        } => cmd_up(source, pull, build, no_wait, no_start_docker),
+        Commands::Docker { action } => cmd_docker(action),
         Commands::Stop => cmd_simple_compose("stop"),
         Commands::Restart => cmd_simple_compose("restart"),
         Commands::Down { yes } => cmd_down(yes),
@@ -285,14 +308,72 @@ fn cmd_init(source_dir: Option<PathBuf>, create: bool, skip_hosts: bool) -> Resu
     Ok(())
 }
 
+fn format_docker_start_error(err: String) -> String {
+    if err == "docker_app_not_found" {
+        return "Could not find Docker Desktop, OrbStack, Rancher Desktop, or Colima. Start Docker manually and try again.".to_string();
+    }
+    if err == "docker_admin_required" {
+        return "Starting the Windows Docker Engine service requires Administrator privileges. Open an Administrator terminal and run `Start-Service docker` (or `devcove docker start`), then try again.".to_string();
+    }
+    if err == "docker_manual" {
+        if cfg!(windows) {
+            return "Could not start Docker automatically. Start Docker Desktop, run `Start-Service docker` in an Administrator terminal (for Windows Docker Engine), or start Docker inside WSL2, then try again.".to_string();
+        }
+        return "Automatic Docker start is not available on this Linux setup. Start Docker manually (for example, `sudo systemctl start docker` or `sudo service docker start`) and try again.".to_string();
+    }
+    if err == "docker_engine_timeout" {
+        return "Timed out waiting for Docker daemon to become ready. Check Docker Desktop / OrbStack and try again.".to_string();
+    }
+    if let Some(detail) = err.strip_prefix("docker_start_failed|") {
+        return format!("Failed to start Docker ({detail}). Start it manually and try again.");
+    }
+    err
+}
+
 fn ensure_docker_ready() -> Result<(), String> {
     if docker::docker_bin().is_none() {
         return Err("Docker CLI not found in PATH. Install Docker Desktop, OrbStack, or Docker Engine first.".to_string());
     }
     if !docker::docker_running() {
-        return Err("Docker daemon is not running. Start Docker Desktop / OrbStack / Docker Engine and try again.".to_string());
+        return Err("Docker daemon is not running. Run `devcove docker start` (or start Docker Desktop / OrbStack / Docker Engine) and try again.".to_string());
     }
     Ok(())
+}
+
+fn start_docker_engine(timeout_secs: u64, no_wait: bool) -> Result<(), String> {
+    if docker::docker_bin().is_none() {
+        return Err("Docker CLI not found in PATH. Install Docker Desktop, OrbStack, or Docker Engine first.".to_string());
+    }
+    if docker::docker_running() {
+        return Ok(());
+    }
+    println!("Starting Docker...");
+    docker::open_docker_desktop().map_err(format_docker_start_error)?;
+    if no_wait {
+        println!("Docker launch requested (not waiting for daemon readiness).");
+        return Ok(());
+    }
+    print!("Waiting for Docker daemon...");
+    let _ = io::stdout().flush();
+    docker::wait_for_docker_engine(Duration::from_secs(timeout_secs))
+        .map_err(format_docker_start_error)?;
+    println!(" ready!");
+    Ok(())
+}
+
+fn cmd_docker(action: DockerAction) -> Result<(), String> {
+    match action {
+        DockerAction::Start { timeout, no_wait } => {
+            if docker::docker_bin().is_none() {
+                return Err("Docker CLI not found in PATH. Install Docker Desktop, OrbStack, or Docker Engine first.".to_string());
+            }
+            if docker::docker_running() {
+                println!("Docker is already running.");
+                return Ok(());
+            }
+            start_docker_engine(timeout, no_wait)
+        }
+    }
 }
 
 fn stream_compose(dir: &Path, action: &str) -> Result<(), String> {
@@ -303,7 +384,7 @@ fn stream_compose(dir: &Path, action: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn cmd_up(source: Option<PathBuf>, pull: bool, build: bool, no_wait: bool) -> Result<(), String> {
+fn cmd_up(source: Option<PathBuf>, pull: bool, build: bool, no_wait: bool, no_start_docker: bool) -> Result<(), String> {
     let target = require_stack_dir()?;
     if let Some(src) = source {
         let resolved = resolve_source_path(Some(src), false)?;
@@ -323,7 +404,11 @@ fn cmd_up(source: Option<PathBuf>, pull: bool, build: bool, no_wait: bool) -> Re
         }
     }
 
-    ensure_docker_ready()?;
+    if no_start_docker {
+        ensure_docker_ready()?;
+    } else {
+        start_docker_engine(120, false)?;
+    }
     if docker::manager_port() == docker::Port::Other {
         let owner = docker::port_owner().unwrap_or_else(|| "another process".to_string());
         return Err(format!("Port 8080 is already in use by {owner}."));
@@ -641,4 +726,19 @@ fn cmd_doctor(json: bool) -> Result<(), String> {
         }
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_docker_start_errors() {
+        assert!(format_docker_start_error("docker_app_not_found".into()).contains("OrbStack"));
+        assert!(format_docker_start_error("docker_admin_required".into()).contains("Start-Service docker"));
+        assert!(format_docker_start_error("docker_manual".into()).contains("Start Docker"));
+        assert!(format_docker_start_error("docker_engine_timeout".into()).contains("Timed out"));
+        assert!(format_docker_start_error("docker_start_failed|Docker Desktop".into()).contains("Docker Desktop"));
+        assert_eq!(format_docker_start_error("custom error".into()), "custom error");
+    }
 }

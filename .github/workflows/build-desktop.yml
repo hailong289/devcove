@@ -124,7 +124,8 @@ jobs:
 
             **Cài qua Homebrew (macOS)**
             ```bash
-            brew tap hailong289/devcove https://github.com/hailong289/devcove
+            brew tap hailong289/devcove
+            brew trust hailong289/devcove # Homebrew 6+
             brew install --cask devcove
             ```
 
