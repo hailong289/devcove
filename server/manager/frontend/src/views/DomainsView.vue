@@ -46,7 +46,7 @@ const hostsWriteEnabled = computed(
   () => data.hosts_write_enabled !== false && authState.hosts_write_enabled !== false,
 )
 const hostsWriterHref = hostsProtocolUrl()
-const hostsSetupCmd = hostsSetupCommand(window)
+const hostsSetupCmd = computed(() => hostsSetupCommand(window, data.host_project_path))
 
 function hostsSeverity(state) {
   if (state === 'synced' || state === 'wildcard') return 'success'

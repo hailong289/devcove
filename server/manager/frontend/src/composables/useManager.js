@@ -60,6 +60,7 @@ const data = reactive({
   supervisor_services: { targets: {}, statuses: {} },
   apache_ports: { http_port: 8081, https_port: 8443 },
   source_dir: './server/source',
+  host_project_path: '',
 })
 
 watch(() => data.infra_services?.targets, setInfraHostPorts, { immediate: true })
@@ -301,6 +302,7 @@ export function useManager() {
     applySubsystem('infra', payload)
     applySubsystem('supervisor', payload)
     if (payload.profiles !== undefined) data.profiles = payload.profiles
+    if (payload.host_project_path !== undefined) data.host_project_path = payload.host_project_path || ''
     if (payload.csrf_token) setCsrfToken(payload.csrf_token)
   }
 
@@ -1396,7 +1398,7 @@ export function useManager() {
           'failure',
           launched
             ? t('hosts.protocol_pending')
-            : t('hosts.protocol_required', { cmd: hostsSetupCommand(window) }),
+            : t('hosts.protocol_required', { cmd: hostsSetupCommand(window, data.host_project_path) }),
         )
       }
 

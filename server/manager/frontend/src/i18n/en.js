@@ -726,7 +726,7 @@ export const en = {
   'dns.home_down': 'The dns container is not running: PHP inside containers cannot resolve any name.',
   'dns.home_open': 'Open Domains',
   'dns.host.title': 'Open new domains in the browser without writing the hosts file',
-  'dns.host.hint': 'macOS/Linux: run once from the project folder (needs sudo). New domains then open in the browser right away, and Manager stops asking to write hosts for them.',
+  'dns.host.hint': 'macOS/Linux: run once in a terminal (needs sudo). New domains then open in the browser right away, and Manager stops asking to write hosts for them.',
   'dns.host.active': 'On',
   'dns.host.active_hint': 'The host resolves {tlds} through the dns container; these domains need no hosts line.',
   'dns.host.remove_hint': 'Turn off (back to hosts writes):',

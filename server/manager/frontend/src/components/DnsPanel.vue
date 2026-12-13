@@ -8,6 +8,7 @@ import Message from 'primevue/message'
 import Tag from 'primevue/tag'
 import { apiGet, apiSend } from '../api'
 import { useManager } from '../composables/useManager'
+import { wildcardDnsCommand } from '../lib/hostsProtocol'
 
 const props = defineProps({
   domains: { type: Array, default: () => [] },
@@ -29,6 +30,8 @@ const running = computed(() => dns.value.state === 'running')
 // The browser runs on the host, so its platform is the host OS. Windows has no per-TLD resolver with a custom port.
 const hostIsWindows = /win/i.test(navigator.userAgentData?.platform || navigator.platform || '')
 const hostWildcard = computed(() => data.hosts_wildcard_tlds || [])
+const wildcardInstallCmd = computed(() => wildcardDnsCommand('install test', data.host_project_path))
+const wildcardRemoveCmd = computed(() => wildcardDnsCommand('remove', data.host_project_path))
 const settings = ref({ query_log: false, upstream: '' })
 const savingSettings = ref(false)
 
@@ -248,12 +251,12 @@ watch(() => props.domains.join(','), load)
         <p v-if="hostWildcard.length" class="status-line">
           <Tag severity="success" :value="t('dns.host.active')" />
           {{ t('dns.host.active_hint', { tlds: hostWildcard.map((x) => `.${x}`).join(', ') }) }}
-          {{ t('dns.host.remove_hint') }} <code>./scripts/hosts/wildcard_dns.sh remove</code>
+          {{ t('dns.host.remove_hint') }} <code>{{ wildcardRemoveCmd }}</code>
         </p>
         <p v-else-if="hostIsWindows" class="status-line">{{ t('dns.host.windows') }}</p>
         <template v-else>
           <p class="status-line">{{ t('dns.host.hint') }}</p>
-          <pre class="manual-lines">./scripts/hosts/wildcard_dns.sh install test</pre>
+          <pre class="manual-lines">{{ wildcardInstallCmd }}</pre>
         </template>
 
         <h3 class="dns-section-title dns-section">{{ t('dns.settings.title') }}</h3>

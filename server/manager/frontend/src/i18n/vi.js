@@ -726,7 +726,7 @@ export const vi = {
   'dns.home_down': 'Container dns không chạy: PHP trong container không phân giải được domain nào.',
   'dns.home_open': 'Mở trang Domain',
   'dns.host.title': 'Mở domain mới trên trình duyệt mà không cần ghi file hosts',
-  'dns.host.hint': 'macOS/Linux: chạy một lần trong thư mục project (cần sudo). Sau đó domain mới mở được ngay trên trình duyệt, Manager không xin quyền ghi hosts cho các domain này nữa.',
+  'dns.host.hint': 'macOS/Linux: chạy một lần trên terminal (cần sudo). Sau đó domain mới mở được ngay trên trình duyệt, Manager không xin quyền ghi hosts cho các domain này nữa.',
   'dns.host.active': 'Đang bật',
   'dns.host.active_hint': 'Máy host phân giải {tlds} qua container dns; các domain này không cần ghi hosts.',
   'dns.host.remove_hint': 'Tắt (quay lại ghi hosts):',

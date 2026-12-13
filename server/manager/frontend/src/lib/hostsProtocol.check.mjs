@@ -6,7 +6,9 @@ import {
   hostsSetupCommand,
   isHostsProtocolPlatform,
   launchHostsWriteProtocol,
+  normalizeHostProjectPath,
   normalizeHostsWriteToken,
+  wildcardDnsCommand,
 } from './hostsProtocol.js'
 
 assert.equal(normalizeHostsWriteToken('DEADBEEFcafe'), 'deadbeefcafe')
@@ -19,17 +21,43 @@ assert.equal(hostsPlatform('Mozilla/5.0 (X11; Linux x86_64)', 'Linux x86_64'), '
 assert.equal(isHostsProtocolPlatform('Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'Win32'), true)
 assert.equal(isHostsProtocolPlatform('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 'MacIntel'), true)
 assert.equal(isHostsProtocolPlatform('Mozilla/5.0 (X11; Linux x86_64)', 'Linux x86_64'), false)
-assert.match(
-  hostsSetupCommand({ navigator: { userAgent: 'Macintosh', platform: 'MacIntel' } }),
-  /ensure_hosts_env\.sh$/,
+assert.equal(
+  normalizeHostProjectPath('/run/desktop/mnt/host/c/Users/me/.devcove/stack', 'windows'),
+  'C:\\Users\\me\\.devcove\\stack',
 )
-assert.match(
-  hostsSetupCommand({ navigator: { userAgent: 'Windows NT', platform: 'Win32' } }),
-  /ensure_hosts_env\.ps1/,
+assert.equal(
+  hostsSetupCommand({ navigator: { userAgent: 'Macintosh', platform: 'MacIntel' } }),
+  'bash ~/.devcove/stack/scripts/hosts/ensure_hosts_env.sh',
+)
+assert.equal(
+  hostsSetupCommand(
+    { navigator: { userAgent: 'Macintosh', platform: 'MacIntel' } },
+    '/Users/me/Docker project/devcove',
+  ),
+  'bash "/Users/me/Docker project/devcove/scripts/hosts/ensure_hosts_env.sh"',
+)
+assert.equal(
+  hostsSetupCommand(
+    { navigator: { userAgent: 'Windows NT', platform: 'Win32' } },
+    '/run/desktop/mnt/host/c/Users/me/.devcove/stack',
+  ),
+  'powershell -ExecutionPolicy Bypass -File "C:\\Users\\me\\.devcove\\stack\\scripts\\hosts\\ensure_hosts_env.ps1"',
 )
 assert.match(
   hostsSetupCommand({ navigator: { userAgent: 'X11; Linux x86_64', platform: 'Linux x86_64' } }),
   /add_hostname\.sh --watch$/,
+)
+assert.equal(
+  wildcardDnsCommand('install test'),
+  'bash ~/.devcove/stack/scripts/hosts/wildcard_dns.sh install test',
+)
+assert.equal(
+  wildcardDnsCommand('install test', '/Users/me/Docker project/devcove'),
+  'bash "/Users/me/Docker project/devcove/scripts/hosts/wildcard_dns.sh" install test',
+)
+assert.equal(
+  wildcardDnsCommand('remove', '/Users/me/.devcove/stack'),
+  'bash /Users/me/.devcove/stack/scripts/hosts/wildcard_dns.sh remove',
 )
 
 const clicks = []

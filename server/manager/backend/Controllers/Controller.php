@@ -21,6 +21,7 @@ use Manager\Support\HostPorts;
 use Manager\Support\ComposeEnv;
 use Manager\Support\Config;
 use Manager\Support\Csrf;
+use Manager\Support\DockerExec;
 
 abstract class Controller
 {
@@ -129,7 +130,10 @@ abstract class Controller
             $this->phpPayload(),
             $this->infraPayload(),
             $this->supervisorPayload(),
-            ['csrf_token' => Csrf::token()],
+            [
+                'csrf_token' => Csrf::token(),
+                'host_project_path' => DockerExec::resolveHostProjectPath() ?? '',
+            ],
         );
     }
 }
