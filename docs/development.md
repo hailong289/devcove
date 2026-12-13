@@ -9,8 +9,8 @@ Use this workflow when modifying Dockerfiles, Compose files, or Manager source c
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/hailong289/multi-php-docker.git
-cd multi-php-docker
+git clone https://github.com/hailong289/devcove.git
+cd devcove
 ```
 
 `env.json` is machine-specific and must not be pushed to Git. Only `env.example.json` is committed as the template. On the first `docker compose up`, `env-init` copies `env.example.json` to `env.json` if the file is missing; an existing file is never overwritten. After the stack is up, add and edit projects in Server Manager instead of editing `env.json` by hand.

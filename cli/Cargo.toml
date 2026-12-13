@@ -1,6 +1,6 @@
 [package]
 name = "devcove-cli"
-version = "0.1.0"
+version = "26.0.0"
 edition = "2021"
 description = "Devcove CLI — zero-clone local PHP development environment powered by Docker"
 

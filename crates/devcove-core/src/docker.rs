@@ -21,6 +21,12 @@ fn extra_paths() -> Vec<PathBuf> {
             paths.push(PathBuf::from(home).join(".docker/bin"));
         }
     } else if cfg!(windows) {
+        if let Some(pf) = std::env::var_os("ProgramFiles") {
+            paths.push(PathBuf::from(pf).join(r"Docker\Docker\resources\bin"));
+        }
+        if let Some(pf64) = std::env::var_os("ProgramW6432") {
+            paths.push(PathBuf::from(pf64).join(r"Docker\Docker\resources\bin"));
+        }
         paths.push(PathBuf::from(r"C:\Program Files\Docker\Docker\resources\bin"));
     } else {
         paths.push(PathBuf::from("/usr/local/bin"));
@@ -509,9 +515,220 @@ fn quiet_status(cmd: &mut Command) -> bool {
         .is_ok_and(|s| s.success())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DockerEngineKind {
+    OrbStack,
+    DockerDesktop,
+    RancherDesktop,
+    Colima,
+}
+
+/// Detects the active Docker engine from context name and endpoint host (works even when the daemon is stopped).
+fn detect_engine_from_context(context_name: &str, host: &str) -> Option<DockerEngineKind> {
+    let name = context_name.trim().to_ascii_lowercase();
+    let host = host.trim().to_ascii_lowercase();
+    if name.contains("orbstack") || host.contains(".orbstack") {
+        Some(DockerEngineKind::OrbStack)
+    } else if name.contains("colima") || host.contains(".colima") {
+        Some(DockerEngineKind::Colima)
+    } else if name.contains("rancher") || host.contains("/.rd/") || host.contains(r"\.rd\") {
+        Some(DockerEngineKind::RancherDesktop)
+    } else if name.contains("desktop") || host.contains(".docker/run/") || host.contains("dockerdesktoplinuxengine") {
+        Some(DockerEngineKind::DockerDesktop)
+    } else {
+        None
+    }
+}
+
+fn active_docker_engine() -> Option<DockerEngineKind> {
+    if let Ok(env_host) = std::env::var("DOCKER_HOST") {
+        if let Some(kind) = detect_engine_from_context("", &env_host) {
+            return Some(kind);
+        }
+    }
+    let context_name = docker_command(None)
+        .and_then(|mut c| c.args(["context", "show"]).stderr(Stdio::null()).output().ok())
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default();
+    let host = docker_command(None)
+        .and_then(|mut c| {
+            c.args(["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"])
+                .stderr(Stdio::null())
+                .output()
+                .ok()
+        })
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default();
+    detect_engine_from_context(&context_name, &host)
+}
+
+fn start_macos_engine(kind: DockerEngineKind) -> Result<(), String> {
+    match kind {
+        DockerEngineKind::OrbStack => {
+            let orbctl = find_bin("orbctl", "orbctl").or_else(|| {
+                let p = PathBuf::from("/Applications/OrbStack.app/Contents/MacOS/bin/orbctl");
+                p.is_file().then_some(p)
+            });
+            let started = orbctl.as_deref().is_some_and(|p| quiet_status(Command::new(p).arg("start")))
+                || quiet_status(Command::new("open").args(["-g", "-j", "-a", "OrbStack"]));
+            if started {
+                Ok(())
+            } else {
+                Err("docker_start_failed|OrbStack".into())
+            }
+        }
+        DockerEngineKind::DockerDesktop => {
+            let started = docker_command(None).is_some_and(|mut c| quiet_status(c.args(["desktop", "start", "--detach"])))
+                || quiet_status(Command::new("open").args(["-g", "-j", "-a", "Docker"]));
+            if started {
+                Ok(())
+            } else {
+                Err("docker_start_failed|Docker Desktop".into())
+            }
+        }
+        DockerEngineKind::RancherDesktop => {
+            if quiet_status(Command::new("open").args(["-g", "-j", "-a", "Rancher Desktop"])) {
+                Ok(())
+            } else {
+                Err("docker_start_failed|Rancher Desktop".into())
+            }
+        }
+        DockerEngineKind::Colima => {
+            if let Some(colima) = find_bin("colima", "colima.exe") {
+                if quiet_status(Command::new(colima).arg("start")) {
+                    return Ok(());
+                }
+            }
+            Err("docker_start_failed|Colima".into())
+        }
+    }
+}
+
+/// Derives `<install_dir>/Docker Desktop.exe` from `<install_dir>/resources/bin/docker.exe`.
+fn windows_docker_desktop_from_bin(docker: &Path) -> Option<PathBuf> {
+    let bin_dir = docker.parent()?;
+    let resources_dir = bin_dir.parent()?;
+    if resources_dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.eq_ignore_ascii_case("resources"))
+    {
+        let candidate = resources_dir.parent()?.join("Docker Desktop.exe");
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+fn parse_reg_install_location(out: &str) -> Option<PathBuf> {
+    for line in out.lines() {
+        if let Some((_, rest)) = line.split_once("REG_SZ") {
+            let path = rest.trim().trim_matches('"');
+            if !path.is_empty() {
+                return Some(PathBuf::from(path));
+            }
+        }
+    }
+    None
+}
+
+fn find_windows_docker_desktop() -> Option<PathBuf> {
+    if let Some(exe) = docker_bin().as_deref().and_then(windows_docker_desktop_from_bin) {
+        return Some(exe);
+    }
+    for key in [
+        r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Docker Desktop",
+        r"HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Docker Desktop",
+    ] {
+        let out = hidden(Command::new("reg"))
+            .args(["query", key, "/v", "InstallLocation"])
+            .stderr(Stdio::null())
+            .output()
+            .ok();
+        if let Some(loc) = out
+            .filter(|o| o.status.success())
+            .and_then(|o| parse_reg_install_location(&String::from_utf8_lossy(&o.stdout)))
+        {
+            let exe = loc.join("Docker Desktop.exe");
+            if exe.is_file() {
+                return Some(exe);
+            }
+        }
+    }
+    for env_var in ["ProgramFiles", "ProgramW6432"] {
+        if let Some(base) = std::env::var_os(env_var) {
+            let exe = PathBuf::from(base).join(r"Docker\Docker\Docker Desktop.exe");
+            if exe.is_file() {
+                return Some(exe);
+            }
+        }
+    }
+    let fallback = PathBuf::from(r"C:\Program Files\Docker\Docker\Docker Desktop.exe");
+    fallback.is_file().then_some(fallback)
+}
+
+fn find_windows_rancher_desktop() -> Option<PathBuf> {
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        let exe = PathBuf::from(local).join(r"Programs\Rancher Desktop\Rancher Desktop.exe");
+        if exe.is_file() {
+            return Some(exe);
+        }
+    }
+    for env_var in ["ProgramFiles", "ProgramW6432"] {
+        if let Some(base) = std::env::var_os(env_var) {
+            let exe = PathBuf::from(base).join(r"Rancher Desktop\Rancher Desktop.exe");
+            if exe.is_file() {
+                return Some(exe);
+            }
+        }
+    }
+    None
+}
+
+fn start_windows_docker() -> Result<(), String> {
+    if active_docker_engine() == Some(DockerEngineKind::RancherDesktop) {
+        if let Some(rancher) = find_windows_rancher_desktop() {
+            return Command::new(&rancher)
+                .spawn()
+                .map(|_| ())
+                .map_err(|e| format!("docker_start_failed|Rancher Desktop: {e}"));
+        }
+    }
+    if docker_command(None).is_some_and(|mut c| quiet_status(c.args(["desktop", "start", "--detach"]))) {
+        return Ok(());
+    }
+    if let Some(exe) = find_windows_docker_desktop() {
+        return Command::new(&exe)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("docker_start_failed|Docker Desktop: {e}"));
+    }
+    if let Some(rancher) = find_windows_rancher_desktop() {
+        return Command::new(&rancher)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("docker_start_failed|Rancher Desktop: {e}"));
+    }
+    // Native Windows Docker Engine registered as the `docker` Windows service.
+    let has_service = quiet_status(hidden(Command::new("sc")).args(["query", "docker"]).stdin(Stdio::null()));
+    if has_service {
+        if quiet_status(hidden(Command::new("sc")).args(["start", "docker"]).stdin(Stdio::null())) {
+            return Ok(());
+        }
+        return Err("docker_admin_required".into());
+    }
+    Err("docker_manual".into())
+}
+
 /// Starts the engine in the background, without bringing its window up.
 pub fn open_docker_desktop() -> Result<(), String> {
     if cfg!(target_os = "macos") {
+        if let Some(kind) = active_docker_engine() {
+            return start_macos_engine(kind);
+        }
         if let Some(app) = docker_bin().as_deref().and_then(engine_app) {
             let orbctl = app.join("Contents/MacOS/bin/orbctl");
             let started = if orbctl.is_file() {
@@ -531,18 +748,43 @@ pub fn open_docker_desktop() -> Result<(), String> {
                 return Ok(());
             }
         }
+        if let Some(colima) = find_bin("colima", "colima.exe") {
+            if quiet_status(Command::new(colima).arg("start")) {
+                return Ok(());
+            }
+            return Err("docker_start_failed|Colima".into());
+        }
         return Err("docker_app_not_found".into());
     }
-    let result = if cfg!(windows) {
-        Command::new(r"C:\Program Files\Docker\Docker\Docker Desktop.exe").spawn().map(|_| std::process::ExitStatus::default())
-    } else {
-        return Err("docker_manual".into());
-    };
-    match result {
-        Ok(s) if s.success() => Ok(()),
-        Ok(_) => Err("docker_start_failed|Docker Desktop".into()),
-        Err(e) => Err(format!("docker_start_failed|Docker Desktop: {e}")),
+    if cfg!(windows) {
+        return start_windows_docker();
     }
+    let started = quiet_status(Command::new("systemctl").args(["--user", "start", "docker-desktop"]).stdin(Stdio::null()))
+        || quiet_status(Command::new("systemctl").args(["--no-ask-password", "start", "docker"]).stdin(Stdio::null()))
+        || quiet_status(Command::new("service").args(["docker", "start"]).stdin(Stdio::null()));
+    if started {
+        return Ok(());
+    }
+    Err("docker_manual".into())
+}
+
+/// Waits up to `timeout` for the Docker daemon to answer twice in a row.
+pub fn wait_for_docker_engine(timeout: Duration) -> Result<(), String> {
+    let deadline = Instant::now() + timeout;
+    let mut consecutive_successes = 0;
+    while Instant::now() < deadline {
+        if docker_running() {
+            consecutive_successes += 1;
+            if consecutive_successes == 2 {
+                return Ok(());
+            }
+        } else {
+            consecutive_successes = 0;
+        }
+        std::thread::sleep(Duration::from_secs(2));
+    }
+
+    Err("docker_engine_timeout".into())
 }
 
 #[cfg(test)]
@@ -604,6 +846,53 @@ mod tests {
         std::fs::write(tmp.join("plain"), "").unwrap();
         assert_eq!(engine_app(&tmp.join("plain")), None);
         std::fs::remove_dir_all(&tmp).unwrap();
+    }
+
+    #[test]
+    fn detects_engine_from_context() {
+        assert_eq!(
+            detect_engine_from_context("orbstack", "unix:///Users/me/.orbstack/run/docker.sock"),
+            Some(DockerEngineKind::OrbStack)
+        );
+        assert_eq!(
+            detect_engine_from_context("default", "unix:///Users/me/.orbstack/run/docker.sock"),
+            Some(DockerEngineKind::OrbStack)
+        );
+        assert_eq!(
+            detect_engine_from_context("colima", "unix:///Users/me/.colima/default/docker.sock"),
+            Some(DockerEngineKind::Colima)
+        );
+        assert_eq!(
+            detect_engine_from_context("rancher-desktop", "unix:///Users/me/.rd/docker.sock"),
+            Some(DockerEngineKind::RancherDesktop)
+        );
+        assert_eq!(
+            detect_engine_from_context("desktop-linux", "unix:///Users/me/.docker/run/docker.sock"),
+            Some(DockerEngineKind::DockerDesktop)
+        );
+        assert_eq!(detect_engine_from_context("default", "unix:///var/run/docker.sock"), None);
+    }
+
+    #[test]
+    fn windows_docker_desktop_helpers() {
+        let tmp = std::env::temp_dir().join(format!("mpd-win-dd-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let bin_dir = tmp.join("resources").join("bin");
+        std::fs::create_dir_all(&bin_dir).unwrap();
+        let docker_exe = bin_dir.join("docker.exe");
+        let desktop_exe = tmp.join("Docker Desktop.exe");
+        std::fs::write(&docker_exe, "").unwrap();
+        std::fs::write(&desktop_exe, "").unwrap();
+        assert_eq!(windows_docker_desktop_from_bin(&docker_exe), Some(desktop_exe));
+        assert_eq!(windows_docker_desktop_from_bin(&tmp.join("docker.exe")), None);
+        std::fs::remove_dir_all(&tmp).unwrap();
+
+        let reg_out = "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Docker Desktop\r\n    InstallLocation    REG_SZ    D:\\Tools\\Docker\\Docker\r\n";
+        assert_eq!(
+            parse_reg_install_location(reg_out),
+            Some(PathBuf::from(r"D:\Tools\Docker\Docker"))
+        );
+        assert_eq!(parse_reg_install_location("ERROR: The system was unable to find the specified registry key."), None);
     }
 
     #[test]

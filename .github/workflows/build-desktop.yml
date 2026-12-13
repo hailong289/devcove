@@ -1,29 +1,11 @@
 name: Build Desktop App
 
-# Tag desktop-vX.Y.Z (matching desktop/src-tauri/tauri.conf.json "version") → build and publish a GitHub Release.
+# Tag desktop-vX.Y.Z (matching desktop/src-tauri/tauri.conf.json "version") → build and publish a Desktop-only GitHub Release.
 # For unified CLI + Desktop + Homebrew releases, push tag vX.Y.Z (handled by .github/workflows/release.yml).
-# Push to desktop or stack paths on master/main or run manually → build only, files kept as workflow artifacts.
+# Run manually via workflow_dispatch to test-build without publishing a release (artifacts only).
 on:
   push:
-    branches: [master, main]
     tags: ["desktop-v*"]
-    paths:
-      - "desktop/**"
-      - "crates/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "docker-compose.yml"
-      - "env.example.json"
-      - "compose/**"
-      - "docker_files/**"
-      - "configs/**"
-      - "scripts/**"
-      - "nginx/**"
-      - "apache/**"
-      - "mysql/**"
-      - "postgres/**"
-      - "server/manager/**"
-      - ".github/workflows/build-desktop.yml"
   workflow_dispatch:
 
 concurrency:
@@ -115,23 +97,24 @@ jobs:
           releaseDraft: false
           prerelease: false
           releaseBody: |
-            Ứng dụng desktop Devcove (đã đóng gói sẵn Docker stack — không cần `git clone`). Chỉ cần Docker (Docker Desktop, OrbStack, …) và chọn thư mục chứa source code PHP của bạn.
+            Devcove Desktop App (bundles the Docker stack). Just install Docker (Docker Desktop, OrbStack, …) and pick your PHP projects folder.
 
-            **Tải file**
+            **Direct downloads**
             - macOS Apple Silicon (M1/M2/…): `Devcove_*_aarch64.dmg`
-            - Windows: `Devcove_*_x64-setup.exe` (hoặc `.msi`)
-            - Linux: `Devcove_*_amd64.AppImage` (hoặc `.deb`)
+            - Windows: `Devcove_*_x64-setup.exe` (or `.msi`)
+            - Linux: `Devcove_*_amd64.AppImage` (or `.deb`)
 
-            **Cài qua Homebrew (macOS)**
+            **Install with Homebrew (macOS)**
             ```bash
-            brew tap hailong289/devcove https://github.com/hailong289/multi-php-docker
+            brew tap hailong289/devcove
+            brew trust hailong289/devcove # Homebrew 6+
             brew install --cask devcove
             ```
 
-            **macOS: app chưa ký số Apple.** Lần đầu mở, macOS sẽ chặn. Vào **System Settings → Privacy & Security** và bấm **Open Anyway**, hoặc chạy:
+            **macOS (ad-hoc signed, not Apple-notarized):** if Gatekeeper blocks the first launch, go to **System Settings → Privacy & Security → Open Anyway**, or run:
             `xattr -dr com.apple.quarantine "/Applications/Devcove.app"`
 
-            **Windows:** SmartScreen có thể cảnh báo, bấm **More info → Run anyway**.
+            **Windows:** if SmartScreen warns you, click **More info → Run anyway**.
 
       - name: Upload build files
         if: ${{ !startsWith(github.ref, 'refs/tags/') }}

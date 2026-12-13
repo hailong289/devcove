@@ -24,12 +24,60 @@ export function hostsProtocolUrl(token = '') {
   return normalized ? `${base}?id=${normalized}` : base
 }
 
-export function isHostsProtocolPlatform(userAgent = '', platform = '') {
+export function hostsPlatform(userAgent = '', platform = '') {
   const ua = String(userAgent || '')
   const p = String(platform || '')
-  const isWin = /Win/i.test(ua) || /Win/i.test(p)
-  const isMac = /Mac/i.test(p) || /Mac OS/i.test(ua) || /Macintosh/i.test(ua)
-  return isWin || isMac
+  if (/Win/i.test(ua) || /Win/i.test(p)) return 'windows'
+  if (/Mac/i.test(p) || /Mac OS/i.test(ua) || /Macintosh/i.test(ua)) return 'macos'
+  return 'linux'
+}
+
+function shellQuotePosix(path) {
+  if (/^[A-Za-z0-9_./~-]+$/.test(path)) return path
+  return `"${path.replace(/(["\\$`])/g, '\\$1')}"`
+}
+
+export function normalizeHostProjectPath(rawPath = '', os = 'macos') {
+  let value = String(rawPath || '').trim()
+  if (!value) return ''
+  if (os === 'windows') {
+    const m = value.match(/^\/(?:run\/desktop\/mnt\/host|host_mnt)\/([a-zA-Z])\/(.*)$/)
+    if (m) {
+      value = `${m[1].toUpperCase()}:\\${m[2].replace(/\//g, '\\')}`
+    } else {
+      value = value.replace(/\//g, '\\')
+    }
+    return value.replace(/\\+$/, '')
+  }
+  return value.replace(/\/+$/, '')
+}
+
+export function hostsSetupCommand(env = globalThis, hostProjectPath = '') {
+  const nav = env?.navigator || {}
+  const os = hostsPlatform(nav.userAgent, nav.platform)
+  const base = normalizeHostProjectPath(hostProjectPath, os)
+  if (os === 'windows') {
+    const script = base
+      ? `${base}\\scripts\\hosts\\ensure_hosts_env.ps1`
+      : '$env:USERPROFILE\\.devcove\\stack\\scripts\\hosts\\ensure_hosts_env.ps1'
+    return `powershell -ExecutionPolicy Bypass -File "${script}"`
+  }
+  const root = base || '~/.devcove/stack'
+  if (os === 'macos') {
+    return `bash ${shellQuotePosix(`${root}/scripts/hosts/ensure_hosts_env.sh`)}`
+  }
+  return `bash ${shellQuotePosix(`${root}/scripts/hosts/add_hostname.sh`)} --watch`
+}
+
+export function wildcardDnsCommand(action = 'install test', hostProjectPath = '') {
+  const base = normalizeHostProjectPath(hostProjectPath, 'macos')
+  const root = base || '~/.devcove/stack'
+  return `bash ${shellQuotePosix(`${root}/scripts/hosts/wildcard_dns.sh`)} ${action}`
+}
+
+export function isHostsProtocolPlatform(userAgent = '', platform = '') {
+  const os = hostsPlatform(userAgent, platform)
+  return os === 'windows' || os === 'macos'
 }
 
 /**

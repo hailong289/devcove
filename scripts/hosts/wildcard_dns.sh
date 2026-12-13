@@ -65,6 +65,8 @@ case "$cmd" in
       for tld in "${tlds[@]}"; do
         printf 'nameserver 127.0.0.1\nport %s\n' "$PORT" | sudo tee "/etc/resolver/$tld" >/dev/null
       done
+      sudo dscacheutil -flushcache 2>/dev/null || true
+      sudo killall -HUP mDNSResponder 2>/dev/null || true
     else
       sudo mkdir -p "$(dirname "$RESOLVED_CONF")"
       domains=""
@@ -80,6 +82,8 @@ case "$cmd" in
       for tld in $SUPPORTED; do
         if grep -qs "port $PORT" "/etc/resolver/$tld"; then sudo rm -f "/etc/resolver/$tld"; fi
       done
+      sudo dscacheutil -flushcache 2>/dev/null || true
+      sudo killall -HUP mDNSResponder 2>/dev/null || true
     elif [ -f "$RESOLVED_CONF" ]; then
       sudo rm -f "$RESOLVED_CONF"
       sudo systemctl restart systemd-resolved

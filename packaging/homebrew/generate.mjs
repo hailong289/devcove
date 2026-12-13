@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Generates Homebrew Formula/devcove.rb (CLI) and Casks/devcove.rb (Desktop App) from a release checksums.txt.
 // Usage:
-//   node packaging/homebrew/generate.mjs --version 0.1.0 --checksums checksums.txt --out homebrew-tap [--repo hailong289/multi-php-docker]
+//   node packaging/homebrew/generate.mjs --version 0.1.0 --checksums checksums.txt --out homebrew-tap [--repo hailong289/devcove]
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
@@ -10,7 +10,7 @@ function parseArgs(argv) {
     version: '',
     checksums: '',
     out: '',
-    repo: 'hailong289/multi-php-docker',
+    repo: 'hailong289/devcove',
   }
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
