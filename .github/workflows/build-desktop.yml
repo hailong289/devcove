@@ -24,6 +24,7 @@ on:
       - "postgres/**"
       - "server/manager/**"
       - ".github/workflows/build-desktop.yml"
+      - "!**.md"
   workflow_dispatch:
 
 concurrency:
