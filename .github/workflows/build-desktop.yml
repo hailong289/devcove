@@ -1,30 +1,11 @@
 name: Build Desktop App
 
-# Tag desktop-vX.Y.Z (matching desktop/src-tauri/tauri.conf.json "version") → build and publish a GitHub Release.
+# Tag desktop-vX.Y.Z (matching desktop/src-tauri/tauri.conf.json "version") → build and publish a Desktop-only GitHub Release.
 # For unified CLI + Desktop + Homebrew releases, push tag vX.Y.Z (handled by .github/workflows/release.yml).
-# Push to desktop or stack paths on master/main or run manually → build only, files kept as workflow artifacts.
+# Run manually via workflow_dispatch to test-build without publishing a release (artifacts only).
 on:
   push:
-    branches: [master, main]
     tags: ["desktop-v*"]
-    paths:
-      - "desktop/**"
-      - "crates/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "docker-compose.yml"
-      - "env.example.json"
-      - "compose/**"
-      - "docker_files/**"
-      - "configs/**"
-      - "scripts/**"
-      - "nginx/**"
-      - "apache/**"
-      - "mysql/**"
-      - "postgres/**"
-      - "server/manager/**"
-      - ".github/workflows/build-desktop.yml"
-      - "!**.md"
   workflow_dispatch:
 
 concurrency:

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # devcove-ssl://issue?id=<token> → trust_local_ca.sh when the token matches runtime/ssl.trust
 set -eu
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 URL="${1:-}"

@@ -24,12 +24,29 @@ export function hostsProtocolUrl(token = '') {
   return normalized ? `${base}?id=${normalized}` : base
 }
 
-export function isHostsProtocolPlatform(userAgent = '', platform = '') {
+export function hostsPlatform(userAgent = '', platform = '') {
   const ua = String(userAgent || '')
   const p = String(platform || '')
-  const isWin = /Win/i.test(ua) || /Win/i.test(p)
-  const isMac = /Mac/i.test(p) || /Mac OS/i.test(ua) || /Macintosh/i.test(ua)
-  return isWin || isMac
+  if (/Win/i.test(ua) || /Win/i.test(p)) return 'windows'
+  if (/Mac/i.test(p) || /Mac OS/i.test(ua) || /Macintosh/i.test(ua)) return 'macos'
+  return 'linux'
+}
+
+export function hostsSetupCommand(env = globalThis) {
+  const nav = env?.navigator || {}
+  const os = hostsPlatform(nav.userAgent, nav.platform)
+  if (os === 'windows') {
+    return 'powershell -ExecutionPolicy Bypass -File "$env:USERPROFILE\\.devcove\\stack\\scripts\\hosts\\ensure_hosts_env.ps1"'
+  }
+  if (os === 'macos') {
+    return 'bash ~/.devcove/stack/scripts/hosts/ensure_hosts_env.sh'
+  }
+  return 'bash ~/.devcove/stack/scripts/hosts/add_hostname.sh --watch'
+}
+
+export function isHostsProtocolPlatform(userAgent = '', platform = '') {
+  const os = hostsPlatform(userAgent, platform)
+  return os === 'windows' || os === 'macos'
 }
 
 /**

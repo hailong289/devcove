@@ -7,8 +7,10 @@ use devcove_core::{docker, stack};
 
 use std::path::PathBuf;
 use std::process::Child;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use std::process::Command;
+#[cfg(target_os = "macos")]
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -122,10 +124,69 @@ fn ensure_hosts_writer(stack_dir: &std::path::Path) -> Result<(), String> {
             ));
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        let script = stack_dir.join("scripts").join("hosts").join("ensure_hosts_env.sh");
+        let output = Command::new("bash")
+            .arg(&script)
+            .output()
+            .map_err(|error| format!("could not launch {}: {error}", script.display()))?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            return Err(format!(
+                "{} exited with {}; {}",
+                script.display(),
+                output.status,
+                if stderr.is_empty() { stdout } else { stderr }
+            ));
+        }
+        let ssl_script = stack_dir.join("scripts").join("ssl").join("ensure_ssl_protocol_macos.sh");
+        if ssl_script.is_file() {
+            let _ = Command::new("bash")
+                .arg(&ssl_script)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     let _ = stack_dir;
 
     Ok(())
+}
+
+/// Open external URLs; on macOS handle `devcove-hosts:` / `devcove-ssl:` directly via the installed stack script
+/// so Desktop never depends on Launch Services indexing an unsigned AppleScript applet.
+fn open_external_url(app: &AppHandle, url: &Url) {
+    #[cfg(target_os = "macos")]
+    {
+        let rel = match url.scheme() {
+            "devcove-hosts" => Some("scripts/hosts/hosts_protocol_macos.sh"),
+            "devcove-ssl" => Some("scripts/ssl/ssl_protocol_macos.sh"),
+            _ => None,
+        };
+        if let Some(rel_script) = rel {
+            if let Some(dir) = project_dir(app).or_else(stack::stack_dir) {
+                let script = dir.join(rel_script);
+                if script.is_file() {
+                    if Command::new("bash")
+                        .arg(&script)
+                        .arg(url.as_str())
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .spawn()
+                        .is_ok()
+                    {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+    let _ = app.opener().open_url(url.as_str(), None::<&str>);
 }
 
 
@@ -540,7 +601,7 @@ fn build_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             if is_launcher_url(url) || is_manager_url(url) || url.scheme() == "about" {
                 return true;
             }
-            let _ = opener.opener().open_url(url.as_str(), None::<&str>);
+            open_external_url(&opener, url);
             false
         })
         // WKWebView drops clicks on links that open another window (site links, devcove-hosts:); route them
@@ -556,7 +617,7 @@ fn build_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             }
         })
         .on_new_window(move |url, _features| {
-            let _ = opener_new.opener().open_url(url.as_str(), None::<&str>);
+            open_external_url(&opener_new, &url);
             tauri::webview::NewWindowResponse::Deny
         })
         .build()

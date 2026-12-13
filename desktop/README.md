@@ -187,7 +187,7 @@ Windows: build trên máy Windows (cần Rust + Visual Studio Build Tools + WebV
 
 ## CI/CD và phát hành
 
-Workflow phát hành thống nhất: [`.github/workflows/release.yml`](../.github/workflows/release.yml) (tag `vX.Y.Z`, build cả CLI + Desktop + `checksums.txt` + Homebrew Formula/Cask) và [`.github/workflows/build-desktop.yml`](../.github/workflows/build-desktop.yml) (CI kiểm tra khi push lên `master`/`main` hoặc tag `desktop-v*`).
+Workflow phát hành thống nhất: [`.github/workflows/release.yml`](../.github/workflows/release.yml) (tag `vX.Y.Z`, build cả CLI + Desktop + `checksums.txt` + Homebrew Formula/Cask) và [`.github/workflows/build-desktop.yml`](../.github/workflows/build-desktop.yml) (chỉ chạy khi đẩy tag `desktop-v*` hoặc bấm chạy tay `workflow_dispatch`).
 
 Phát hành bản mới:
 

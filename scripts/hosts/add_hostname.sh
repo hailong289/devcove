@@ -6,6 +6,7 @@
 #   ./scripts/hosts/add_hostname.sh --force-admin # prefer elevated write
 
 set -eu
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 IP_ADDRESS="127.0.0.1"
 BEGIN='# devcove:managed:begin'
@@ -35,17 +36,6 @@ for arg in "$@"; do
   esac
 done
 
-if ! command -v jq >/dev/null 2>&1; then
-  echo "jq not found. Trying to install..."
-  if command -v sudo >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
-    sudo apt-get update && sudo apt-get install -y jq
-  fi
-  if ! command -v jq >/dev/null 2>&1; then
-    echo "Please install jq manually."
-    exit 1
-  fi
-fi
-
 OS_TYPE="$(uname -s | tr '[:upper:]' '[:lower:]')"
 PLATFORM='linux'
 HOSTS_FILE='/etc/hosts'
@@ -69,6 +59,26 @@ case "$OS_TYPE" in
     exit 1
     ;;
 esac
+
+JSON_TOOL=""
+if command -v jq >/dev/null 2>&1; then
+  JSON_TOOL="jq"
+elif [ "$PLATFORM" = 'mac' ] && command -v osascript >/dev/null 2>&1; then
+  JSON_TOOL="jxa"
+elif command -v python3 >/dev/null 2>&1; then
+  JSON_TOOL="python3"
+else
+  echo "jq not found. Trying to install..."
+  if command -v sudo >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+    sudo apt-get update && sudo apt-get install -y jq
+  fi
+  if command -v jq >/dev/null 2>&1; then
+    JSON_TOOL="jq"
+  else
+    echo "Please install jq or python3 manually."
+    exit 1
+  fi
+fi
 
 mkdir -p "$RUNTIME_DIR"
 
@@ -104,14 +114,111 @@ acquire_write_lock() {
   trap release_write_lock EXIT INT TERM
 }
 
+read_env_domains() {
+  [ -f "$JSON_FILE" ] || return 0
+  case "$JSON_TOOL" in
+    jq)
+      jq -r 'to_entries[] | select(.key | test("^SERVER_NAME")) | .value.DOMAIN_NAME // empty' "$JSON_FILE"
+      ;;
+    jxa)
+      osascript -l JavaScript - "$JSON_FILE" <<'JXA'
+function run(argv) {
+  ObjC.import("Foundation");
+  const txt = $.NSString.stringWithContentsOfFileEncodingError(argv[0], $.NSUTF8StringEncoding, null);
+  if (!txt || txt.isNil()) return "";
+  const data = JSON.parse(ObjC.unwrap(txt));
+  if (!data || typeof data !== "object") return "";
+  return Object.entries(data)
+    .filter(([k]) => /^SERVER_NAME/.test(k))
+    .map(([, v]) => (v && typeof v.DOMAIN_NAME === "string" ? v.DOMAIN_NAME : ""))
+    .filter(Boolean)
+    .join("\n");
+}
+JXA
+      ;;
+    python3)
+      python3 - "$JSON_FILE" <<'PY'
+import json, re, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    data = json.load(f)
+if isinstance(data, dict):
+    for k, v in data.items():
+        if re.match(r"^SERVER_NAME", str(k)) and isinstance(v, dict) and v.get("DOMAIN_NAME"):
+            print(v["DOMAIN_NAME"])
+PY
+      ;;
+  esac
+}
+
+read_extra_domains() {
+  [ -f "$EXTRA_FILE" ] || return 0
+  case "$JSON_TOOL" in
+    jq)
+      jq -r '.[]?' "$EXTRA_FILE"
+      ;;
+    jxa)
+      osascript -l JavaScript - "$EXTRA_FILE" <<'JXA'
+function run(argv) {
+  ObjC.import("Foundation");
+  const txt = $.NSString.stringWithContentsOfFileEncodingError(argv[0], $.NSUTF8StringEncoding, null);
+  if (!txt || txt.isNil()) return "";
+  const data = JSON.parse(ObjC.unwrap(txt));
+  return Array.isArray(data) ? data.filter((v) => typeof v === "string").join("\n") : "";
+}
+JXA
+      ;;
+    python3)
+      python3 - "$EXTRA_FILE" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    data = json.load(f)
+if isinstance(data, list):
+    for item in data:
+        if isinstance(item, str):
+            print(item)
+PY
+      ;;
+  esac
+}
+
+read_sync_field() {
+  local field="$1"
+  [ -f "$SYNC_FILE" ] || return 0
+  case "$JSON_TOOL" in
+    jq)
+      jq -r ".${field} // empty" "$SYNC_FILE" 2>/dev/null || true
+      ;;
+    jxa)
+      osascript -l JavaScript - "$SYNC_FILE" "$field" 2>/dev/null <<'JXA' || true
+function run(argv) {
+  ObjC.import("Foundation");
+  const txt = $.NSString.stringWithContentsOfFileEncodingError(argv[0], $.NSUTF8StringEncoding, null);
+  if (!txt || txt.isNil()) return "";
+  const data = JSON.parse(ObjC.unwrap(txt));
+  const val = data && typeof data === "object" ? data[argv[1]] : null;
+  return val === undefined || val === null ? "" : String(val);
+}
+JXA
+      ;;
+    python3)
+      python3 - "$SYNC_FILE" "$field" 2>/dev/null <<'PY' || true
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    data = json.load(f)
+val = data.get(sys.argv[2]) if isinstance(data, dict) else None
+if isinstance(val, bool):
+    print("true" if val else "false")
+elif val is not None:
+    print(val)
+PY
+      ;;
+  esac
+}
+
 read_domains() {
   {
-    if [ -f "$JSON_FILE" ]; then
-      jq -r 'to_entries[] | select(.key | test("^SERVER_NAME")) | .value.DOMAIN_NAME // empty' "$JSON_FILE"
-    fi
-    if [ -f "$EXTRA_FILE" ]; then
-      jq -r '.[]?' "$EXTRA_FILE"
-    fi
+    read_env_domains
+    read_extra_domains
   } | tr '[:upper:]' '[:lower:]' | sed '/^$/d' | sort -u
 }
 
@@ -154,11 +261,7 @@ manual_json() {
 }
 
 sync_request_id() {
-  if [ ! -f "$SYNC_FILE" ]; then
-    printf ''
-    return 0
-  fi
-  jq -r '.request_id // empty' "$SYNC_FILE" 2>/dev/null || true
+  read_sync_field "request_id"
 }
 
 write_status() {
@@ -214,7 +317,14 @@ install_hosts_file() {
   local err=""
   local rc=0
   if [ "$PLATFORM" = 'mac' ] && [ ! -t 0 ] && command -v osascript >/dev/null 2>&1; then
-    err="$(osascript -e "do shell script \"cp $(printf %q "$src") $(printf %q "$HOSTS_FILE")\" with administrator privileges" 2>&1)" || rc=$?
+    err="$(osascript - "$src" "$HOSTS_FILE" <<'APPLESCRIPT' 2>&1
+on run argv
+  set srcPath to item 1 of argv
+  set dstPath to item 2 of argv
+  do shell script "cp " & quoted form of srcPath & " " & quoted form of dstPath with administrator privileges
+end run
+APPLESCRIPT
+)" || rc=$?
     if [ "$rc" -ne 0 ]; then
       printf '%s\n' "$err" >&2
       if printf '%s' "$err" | grep -Eqi 'user canceled|user cancelled|\(-128\)'; then
@@ -311,7 +421,7 @@ if [ "$WATCH" -eq 1 ]; then
   while true; do
     if [ -f "$SYNC_FILE" ]; then
       force_sync=0
-      if [ "$(jq -r '.force_admin // false' "$SYNC_FILE" 2>/dev/null || echo false)" = "true" ]; then
+      if [ "$(read_sync_field "force_admin")" = "true" ]; then
         force_sync=1
       fi
       apply_and_status "$force_sync" || true

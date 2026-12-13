@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import {
   HOSTS_PROTOCOL_WINDOW,
+  hostsPlatform,
   hostsProtocolUrl,
+  hostsSetupCommand,
   isHostsProtocolPlatform,
   launchHostsWriteProtocol,
   normalizeHostsWriteToken,
@@ -11,9 +13,24 @@ assert.equal(normalizeHostsWriteToken('DEADBEEFcafe'), 'deadbeefcafe')
 assert.equal(normalizeHostsWriteToken('nope!'), '')
 assert.equal(hostsProtocolUrl('deadbeefcafebabe'), 'devcove-hosts://write?id=deadbeefcafebabe')
 assert.equal(hostsProtocolUrl(''), 'devcove-hosts://write')
+assert.equal(hostsPlatform('Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'Win32'), 'windows')
+assert.equal(hostsPlatform('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 'MacIntel'), 'macos')
+assert.equal(hostsPlatform('Mozilla/5.0 (X11; Linux x86_64)', 'Linux x86_64'), 'linux')
 assert.equal(isHostsProtocolPlatform('Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'Win32'), true)
 assert.equal(isHostsProtocolPlatform('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 'MacIntel'), true)
 assert.equal(isHostsProtocolPlatform('Mozilla/5.0 (X11; Linux x86_64)', 'Linux x86_64'), false)
+assert.match(
+  hostsSetupCommand({ navigator: { userAgent: 'Macintosh', platform: 'MacIntel' } }),
+  /ensure_hosts_env\.sh$/,
+)
+assert.match(
+  hostsSetupCommand({ navigator: { userAgent: 'Windows NT', platform: 'Win32' } }),
+  /ensure_hosts_env\.ps1/,
+)
+assert.match(
+  hostsSetupCommand({ navigator: { userAgent: 'X11; Linux x86_64', platform: 'Linux x86_64' } }),
+  /add_hostname\.sh --watch$/,
+)
 
 const clicks = []
 let createdIframe = false
