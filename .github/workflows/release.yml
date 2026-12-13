@@ -192,9 +192,9 @@ jobs:
           releaseDraft: true
           prerelease: false
           releaseBody: |
-            **Devcove __VERSION__** — môi trường phát triển PHP bằng Docker (không cần `git clone`, kéo sẵn pre-built images từ `long301001/devcove`).
+            **Devcove __VERSION__** — Local PHP development environment powered by Docker (pulls pre-built images from `long301001/devcove`).
 
-            ### Cài nhanh (khuyến nghị)
+            ### Quick install (recommended)
             - **Homebrew (macOS / Linux):**
               ```bash
               brew tap hailong289/devcove
@@ -211,16 +211,16 @@ jobs:
               irm https://raw.githubusercontent.com/hailong289/devcove/master/scripts/install.ps1 | iex
               ```
 
-            ### Tải trực tiếp Desktop App
+            ### Direct Desktop App downloads
             - macOS Apple Silicon (M1/M2/…): `Devcove___VERSION___aarch64.dmg`
-            - Windows: `Devcove___VERSION___x64-setup.exe` (hoặc `.msi`)
-            - Linux: `Devcove___VERSION___amd64.AppImage` (hoặc `.deb`)
+            - Windows: `Devcove___VERSION___x64-setup.exe` (or `.msi`)
+            - Linux: `Devcove___VERSION___amd64.AppImage` (or `.deb`)
 
-            **macOS (app chưa ký số Apple):** nếu bị chặn khi mở lần đầu, vào **System Settings → Privacy & Security → Open Anyway**, hoặc chạy:
+            **macOS (ad-hoc signed, not Apple-notarized):** if Gatekeeper blocks the first launch, go to **System Settings → Privacy & Security → Open Anyway**, or run:
             ```bash
             xattr -dr com.apple.quarantine "/Applications/Devcove.app"
             ```
-            **Windows:** nếu SmartScreen cảnh báo, bấm **More info → Run anyway**.
+            **Windows:** if SmartScreen warns you, click **More info → Run anyway**.
 
       - name: Upload macOS DMG for Homebrew checksums
         if: runner.os == 'macOS'
