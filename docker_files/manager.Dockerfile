@@ -11,7 +11,9 @@ RUN npm run build
 
 FROM docker:cli AS dockercli
 
-FROM php:8.5-cli-alpine
+FROM php:8.5-fpm-alpine
+
+RUN apk add --no-cache nginx
 
 # Compose actions run in this image. Shipping the CLI avoids a separate docker:cli pull.
 COPY --from=dockercli /usr/local/bin/docker /usr/local/bin/docker
@@ -24,7 +26,11 @@ COPY server/manager/backend ./backend
 COPY server/manager/router.php ./router.php
 COPY nginx/welcome/index.html ./welcome/index.html
 COPY --from=frontend /public ./public
+COPY docker_files/manager/nginx.conf /etc/nginx/nginx.conf
+COPY docker_files/manager/php-fpm.conf /usr/local/etc/php-fpm.d/zzz-manager.conf
 
 EXPOSE 8080
 
-CMD ["sh", "-c", "while true; do php backend/bin/ticker.php; sleep 5; done & exec php -d memory_limit=512M -S 0.0.0.0:8080 -t /app/public /app/router.php"]
+# bin/ticker.php (stops tunnels of a stopped web server, CPU/RAM history) and php-fpm run beside nginx;
+# their loops restart them if they die. nginx is PID 1 and reaps orphaned terminal workers.
+CMD ["sh", "-c", "while true; do php backend/bin/ticker.php; sleep 5; done & while true; do php-fpm -R; sleep 1; done & exec nginx -g 'daemon off;'"]

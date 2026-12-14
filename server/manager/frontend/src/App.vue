@@ -9,6 +9,7 @@ import ToastHost from './components/ToastHost.vue'
 import SiteReadinessDialog from './components/SiteReadinessDialog.vue'
 import PullProgressPanel from './components/PullProgressPanel.vue'
 import AppearanceMenu from './components/AppearanceMenu.vue'
+import CommandPalette from './components/CommandPalette.vue'
 import RouteTabs from './components/RouteTabs.vue'
 import SplitPane from './components/SplitPane.vue'
 import ConfirmDialog from 'primevue/confirmdialog'
@@ -165,6 +166,17 @@ watch(() => route.fullPath, () => {
   menuOpen.value = false
 })
 
+const paletteOpen = ref(false)
+const paletteKey = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl+K'
+
+// Cmd/Ctrl+K opens quick search, except inside the terminal (Ctrl+K kills the line) and Monaco (chord prefix).
+function onPaletteShortcut(event) {
+  if (!showChrome.value || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k') return
+  if (event.target instanceof Element && event.target.closest('.xterm, .monaco-editor')) return
+  event.preventDefault()
+  paletteOpen.value = !paletteOpen.value
+}
+
 function onSystemThemeChange() {
   if (readStoredThemeMode() === 'system') applyThemeMode('system')
 }
@@ -200,12 +212,14 @@ onMounted(async () => {
     await loadForRoute(route.name)
   }
   document.addEventListener('visibilitychange', onVisibilityRefresh)
+  document.addEventListener('keydown', onPaletteShortcut)
   syncStatusTransport()
 })
 
 onUnmounted(() => {
   matchMedia('(prefers-color-scheme: dark)').removeEventListener('change', onSystemThemeChange)
   document.removeEventListener('visibilitychange', onVisibilityRefresh)
+  document.removeEventListener('keydown', onPaletteShortcut)
   stopStatusStreams()
 })
 
@@ -252,6 +266,15 @@ watch(() => route.fullPath, updateTitle)
         @click="menuOpen = !menuOpen"
       />
       <span class="app-topbar-title">{{ t('header.title') }}</span>
+      <Button
+        type="button"
+        icon="pi pi-search"
+        text
+        severity="secondary"
+        class="app-topbar-search"
+        :aria-label="t('palette.title')"
+        @click="paletteOpen = true"
+      />
     </header>
     <div v-if="showChrome && menuOpen" class="app-sidebar-backdrop" aria-hidden="true" @click="menuOpen = false" />
 
@@ -263,6 +286,12 @@ watch(() => route.fullPath, updateTitle)
           <span class="app-brand-sub">{{ accessBadge }}</span>
         </div>
       </div>
+
+      <button type="button" class="app-search-trigger" @click="paletteOpen = true">
+        <i class="pi pi-search" aria-hidden="true" />
+        <span>{{ t('palette.button') }}</span>
+        <kbd>{{ paletteKey }}</kbd>
+      </button>
 
       <nav class="app-nav" aria-label="Main" data-tour="app-nav">
         <div v-for="group in navGroups" :key="group.id" class="app-nav-group">
@@ -349,5 +378,6 @@ watch(() => route.fullPath, updateTitle)
     <SiteReadinessDialog />
     <ConfirmDialog class="manager-confirm-dialog" />
     <PullProgressPanel />
+    <CommandPalette v-if="showChrome" v-model:visible="paletteOpen" :pages="navItems" />
   </main>
 </template>

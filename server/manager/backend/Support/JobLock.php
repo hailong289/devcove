@@ -6,7 +6,7 @@ namespace Manager\Support;
 
 /**
  * Exclusive status locks for compose helpers and in-container extension execs.
- * fopen mode "x" is the O_EXCL create; two php -S workers cannot both win.
+ * fopen mode "x" is the O_EXCL create; two php-fpm workers cannot both win.
  */
 final class JobLock
 {

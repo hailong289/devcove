@@ -334,6 +334,38 @@ p {
   color: inherit;
 }
 
+.app-search-trigger {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--input-line);
+  border-radius: 10px;
+  background: var(--input);
+  color: var(--muted);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.app-search-trigger:hover {
+  border-color: var(--primary-line);
+}
+
+.app-search-trigger kbd {
+  margin-left: auto;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.app-topbar-search.p-button {
+  margin-left: auto;
+}
+
 .app-nav-link:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--p-primary-color, var(--primary)) 55%, transparent);
   outline-offset: 1px;
@@ -390,6 +422,10 @@ p {
     padding: 6px 12px;
     background: var(--panel);
     border-bottom: 1px solid var(--line);
+  }
+
+  .app-search-trigger {
+    display: none;
   }
 
   .app-topbar-title {

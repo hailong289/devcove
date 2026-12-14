@@ -15,7 +15,7 @@ final class Kernel
         }
 
         // Terminal I/O is chatty and site tools / Docker prune can take seconds; holding the
-        // session file lock serializes other requests behind them on php -S / file sessions.
+        // session file lock serializes other requests behind them (file sessions).
         $path = $request->path();
         if (
             session_status() === PHP_SESSION_ACTIVE
