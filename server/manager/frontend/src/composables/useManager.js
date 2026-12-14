@@ -54,6 +54,7 @@ const data = reactive({
   hosts_extras: [],
   hosts_write_enabled: true,
   hosts_wildcard_tlds: [],
+  host_project_path: '',
   pending_sync: false,
   php_controllers: { targets: {}, statuses: {} },
   infra_services: { targets: {}, statuses: {}, compose_files: [] },
@@ -338,6 +339,7 @@ export function useManager() {
           data.hosts_write_enabled = payload.hosts_write_enabled !== false
         }
         if (payload.hosts_wildcard_tlds !== undefined) data.hosts_wildcard_tlds = payload.hosts_wildcard_tlds || []
+        if (payload.host_project_path !== undefined) data.host_project_path = payload.host_project_path || ''
         if (payload.pending_sync !== undefined) data.pending_sync = !!payload.pending_sync
         if (hostsStatusMatchesRollback(payload.hosts_status)) {
           if (payload.hosts_status.status === 'success') {
@@ -897,34 +899,32 @@ export function useManager() {
       await apiSend('POST', '/api/nginx/reload', {})
       showToast('success', t('reload.waiting'))
 
-      // Fast-poll /api/nginx/status until updated_at changes or timeout.
-      const POLL_INTERVAL = 1500
-      const POLL_TIMEOUT = 30000
-      const started = Date.now()
-      const poll = setInterval(async () => {
-        try {
-          const statusResult = await apiGet('/api/nginx/status')
-          const status = statusResult.nginx_status
-          if (status && status.updated_at && status.updated_at !== previousUpdatedAt) {
-            clearInterval(poll)
-            data.nginx_status = status
-            const ok = status.status === 'success' || status.ok === true
-            const raw = status.message || ''
-            const key = reloadMessageKeys[raw]
-            const msg = key ? t(key) : raw || t('reload.unknown')
-            showToast(ok ? 'success' : 'failure', msg)
-            busy.value = false
-            pendingAction.value = null
-          } else if (Date.now() - started > POLL_TIMEOUT) {
-            clearInterval(poll)
-            showToast('failure', t('reload.timeout'))
-            busy.value = false
-            pendingAction.value = null
-          }
-        } catch (_) {
-          // ignore transient poll errors
-        }
-      }, POLL_INTERVAL)
+      // The status stream (or its bootstrap fallback) brings the new nginx_status; no extra polling.
+      let stop = null
+      let timer = null
+      const finish = () => {
+        stop?.()
+        clearTimeout(timer)
+        busy.value = false
+        pendingAction.value = null
+      }
+      const check = (updatedAt) => {
+        if (!updatedAt || updatedAt === previousUpdatedAt) return false
+        finish()
+        const status = data.nginx_status
+        const ok = status.status === 'success' || status.ok === true
+        const raw = status.message || ''
+        const key = reloadMessageKeys[raw]
+        showToast(ok ? 'success' : 'failure', key ? t(key) : raw || t('reload.unknown'))
+        return true
+      }
+      // The stream may already have delivered the result while the POST was in flight.
+      if (check(data.nginx_status?.updated_at)) return
+      stop = watch(() => data.nginx_status?.updated_at, check)
+      timer = setTimeout(() => {
+        finish()
+        showToast('failure', t('reload.timeout'))
+      }, 30000)
     } catch (error) {
       showToast('failure', translateApiError(error))
       busy.value = false

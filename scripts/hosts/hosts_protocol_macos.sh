@@ -41,6 +41,22 @@ fi
 
 log "url=$URL action=$action token=$token"
 
+# Fixed commands only: the URL picks install/remove, never the TLDs or the script path.
+case "$action" in
+  wildcard-install|wildcard-remove)
+    WILDCARD="$SCRIPT_DIR/wildcard_dns.sh"
+    sub="${action#wildcard-}"
+    [ "$sub" = install ] && sub='install test'
+    log "starting wildcard_dns $sub"
+    set +e
+    err="$(osascript -e "do shell script \"$(printf %q "$WILDCARD") $sub\" with administrator privileges" 2>&1)"
+    rc=$?
+    set -e
+    log "wildcard_dns exit=$rc $err"
+    exit "$rc"
+    ;;
+esac
+
 if [ "$action" != 'write' ]; then
   log "unsupported action"
   echo "Unsupported devcove-hosts action: $action" >&2

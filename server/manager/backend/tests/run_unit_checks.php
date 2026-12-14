@@ -1684,6 +1684,7 @@ if (DockerLiveState::available()) {
         'updated_at' => '2020-01-01T00:00:00Z',
     ], 'mailpit_container_missing_for_test', 'php_controller.status_refreshed');
     assert_true(($staleBusy['state'] ?? '') === 'not_created', 'stale busy follows live not_created');
+    assert_true(($staleBusy['updated_at'] ?? '') === '2020-01-01T00:00:00Z', 'live override keeps updated_at stable for SSE fingerprints');
 }
 
 $controllerScript = dirname(__DIR__, 4) . '/scripts/php/php-controller.sh';

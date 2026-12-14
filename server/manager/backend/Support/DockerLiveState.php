@@ -96,7 +96,7 @@ final class DockerLiveState
         if (($status['state'] ?? null) !== $live) {
             $status['state'] = $live;
             $status['message_key'] = $refreshedMessageKey;
-            $status['updated_at'] = gmdate('Y-m-d\\TH:i:s\\Z');
+            // Keep the file's updated_at: stamping "now" changes every call and makes the status SSE resend each tick.
         }
 
         return $status;

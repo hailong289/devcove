@@ -71,6 +71,8 @@ abstract class Controller
             'hosts_extras' => $hosts->extras(),
             'hosts_write_enabled' => HostsSync::writeEnabled(),
             'hosts_wildcard_tlds' => $hosts->wildcardTlds(),
+            // Host folder of the stack: desktop/CLI install to ~/.devcove/stack, a clone runs from the repo.
+            'host_project_path' => ComposeEnv::get('HOST_PROJECT_PATH') ?: '',
             'pending_sync' => $hosts->pendingSync(),
         ];
     }

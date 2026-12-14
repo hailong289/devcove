@@ -1,5 +1,5 @@
 <script setup>
-import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import Button from 'primevue/button'
@@ -18,7 +18,6 @@ import Tag from 'primevue/tag'
 import { apiGet, apiSend } from '../api'
 import { useManager } from '../composables/useManager'
 import { confirmDialog } from '../lib/confirm'
-import { useTabActive } from '../lib/routeTabs'
 
 const MonacoEditor = defineAsyncComponent(() => import('../components/MonacoEditor.vue'))
 
@@ -35,7 +34,6 @@ const {
   isPending,
   loadBootstrap,
   data,
-  dockerStatusBusy,
   waitForPullProgress,
   pullProgress,
 } = useManager()
@@ -48,7 +46,6 @@ const details = ref(null)
 const iniDraft = ref('')
 const xdebug = ref({ enabled: false, client_port: 9003, extension_installed: false })
 const customExt = ref('')
-let statusPollTimer = null
 
 const label = computed(() => details.value?.target?.label || service.value)
 const state = computed(() => details.value?.status?.state || phpServiceState(service.value))
@@ -240,35 +237,17 @@ async function runLifecycle(action) {
   await phpAction(service.value, action)
 }
 
-const tabActive = useTabActive()
-
-function stopStatusPoll() {
-  if (statusPollTimer) {
-    clearInterval(statusPollTimer)
-    statusPollTimer = null
-  }
-}
-
-function startStatusPoll() {
-  stopStatusPoll()
-  const busy = state.value === 'busy' || dockerStatusBusy.value || !!pending.value
-  const ms = busy ? 2000 : 5000
-  statusPollTimer = setInterval(() => {
-    if (document.visibilityState !== 'visible' || !tabActive.value || !service.value) return
-    load({ silent: true })
-  }, ms)
-}
-
 watch(service, () => {
   tab.value = 'extensions'
   load()
-  startStatusPoll()
 })
 
 watch(
   () => data.php_controllers?.statuses?.[service.value],
-  (status) => {
+  (status, previous) => {
     if (!status || !details.value) return
+    // An action just finished (stream says so): extensions/ini may have changed, refetch once.
+    if (previous?.state === 'busy' && status.state !== 'busy') load({ silent: true })
     details.value = {
       ...details.value,
       status: { ...(details.value.status || {}), ...status },
@@ -276,19 +255,9 @@ watch(
   },
 )
 
-watch(
-  () => [state.value, dockerStatusBusy.value, pending.value],
-  () => startStatusPoll(),
-)
-
 onMounted(async () => {
   await loadBootstrap()
   await load()
-  startStatusPoll()
-})
-
-onUnmounted(() => {
-  stopStatusPoll()
 })
 </script>
 
