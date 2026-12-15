@@ -47,6 +47,48 @@ const nameInput = ref(null)
 const importInput = ref(null)
 const code = ref(DEFAULT_CODE)
 const result = ref(null)
+// '' | 'workbench' (editor + run + output fill the screen) | 'output' (output alone).
+const expanded = ref('')
+const outputView = ref('text')
+// Pretty JSON when stdout is a JSON object or array; scalars stay plain text.
+const outputJson = computed(() => {
+  const text = result.value?.stdout?.trim()
+  if (!text || !/^[[{]/.test(text)) return null
+  try {
+    return JSON.stringify(JSON.parse(text), null, 2)
+  } catch {
+    return null
+  }
+})
+const outputViews = computed(() => (outputJson.value ? ['text', 'html', 'json'] : ['text', 'html']))
+watch(outputJson, (json) => {
+  if (!json && outputView.value === 'json') outputView.value = 'text'
+})
+const JSON_TOKEN = /("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g
+const outputJsonHtml = computed(() =>
+  (outputJson.value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(JSON_TOKEN, (match, str, colon, literal, num) => {
+      if (str) return colon ? `<span class="json-key">${str}</span>${colon}` : `<span class="json-string">${str}</span>`
+      if (literal) return `<span class="json-literal">${literal}</span>`
+      return `<span class="json-number">${num}</span>`
+    }),
+)
+
+async function copyOutput() {
+  const text = [result.value?.stdout, result.value?.stderr].filter(Boolean).join('\n')
+  try {
+    await navigator.clipboard.writeText(text)
+    showToast('success', t('php_controller.run_copied'))
+  } catch {
+    showToast('failure', t('php_controller.run_copy_failed'))
+  }
+}
+watch(expanded, (value) => {
+  document.body.style.overflow = value ? 'hidden' : ''
+})
 const updatedAt = ref('')
 const lastSavedCode = ref('')
 let saveTimer = null
@@ -463,6 +505,11 @@ const tabActive = useTabActive()
 function onKeydown(event) {
   // Hidden run tabs keep their listener; only the visible one may run code.
   if (nameModalOpen.value || !tabActive.value) return
+  // Monaco claims Esc (closing suggestions, find, …) with preventDefault; only an unclaimed Esc collapses.
+  if (event.key === 'Escape' && expanded.value && !event.defaultPrevented) {
+    expanded.value = ''
+    return
+  }
   if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
     event.preventDefault()
     runCode()
@@ -503,6 +550,7 @@ function onBeforeUnload() {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeydown)
+  document.body.style.overflow = ''
   window.removeEventListener('beforeunload', onBeforeUnload)
   if (saveTimer) {
     clearTimeout(saveTimer)
@@ -667,45 +715,141 @@ onUnmounted(() => {
             />
           </div>
         </div>
-        <div class="php-run-editor" data-tour="php-run-editor">
-          <MonacoEditor
-            v-model="code"
-            language="php"
-            min-height="360px"
-            :read-only="pending"
-            @ready="(editor) => editor?.focus()"
-          />
-        </div>
-        <div class="form-actions php-run-actions" data-tour="php-run-actions">
-          <Button
-            type="button"
-            icon="pi pi-play"
-            :label="pending ? t('php_controller.run_running') : t('php_controller.run')"
-            :loading="pending"
-            :disabled="!canRun"
-            @click="runCode"
-          />
-          <span class="php-run-hint">{{ t('php_controller.run_shortcut') }}</span>
-          <span class="php-run-save-status" :class="{ 'is-dirty': dirty }">{{ savedLabel }}</span>
-        </div>
-        <div v-if="result" class="php-run-output" :class="exitClass" data-tour="php-run-output">
-          <div class="php-run-output-meta">
-            <span v-if="result.timed_out">{{ t('php_controller.run_timed_out') }}</span>
-            <span v-else>
-              {{
-                t('php_controller.run_meta', {
-                  code: result.exit_code,
-                  ms: result.duration_ms,
-                })
-              }}
-            </span>
-            <span v-if="result.truncated">{{ t('php_controller.run_truncated') }}</span>
+        <div class="php-run-workbench" :class="{ 'is-expanded': expanded === 'workbench' }">
+          <div v-if="expanded === 'workbench'" class="php-run-workbench-bar">
+            <strong :title="sessionName">{{ sessionName }}</strong>
+            <Button
+              type="button"
+              size="small"
+              icon="pi pi-play"
+              :label="pending ? t('php_controller.run_running') : t('php_controller.run')"
+              :loading="pending"
+              :disabled="!canRun"
+              @click="runCode"
+            />
+            <span class="php-run-hint">{{ t('php_controller.run_shortcut') }}</span>
+            <span class="php-run-save-status" :class="{ 'is-dirty': dirty }">{{ savedLabel }}</span>
+            <Button
+              type="button"
+              size="small"
+              severity="secondary"
+              text
+              icon="pi pi-window-minimize"
+              :aria-label="t('editor.collapse')"
+              :title="t('editor.collapse')"
+              @click="expanded = ''"
+            />
           </div>
-          <pre v-if="result.stdout" class="php-run-stdout">{{ result.stdout }}</pre>
-          <pre v-if="result.stderr" class="php-run-stderr">{{ result.stderr }}</pre>
-          <p v-if="!result.stdout && !result.stderr" class="php-run-empty">
-            {{ t('php_controller.run_no_output') }}
-          </p>
+          <div class="php-run-editor" data-tour="php-run-editor">
+            <MonacoEditor
+              v-model="code"
+              language="php"
+              min-height="360px"
+              :read-only="pending"
+              @ready="(editor) => editor?.focus()"
+            />
+            <button
+              v-if="expanded !== 'workbench'"
+              type="button"
+              class="monaco-editor-expand"
+              :aria-label="t('editor.expand')"
+              :title="t('editor.expand')"
+              @click="expanded = 'workbench'"
+            >
+              <i class="pi pi-window-maximize" aria-hidden="true"></i>
+            </button>
+          </div>
+          <div v-if="expanded !== 'workbench'" class="form-actions php-run-actions" data-tour="php-run-actions">
+            <Button
+              type="button"
+              icon="pi pi-play"
+              :label="pending ? t('php_controller.run_running') : t('php_controller.run')"
+              :loading="pending"
+              :disabled="!canRun"
+              @click="runCode"
+            />
+            <span class="php-run-hint">{{ t('php_controller.run_shortcut') }}</span>
+            <span class="php-run-save-status" :class="{ 'is-dirty': dirty }">{{ savedLabel }}</span>
+          </div>
+          <div
+            v-if="result || expanded === 'workbench'"
+            class="php-run-output"
+            :class="[exitClass, { 'is-expanded': expanded === 'output', 'is-pending': pending }]"
+            data-tour="php-run-output"
+          >
+            <div class="php-run-output-head">
+              <span class="php-run-status">
+                <span class="php-run-status-dot" aria-hidden="true" />
+                <template v-if="pending">{{ t('php_controller.run_running') }}</template>
+                <template v-else-if="!result">{{ t('php_controller.run_output') }}</template>
+                <span v-else-if="result.timed_out" :title="t('php_controller.run_timed_out')">{{ t('php_controller.run_status_timeout') }}</span>
+                <template v-else-if="(result.exit_code ?? 0) !== 0">{{ t('php_controller.run_status_error', { code: result.exit_code }) }}</template>
+                <template v-else>{{ t('php_controller.run_status_ok') }}</template>
+              </span>
+              <span v-if="result && !result.timed_out" class="php-run-duration">{{ result.duration_ms }} ms</span>
+              <span v-if="result?.truncated" class="php-run-truncated" :title="t('php_controller.run_truncated')">{{ t('php_controller.run_truncated_short') }}</span>
+              <span class="php-run-output-tools">
+                <span v-if="result?.stdout" class="php-run-output-view" role="group" :aria-label="t('php_controller.run_output')">
+                  <button
+                    v-for="view in outputViews"
+                    :key="view"
+                    type="button"
+                    class="php-run-view-btn"
+                    :aria-pressed="outputView === view"
+                    @click="outputView = view"
+                  >
+                    {{ t(`php_controller.run_view_${view}`) }}
+                  </button>
+                </span>
+                <button
+                  v-if="result?.stdout || result?.stderr"
+                  type="button"
+                  class="php-run-output-icon"
+                  :aria-label="t('php_controller.run_copy')"
+                  :title="t('php_controller.run_copy')"
+                  @click="copyOutput"
+                >
+                  <i class="pi pi-copy" aria-hidden="true"></i>
+                </button>
+                <button
+                  v-if="result && expanded !== 'workbench'"
+                  type="button"
+                  class="php-run-output-icon"
+                  :aria-label="expanded === 'output' ? t('php_controller.run_output_collapse') : t('php_controller.run_output_expand')"
+                  :title="expanded === 'output' ? t('php_controller.run_output_collapse') : t('php_controller.run_output_expand')"
+                  @click="expanded = expanded === 'output' ? '' : 'output'"
+                >
+                  <i :class="expanded === 'output' ? 'pi pi-window-minimize' : 'pi pi-window-maximize'" aria-hidden="true"></i>
+                </button>
+              </span>
+            </div>
+            <div class="php-run-output-body">
+              <template v-if="result">
+                <!-- Empty sandbox: the output's HTML renders but its scripts, forms and links stay inert. -->
+                <iframe
+                  v-if="result.stdout && outputView === 'html'"
+                  class="php-run-html"
+                  sandbox=""
+                  :srcdoc="result.stdout"
+                  :title="t('php_controller.run_view_html')"
+                ></iframe>
+                <pre
+                  v-else-if="result.stdout && outputView === 'json' && outputJson"
+                  class="php-run-json"
+                  v-html="outputJsonHtml"
+                />
+                <pre v-else-if="result.stdout" class="php-run-stdout">{{ result.stdout }}</pre>
+                <section v-if="result.stderr" class="php-run-stderr">
+                  <span class="php-run-stream-label">stderr</span>
+                  <pre>{{ result.stderr }}</pre>
+                </section>
+                <p v-if="!result.stdout && !result.stderr" class="php-run-empty">
+                  {{ t('php_controller.run_no_output') }}
+                </p>
+              </template>
+              <p v-else class="php-run-empty">{{ t('php_controller.run_output_placeholder') }}</p>
+            </div>
+          </div>
         </div>
       </div>
     </div>
