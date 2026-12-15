@@ -12,6 +12,7 @@ use Manager\Controllers\DomainController;
 use Manager\Controllers\HealthController;
 use Manager\Controllers\SslTrustController;
 use Manager\Controllers\HostsController;
+use Manager\Controllers\MailController;
 use Manager\Controllers\InfraController;
 use Manager\Controllers\NginxController;
 use Manager\Controllers\PhpControllerController;
@@ -68,6 +69,7 @@ return [
     ['POST', '/domains', [DomainController::class, 'store']],
     ['POST', '/domains/restore', [DomainController::class, 'restore']],
     ['PUT', '/domains/extra/(?P<domain>[a-zA-Z0-9._-]+)', [DomainController::class, 'updateExtra']],
+    ['PUT', '/domains/extra/(?P<domain>[a-zA-Z0-9._-]+)/proxy', [DomainController::class, 'updateProxy']],
     ['DELETE', '/domains/extra/(?P<domain>[a-zA-Z0-9._-]+)', [DomainController::class, 'destroyExtra']],
     ['PUT', '/domains/(?P<key>SERVER_NAME\d+)', [DomainController::class, 'update']],
     ['DELETE', '/domains/(?P<key>SERVER_NAME\d+)', [DomainController::class, 'destroy']],
@@ -157,6 +159,9 @@ return [
     ['DELETE', '/servers/(?P<key>SERVER_NAME\d+)', [ServerController::class, 'destroy']],
     ['GET', '/servers/(?P<key>SERVER_NAME\d+)/readiness', [ServerController::class, 'readiness']],
     ['GET', '/tunnels', [TunnelController::class, 'index']],
+    ['GET', '/mail/messages', [MailController::class, 'index']],
+    ['GET', '/mail/messages/(?P<id>[A-Za-z0-9_-]{1,64})', [MailController::class, 'show']],
+    ['DELETE', '/mail/messages', [MailController::class, 'destroy']],
     ['POST', '/servers/(?P<key>SERVER_NAME\d+)/tunnel', [TunnelController::class, 'start']],
     ['DELETE', '/servers/(?P<key>SERVER_NAME\d+)/tunnel', [TunnelController::class, 'stop']],
     ['POST', '/terminal/sessions', [TerminalController::class, 'create']],

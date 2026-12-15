@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
+import Select from 'primevue/select'
 import Message from 'primevue/message'
 import Tag from 'primevue/tag'
 import { apiGet, apiSend } from '../api'
@@ -104,6 +105,34 @@ const label = computed(() => {
 })
 const running = computed(() => phpServiceState(service.value) === 'running')
 const title = computed(() => t('php_controller.run_title', { version: label.value }))
+const SITE_KEY_PREFIX = 'php-run-site:'
+// Sites on this PHP container; picking one runs snippets in its folder with Composer and Laravel loaded.
+const siteKey = ref('')
+const siteOptions = computed(() => {
+  const container = target.value.container
+  const sites = Object.entries(data.servers || {})
+    .filter(([, server]) => container && server?.CONTAINER_PHP_VERSION === container)
+    .map(([key, server]) => ({ value: key, label: server.DOMAIN_NAME || server.APP_NAME || key }))
+  return [{ value: '', label: t('php_controller.run_site_none') }, ...sites]
+})
+watch(
+  service,
+  (id) => {
+    try {
+      siteKey.value = (id && localStorage.getItem(SITE_KEY_PREFIX + id)) || ''
+    } catch {
+      siteKey.value = ''
+    }
+  },
+  { immediate: true },
+)
+watch(siteKey, (key) => {
+  try {
+    if (service.value) localStorage.setItem(SITE_KEY_PREFIX + service.value, key)
+  } catch {
+    /* private window */
+  }
+})
 const canRun = computed(() => running.value && !pending.value && code.value.trim() !== '')
 const dirty = computed(() => code.value !== lastSavedCode.value)
 const exitClass = computed(() => {
@@ -437,7 +466,8 @@ async function exportSessions() {
   link.href = url
   link.download = `${service.value}-sessions.json`
   link.click()
-  URL.revokeObjectURL(url)
+  // The desktop app saves downloads asynchronously; keep the blob alive until it has read it.
+  setTimeout(() => URL.revokeObjectURL(url), 60000)
 }
 
 async function importSessions(event) {
@@ -476,7 +506,11 @@ async function runCode() {
     const payload = await apiSend(
       'POST',
       `/api/php-controllers/${service.value}/run`,
-      { code: code.value, session_id: sessionId.value || undefined },
+      {
+        code: code.value,
+        session_id: sessionId.value || undefined,
+        site: siteOptions.value.some((option) => option.value && option.value === siteKey.value) ? siteKey.value : undefined,
+      },
       { timeout: 25000 },
     )
     result.value = payload.php_run || null
@@ -718,6 +752,20 @@ onUnmounted(() => {
         <div class="php-run-workbench" :class="{ 'is-expanded': expanded === 'workbench' }">
           <div v-if="expanded === 'workbench'" class="php-run-workbench-bar">
             <strong :title="sessionName">{{ sessionName }}</strong>
+            <span class="php-run-site">
+              <span id="php-run-site-label">{{ t('php_controller.run_site') }}</span>
+              <Select
+                v-model="siteKey"
+                aria-labelledby="php-run-site-label"
+                append-to="self"
+                :options="siteOptions"
+                option-label="label"
+                option-value="value"
+                size="small"
+                :disabled="pending"
+                :title="siteKey ? t('php_controller.run_site_hint') : undefined"
+              />
+            </span>
             <Button
               type="button"
               size="small"
@@ -769,6 +817,20 @@ onUnmounted(() => {
               @click="runCode"
             />
             <span class="php-run-hint">{{ t('php_controller.run_shortcut') }}</span>
+            <span class="php-run-site">
+              <span id="php-run-site-label">{{ t('php_controller.run_site') }}</span>
+              <Select
+                v-model="siteKey"
+                aria-labelledby="php-run-site-label"
+                append-to="self"
+                :options="siteOptions"
+                option-label="label"
+                option-value="value"
+                size="small"
+                :disabled="pending"
+                :title="siteKey ? t('php_controller.run_site_hint') : undefined"
+              />
+            </span>
             <span class="php-run-save-status" :class="{ 'is-dirty': dirty }">{{ savedLabel }}</span>
           </div>
           <div

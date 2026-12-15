@@ -15,6 +15,7 @@ const NginxView = () => import('../views/NginxView.vue')
 const ApacheView = () => import('../views/ApacheView.vue')
 const AccessView = () => import('../views/AccessView.vue')
 const DashboardView = () => import('../views/DashboardView.vue')
+const MailView = () => import('../views/MailView.vue')
 const ServicesView = () => import('../views/ServicesView.vue')
 const ComposeYamlView = () => import('../views/ComposeYamlView.vue')
 const PhpComposeYamlView = () => import('../views/PhpComposeYamlView.vue')
@@ -87,6 +88,12 @@ const router = createRouter({
       name: 'dashboard',
       component: DashboardView,
       meta: { titleKey: 'dashboard.title', manager: true },
+    },
+    {
+      path: '/mail',
+      name: 'mail',
+      component: MailView,
+      meta: { titleKey: 'mail.title', manager: true },
     },
     {
       path: '/web-access',

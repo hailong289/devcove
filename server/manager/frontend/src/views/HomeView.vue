@@ -185,7 +185,8 @@ async function exportConfig() {
     link.href = url
     link.download = `devcove-config-${new Date().toISOString().slice(0, 10)}.json`
     link.click()
-    URL.revokeObjectURL(url)
+    // The desktop app saves downloads asynchronously; keep the blob alive until it has read it.
+    setTimeout(() => URL.revokeObjectURL(url), 60000)
   } catch (error) {
     showToast('failure', translateApiError(error))
   }

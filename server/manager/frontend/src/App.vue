@@ -134,6 +134,14 @@ const navItems = computed(() => [
     active: route.name === 'dashboard',
   },
   {
+    label: t('nav.mail'),
+    group: 'monitor',
+    icon: 'pi-envelope',
+    route: '/mail',
+    tour: 'nav-mail',
+    active: route.name === 'mail',
+  },
+  {
     label: t('nav.php_versions'),
     group: 'infra',
     icon: 'pi-code',

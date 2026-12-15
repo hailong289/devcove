@@ -316,8 +316,7 @@ final class EnvConfig
                 $errors['remotes'] = ['key' => 'validation.remote_duplicate', 'parameters' => ['name' => $name]];
                 continue;
             }
-            // Scheme + host[:port] only: written verbatim into nginx, and proxy_pass with a variable keeps the request URI.
-            if (preg_match('#^https?://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d{1,5})?$#', $url) !== 1) {
+            if (!self::isProxyUrl($url)) {
                 $errors['remotes'] = ['key' => 'validation.remote_url', 'parameters' => ['name' => $name]];
                 continue;
             }
@@ -380,6 +379,12 @@ final class EnvConfig
     }
 
     /** Container path of the site's ENV_FILE; '' when it uses the default `.env`. */
+    /** Scheme + host[:port] only: written verbatim into nginx, and proxy_pass with a variable keeps the request URI. */
+    public static function isProxyUrl(string $url): bool
+    {
+        return preg_match('#^https?://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d{1,5})?$#', $url) === 1;
+    }
+
     public static function envFilePath(array $server): string
     {
         $name = (string) ($server['ENV_FILE'] ?? '');

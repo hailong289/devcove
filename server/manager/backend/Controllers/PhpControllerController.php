@@ -200,7 +200,8 @@ final class PhpControllerController extends Controller
         if (!is_string($code)) {
             throw new HttpException('php_controller.code_empty', 400);
         }
-        $result = (new PhpSnippetRunner())->run($service, $code);
+        $site = $request->json()['site'] ?? '';
+        $result = (new PhpSnippetRunner())->run($service, $code, is_string($site) ? $site : '');
         $sessionId = $request->json()['session_id'] ?? null;
         $scratch = (new PhpScratchPad())->write(
             $service,

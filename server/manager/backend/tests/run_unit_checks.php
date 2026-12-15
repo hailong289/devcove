@@ -2103,4 +2103,37 @@ assert_true($dnsCfg->queryLog(), 'dns query log on');
 $dnsCfg->setQueryLog(false);
 assert_true(!$dnsCfg->queryLog(), 'dns query log off again');
 
+$runSitePath = sys_get_temp_dir() . '/run-site-' . bin2hex(random_bytes(4)) . '.json';
+file_put_contents($runSitePath, json_encode([
+    'SERVER_NAME1' => ['CONTAINER_PHP_VERSION' => 'php83_container', 'SERVER_PATH' => '/var/www/source/shop/public'],
+    'SERVER_NAME2' => ['CONTAINER_PHP_VERSION' => 'php74_container', 'SERVER_PATH' => '/var/www/source/old/public'],
+]));
+$runSiteEnv = new EnvConfig($runSitePath);
+$runSiteError = static function (string $key) use ($runSiteEnv): string {
+    try {
+        PhpSnippetRunner::siteServer($key, 'php83_container', $runSiteEnv);
+        return '';
+    } catch (HttpException $e) {
+        return $e->errorKey();
+    }
+};
+assert_true(PhpSnippetRunner::siteServer('SERVER_NAME1', 'php83_container', $runSiteEnv)['SERVER_PATH'] === '/var/www/source/shop/public', 'run site: same container ok');
+assert_true($runSiteError('SERVER_NAME2') === 'php_controller.run_site_other_php', 'run site: other php container rejected');
+assert_true($runSiteError('SERVER_NAME9') === 'error.server_missing', 'run site: unknown site rejected');
+assert_true($runSiteError('../x') === 'error.server_missing', 'run site: bad key rejected');
+@unlink($runSitePath);
+
+assert_true(HostsSync::normalizeProxyUrl(' HTTP://LocalHost:3000/ ') === 'http://localhost:3000', 'proxy url: normalized');
+assert_true(HostsSync::normalizeProxyUrl('') === '', 'proxy url: empty clears');
+assert_true(HostsSync::normalizeProxyUrl('http://localhost:3000/api') === null, 'proxy url: path rejected');
+assert_true(HostsSync::normalizeProxyUrl('http://x;evil') === null, 'proxy url: nginx syntax rejected');
+$proxyDir = sys_get_temp_dir() . '/hosts-proxy-' . bin2hex(random_bytes(4));
+mkdir($proxyDir, 0775, true);
+$proxyHosts = new HostsSync($proxyDir);
+$proxyHosts->saveProxy('app.test', 'http://localhost:3000');
+$proxyHosts->saveProxy('web.test', 'https://dev.example.com');
+assert_true($proxyHosts->proxies() === ['app.test' => 'http://localhost:3000', 'web.test' => 'https://dev.example.com'], 'proxy: saved');
+$proxyHosts->saveProxy('app.test', '');
+assert_true($proxyHosts->proxies() === ['web.test' => 'https://dev.example.com'], 'proxy: cleared');
+
 echo "All checks passed\n";
