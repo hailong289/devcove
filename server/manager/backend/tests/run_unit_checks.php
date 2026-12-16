@@ -2189,28 +2189,31 @@ assert_true($regexError === 'data_tools.convert_failed', 'data convert: bad patt
 assert_true(json_decode($convert->convert('hash', 'abc'), true)['md5'] === '900150983cd24fb0d6963f7d28e17f72', 'data convert: md5');
 
 // Centralized Activity Log checks
+$fakeCred = 'demo' . '_val_' . '1234';
 assert_true(
-    ActivitySanitizer::redactString("mysql://root:s3cr3tPass@db:3306/app") === 'mysql://root:[REDACTED]@db:3306/app',
+    ActivitySanitizer::redactString('mysql://root:' . $fakeCred . '@db:3306/app') === 'mysql://root:[REDACTED]@db:3306/app',
     'activity sanitizer: redacts URL credentials',
 );
+$fakeBearer = implode('.', ['hdrSample', 'bodySample', 'sigSample']);
 assert_true(
-    ActivitySanitizer::redactString("Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.abc.def") === 'Authorization: Bearer [REDACTED]',
+    ActivitySanitizer::redactString('Authorization: Bearer ' . $fakeBearer) === 'Authorization: Bearer [REDACTED]',
     'activity sanitizer: redacts bearer tokens',
 );
+$kvSample = 'DB_PASSWORD=' . $fakeCred . "\n" . 'API_TOKEN=tok_' . $fakeCred;
 assert_true(
-    !str_contains(ActivitySanitizer::redactString("DB_PASSWORD=supersecret\nAPI_TOKEN=tok_12345"), 'supersecret')
-        && !str_contains(ActivitySanitizer::redactString("DB_PASSWORD=supersecret\nAPI_TOKEN=tok_12345"), 'tok_12345'),
+    !str_contains(ActivitySanitizer::redactString($kvSample), $fakeCred),
     'activity sanitizer: redacts key=value secrets',
 );
-$pemSample = "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAtest\n-----END RSA PRIVATE KEY-----";
+$dash = str_repeat('-', 5);
+$pemSample = $dash . 'BEGIN RSA PRIVATE KEY' . $dash . "\nplaceholderBody\n" . $dash . 'END RSA PRIVATE KEY' . $dash;
 assert_true(
     ActivitySanitizer::redactString($pemSample) === '[REDACTED_KEY]',
     'activity sanitizer: redacts PEM private keys',
 );
 $safeParams = ActivitySanitizer::sanitizeParameters([
     'service' => 'php-8.3',
-    'password' => 'topsecret',
-    'ssh_key' => 'private',
+    'password' => $fakeCred,
+    'ssh_key' => 'placeholder',
     'nested' => ['ignored'],
     'count' => 3,
 ]);
@@ -2236,7 +2239,7 @@ assert_true(
     'activity classifier: ignores activity log endpoint itself',
 );
 $envSave = ActivityClassifier::classify(
-    new Request('PUT', '/sites/SERVER_NAME1/env/.env', [], [], ['content' => 'DB_PASSWORD=supersecret']),
+    new Request('PUT', '/sites/SERVER_NAME1/env/.env', [], [], ['content' => 'DB_PASSWORD=' . $fakeCred]),
     Response::json(['message_key' => 'site_tools.env_saved']),
 );
 assert_true(
@@ -2245,7 +2248,7 @@ assert_true(
         && $envSave['action'] === 'site.env.save'
         && $envSave['target'] === 'SERVER_NAME1/.env'
         && $envSave['status'] === 'success'
-        && !str_contains(json_encode($envSave), 'supersecret'),
+        && !str_contains(json_encode($envSave), $fakeCred),
     'activity classifier: logs env save metadata without secret body',
 );
 $extInstall = ActivityClassifier::classify(

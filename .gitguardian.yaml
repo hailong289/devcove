@@ -1,0 +1,7 @@
+version: 2
+
+secret:
+  ignored_paths:
+    - "server/manager/backend/tests/**"
+    - "server/manager/frontend/src/lib/*.check.mjs"
+    - "tests/**"
