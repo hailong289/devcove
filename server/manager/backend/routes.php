@@ -133,6 +133,7 @@ return [
     ['GET', '/sites/(?P<key>SERVER_NAME\d+)/env/(?P<file>\.env(?:\.[A-Za-z0-9_-]+)*)', [SiteToolsController::class, 'envFile']],
     ['PUT', '/sites/(?P<key>SERVER_NAME\d+)/env/(?P<file>\.env(?:\.[A-Za-z0-9_-]+)*)', [SiteToolsController::class, 'updateEnvFile']],
     ['GET', '/docker/disk-usage', [SiteToolsController::class, 'diskUsage']],
+    ['POST', '/data-tools/convert', [SiteToolsController::class, 'convertData']],
     ['POST', '/docker/prune/(?P<target>images|build-cache)', [SiteToolsController::class, 'prune']],
     ['GET', '/sources/env-files', [SiteToolsController::class, 'envFileInfo']],
     ['GET', '/sources/logs', [SourceLogController::class, 'index']],

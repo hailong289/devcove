@@ -29,6 +29,11 @@ async function mountEditor() {
     import('monaco-editor/esm/vs/basic-languages/ini/ini.contribution'),
     import('monaco-editor/esm/vs/basic-languages/php/php.contribution'),
     import('monaco-editor/esm/vs/basic-languages/yaml/yaml.contribution'),
+    import('monaco-editor/esm/vs/basic-languages/xml/xml.contribution'),
+    import('monaco-editor/esm/vs/basic-languages/html/html.contribution'),
+    import('monaco-editor/esm/vs/basic-languages/typescript/typescript.contribution'),
+    import('monaco-editor/esm/vs/basic-languages/shell/shell.contribution'),
+    import('monaco-editor/esm/vs/language/json/monaco.contribution'),
   ])
   registerManagerMonacoThemes(monaco)
   editor = monaco.editor.create(host.value, {

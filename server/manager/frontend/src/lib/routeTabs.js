@@ -132,6 +132,7 @@ const ROUTE_ICONS = {
   'php-version-catalog': 'pi-download',
   'php-version-supervisor': 'pi-sitemap',
   'php-version-run': 'pi-play',
+  'data-tool': 'pi-objects-column',
   'php-version-logs': 'pi-align-left',
   'php-version-detail': 'pi-sliders-h',
 }
@@ -150,6 +151,9 @@ export function tabLabel(router, t, servers, fullPath) {
 
   if (target.name === 'php-version-detail' && cleanService) {
     return cleanService
+  }
+  if (target.name === 'data-tool' && target.params.tool) {
+    return t(`data_tools.tool.${target.params.tool}`)
   }
   if (target.name === 'php-version-run' && service) {
     const title = target.meta?.titleKey ? t(target.meta.titleKey) : 'Run PHP'

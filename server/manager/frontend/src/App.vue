@@ -64,6 +64,31 @@ const localeOptions = [
   { label: 'EN', value: 'en' },
 ]
 
+// Sidebar "Run PHP" opens the last PHP version run here while it runs, else the first running one.
+const PHP_RUN_LAST_KEY = 'php-run-last'
+const lastPhpRun = ref('')
+try {
+  lastPhpRun.value = localStorage.getItem(PHP_RUN_LAST_KEY) || ''
+} catch (_) {}
+watch(
+  () => (route.name === 'php-version-run' ? String(route.params.service || '') : ''),
+  (service) => {
+    if (!service) return
+    lastPhpRun.value = service
+    try {
+      localStorage.setItem(PHP_RUN_LAST_KEY, service)
+    } catch (_) {}
+  },
+  { immediate: true },
+)
+const phpRunService = computed(() => {
+  const ids = Object.keys(data.php_controllers?.targets || {})
+  const isRunning = (id) => data.php_controllers.statuses?.[id]?.state === 'running'
+  const last = ids.includes(lastPhpRun.value) ? lastPhpRun.value : ''
+  if (last && isRunning(last)) return last
+  return ids.find(isRunning) || last || ids[0] || ''
+})
+
 const navItems = computed(() => [
   {
     label: t('nav.home'),
@@ -125,6 +150,26 @@ const navItems = computed(() => [
     tour: 'nav-logs',
     active: route.name === 'logs',
   },
+  ...(phpRunService.value
+    ? [
+        {
+          label: t('php_controller.run_page_title'),
+          group: 'sites',
+          icon: 'pi-play',
+          route: `/php-versions/${phpRunService.value}/run`,
+          tour: 'nav-php-run',
+          active: route.name === 'php-version-run',
+        },
+      ]
+    : []),
+  {
+    label: t('nav.data_tools'),
+    group: 'sites',
+    icon: 'pi-objects-column',
+    route: '/tools',
+    tour: 'nav-data-tools',
+    active: route.name === 'data-tool',
+  },
   {
     label: t('nav.dashboard'),
     group: 'monitor',
@@ -152,7 +197,6 @@ const navItems = computed(() => [
       route.name === 'php-version-detail' ||
       route.name === 'php-version-catalog' ||
       route.name === 'php-version-supervisor' ||
-      route.name === 'php-version-run' ||
       route.name === 'php-version-logs' ||
       route.name === 'php-compose-yaml' ||
       route.name === 'php-composer',

@@ -20,6 +20,7 @@ use Manager\Support\DockerExec;
 use Manager\Support\DockerLiveState;
 use Manager\Models\ComposerLibrary;
 use Manager\Models\ContainerStats;
+use Manager\Models\DataConvert;
 use Manager\Models\EnvConfig;
 use Manager\Models\HostsSync;
 use Manager\Models\ComposeFileParser;
@@ -2135,5 +2136,46 @@ $proxyHosts->saveProxy('web.test', 'https://dev.example.com');
 assert_true($proxyHosts->proxies() === ['app.test' => 'http://localhost:3000', 'web.test' => 'https://dev.example.com'], 'proxy: saved');
 $proxyHosts->saveProxy('app.test', '');
 assert_true($proxyHosts->proxies() === ['web.test' => 'https://dev.example.com'], 'proxy: cleared');
+
+$convert = new DataConvert();
+$convertError = static function (string $op, string $input) use ($convert): string {
+    try {
+        $convert->convert($op, $input);
+        return '';
+    } catch (HttpException $e) {
+        return $e->errorKey();
+    }
+};
+assert_true($convert->convert('json-php', '{"id":12345678901234567890,"tags":["a","b"],"ok":true,"n":null,"f":1.5}') === "[\n    'id' => '12345678901234567890',\n    'tags' => [\n        'a',\n        'b',\n    ],\n    'ok' => true,\n    'n' => null,\n    'f' => 1.5,\n]", 'data convert: json to php');
+assert_true($convert->convert('php-json', "['id' => 12345678901234567890, 'list' => [1, -2, 0x1F, .5,], \"q\\\"x\\n\" => TRUE, 'n' => null]") === '{"id":12345678901234567890,"list":[1,-2,31,0.5],"q\\"x\\n":true,"n":null}', 'data convert: php to json keeps big ints');
+assert_true($convert->convert('php-json', "return array(5 => 'a', 'b');") === '{"5":"a","6":"b"}', 'data convert: php implicit keys follow max int key');
+assert_true($convert->convert('php-json', "\$data = ['x', 'y', /* c */ 'z'];") === '["x","y","z"]', 'data convert: php list with comment');
+assert_true($convert->convert('php-json', "['a' => 1, 'a' => 2]") === '{"a":2}', 'data convert: php duplicate key last wins');
+assert_true($convertError('php-json', "['a' => strtoupper('x')]") === 'data_tools.convert_failed', 'data convert: function call rejected');
+assert_true($convertError('php-json', '["$x"]') === 'data_tools.convert_failed', 'data convert: interpolation rejected');
+assert_true($convert->convert('json-serialize', '{"a":[1,"x"]}') === 'a:1:{s:1:"a";a:2:{i:0;i:1;i:1;s:1:"x";}}', 'data convert: json to serialize');
+assert_true($convert->convert('serialize-json', 'a:1:{s:1:"a";a:2:{i:0;i:1;i:1;s:1:"x";}}') === "{\n    \"a\": [\n        1,\n        \"x\"\n    ]\n}", 'data convert: serialize to json');
+assert_true(str_contains($convert->convert('serialize-json', 'O:8:"App\\User":1:{s:4:"name";s:2:"An";}'), '"__class": "App\\\\User"'), 'data convert: object becomes tagged array, not instantiated');
+assert_true($convertError('serialize-json', 'a:1:{broken') === 'data_tools.convert_failed', 'data convert: bad serialize rejected');
+assert_true($convert->convert('serialize-json', 'b:0;') === 'false', 'data convert: serialized false ok');
+assert_true($convertError('nope', '') === 'data_tools.unknown_op', 'data convert: unknown op rejected');
+$xsd = '<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="total" type="xs:integer"/></xs:schema>';
+assert_true(json_decode($convert->convert('xml-xsd', '<total>45000</total>', $xsd), true)['valid'] === true, 'data convert: xsd valid');
+$xsdBad = json_decode($convert->convert('xml-xsd', '<total>abc</total>', $xsd), true);
+assert_true($xsdBad['valid'] === false && $xsdBad['errors'][0]['line'] === 1, 'data convert: xsd errors with line');
+assert_true($convertError('xml-xsd', '<total>', $xsd) === 'data_tools.convert_failed', 'data convert: broken xml rejected');
+$xxe = '<!DOCTYPE t [<!ENTITY x SYSTEM "file:///etc/passwd">]><total>&x;</total>';
+assert_true(!str_contains($convert->convert('xml-xsd', $xxe, $xsd), 'root:'), 'data convert: xsd does not expand external entities');
+$regex = json_decode($convert->convert('regex', 'SP01=45000, SP02=9', json_encode(['pattern' => '/(?<sku>SP\d+)=(\d+)(x)?/'])), true);
+assert_true($regex['count'] === 2 && $regex['matches'][1] === ['match' => 'SP02=9', 'offset' => 12, 'groups' => ['sku' => 'SP02', 1 => 'SP02', 2 => '9', 3 => null]], 'data convert: regex match with named groups');
+assert_true(json_decode($convert->convert('regex', 'a1b22', json_encode(['pattern' => '/\d+/', 'mode' => 'replace', 'replacement' => '[$0]'])), true) === ['count' => 2, 'output' => 'a[1]b[22]'], 'data convert: regex replace');
+try {
+    $convert->convert('regex', 'x', json_encode(['pattern' => '/(/']));
+    $regexError = '';
+} catch (HttpException $e) {
+    $regexError = $e->errorKey();
+}
+assert_true($regexError === 'data_tools.convert_failed', 'data convert: bad pattern becomes an error, not a warning');
+assert_true(json_decode($convert->convert('hash', 'abc'), true)['md5'] === '900150983cd24fb0d6963f7d28e17f72', 'data convert: md5');
 
 echo "All checks passed\n";

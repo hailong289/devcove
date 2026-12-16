@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import HomeView from '../views/HomeView.vue'
 import { apiGet, setCsrfToken } from '../api'
 import { applySessionPayload, authState } from '../lib/authState'
+import { DATA_TOOLS, DATA_TOOLS_LAST_KEY } from '../lib/dataTools'
 
 // Home is the landing page; every other view loads on first visit.
 const CronView = () => import('../views/CronView.vue')
@@ -25,6 +26,7 @@ const SourceLogsView = () => import('../views/SourceLogsView.vue')
 const SupervisorView = () => import('../views/SupervisorView.vue')
 const TerminalView = () => import('../views/TerminalView.vue')
 const SiteEnvView = () => import('../views/SiteEnvView.vue')
+const DataToolsView = () => import('../views/DataToolsView.vue')
 
 const BASE = '/server-manage/'
 
@@ -178,6 +180,22 @@ const router = createRouter({
       name: 'php-version-detail',
       component: PhpVersionDetailView,
       meta: { titleKey: 'nav.php_versions', manager: true },
+    },
+    {
+      path: '/tools',
+      redirect: () => {
+        let last = ''
+        try {
+          last = localStorage.getItem(DATA_TOOLS_LAST_KEY) || ''
+        } catch (_) {}
+        return `/tools/${DATA_TOOLS.some((item) => item.id === last) ? last : DATA_TOOLS[0].id}`
+      },
+    },
+    {
+      path: '/tools/:tool',
+      name: 'data-tool',
+      component: DataToolsView,
+      meta: { titleKey: 'nav.data_tools', manager: true },
     },
     {
       path: '/supervisor',

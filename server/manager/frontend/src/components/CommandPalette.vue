@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import Dialog from 'primevue/dialog'
 import { useManager } from '../composables/useManager'
 import { filterPalette } from '../lib/paletteSearch'
+import { DATA_TOOLS } from '../lib/dataTools'
 
 const props = defineProps({
   // Sidebar entries from App.vue ({ label, icon, route }).
@@ -51,6 +52,22 @@ const entries = computed(() => {
       hint: t('nav.php_versions'),
       icon: 'pi-code',
       to: { name: 'php-version-detail', params: { service } },
+    })
+    out.push({
+      id: `php-run:${service}`,
+      label: target.label || service,
+      hint: t('php_controller.run_page_title'),
+      icon: 'pi-play',
+      to: { name: 'php-version-run', params: { service } },
+    })
+  }
+  for (const tool of DATA_TOOLS) {
+    out.push({
+      id: `tool:${tool.id}`,
+      label: t(`data_tools.tool.${tool.id}`),
+      hint: t('nav.data_tools'),
+      icon: tool.icon,
+      to: { name: 'data-tool', params: { tool: tool.id } },
     })
   }
   for (const [service, target] of Object.entries(data.infra_services?.targets || {})) {
