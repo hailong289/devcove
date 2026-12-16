@@ -10,6 +10,7 @@ use Manager\Http\Request;
 use Manager\Http\Response;
 use Manager\Models\ComposerLibrary;
 use Manager\Models\PhpDetails;
+use Manager\Models\PhpExtensionBuildConfig;
 use Manager\Models\PhpExtensionCatalog;
 use Manager\Models\PhpIniEditor;
 use Manager\Models\PhpRuntime;
@@ -421,6 +422,35 @@ final class PhpControllerController extends Controller
         return Response::json($parsed + [
             'extension_installed' => $current['extension_installed'],
             'reload' => $reloaded ? 'ok' : 'failed',
+        ]);
+    }
+
+    public function previewBuildExtensions(Request $request, array $params = []): Response
+    {
+        $service = (string) ($params['service'] ?? '');
+        $extensions = $request->json()['extensions'] ?? null;
+        if (!is_array($extensions)) {
+            throw new HttpException('php_controller.invalid_extension', 400);
+        }
+        $plan = (new PhpExtensionBuildConfig())->preview($service, array_values($extensions));
+
+        return Response::json(['preview' => $plan]);
+    }
+
+    public function saveBuildExtensions(Request $request, array $params = []): Response
+    {
+        $service = (string) ($params['service'] ?? '');
+        $extensions = $request->json()['extensions'] ?? null;
+        if (!is_array($extensions)) {
+            throw new HttpException('php_controller.invalid_extension', 400);
+        }
+        $plan = (new PhpExtensionBuildConfig())->save($service, array_values($extensions));
+
+        return Response::json([
+            'saved' => $plan,
+            'message_key' => 'php_controller.build_ext_saved',
+            'message_parameters' => ['dockerfile' => $plan['dockerfile']],
+            'details' => (new PhpDetails())->forService($service),
         ]);
     }
 

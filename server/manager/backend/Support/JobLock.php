@@ -137,5 +137,8 @@ final class JobLock
         } elseif (!is_file($statusPath)) {
             AtomicFile::write($statusPath, json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n");
         }
+        if ($requestId !== '') {
+            ActivityLog::completeSafe($requestId, 'failed', 'php_controller.action_failed');
+        }
     }
 }

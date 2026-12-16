@@ -124,6 +124,11 @@ export function resolveTab(router, to) {
 
 /** Route name to PrimeIcons class mapping for sub-page tabs. */
 const ROUTE_ICONS = {
+  activity: 'pi-history',
+  'config-history': 'pi-undo',
+  doctor: 'pi-shield',
+  workspaces: 'pi-th-large',
+  'project-wizard': 'pi-sparkles',
   terminal: 'pi-terminal',
   'compose-yaml': 'pi-file-edit',
   'compose-file-logs': 'pi-align-left',

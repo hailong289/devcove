@@ -85,6 +85,8 @@ final class PhpDetails
                 $modulesInfo['modules'],
                 $running,
             ),
+            'build_extensions' => (new PhpExtensionBuildConfig($this->runtime->projectRoot()))
+                ->stateFor($service, $modulesInfo['modules']),
         ];
     }
 }

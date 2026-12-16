@@ -3,8 +3,11 @@
 declare(strict_types=1);
 
 use Manager\Controllers\AccessController;
+use Manager\Controllers\ActivityLogController;
 use Manager\Controllers\ApacheController;
 use Manager\Controllers\BootstrapController;
+use Manager\Controllers\ConfigHistoryController;
+use Manager\Controllers\DoctorController;
 use Manager\Controllers\DockerConnectionController;
 use Manager\Controllers\CronController;
 use Manager\Controllers\DnsController;
@@ -16,6 +19,7 @@ use Manager\Controllers\MailController;
 use Manager\Controllers\InfraController;
 use Manager\Controllers\NginxController;
 use Manager\Controllers\PhpControllerController;
+use Manager\Controllers\ProjectWizardController;
 use Manager\Controllers\ServerController;
 use Manager\Controllers\SourceLogController;
 use Manager\Controllers\SessionController;
@@ -24,6 +28,7 @@ use Manager\Controllers\StatusController;
 use Manager\Controllers\SupervisorController;
 use Manager\Controllers\TerminalController;
 use Manager\Controllers\TunnelController;
+use Manager\Controllers\WorkspaceController;
 
 return [
     ['GET', '/session', [SessionController::class, 'show']],
@@ -128,6 +133,8 @@ return [
     ['POST', '/php-controllers/(?P<service>php-[0-9.]+(?:-alpine|-trixie)?)/extensions/(?P<name>[a-z0-9_]+)/uninstall', [PhpControllerController::class, 'uninstallExtension']],
     ['POST', '/php-controllers/(?P<service>php-[0-9.]+(?:-alpine|-trixie)?)/extensions/(?P<name>[a-z0-9_]+)/enable', [PhpControllerController::class, 'enableExtension']],
     ['POST', '/php-controllers/(?P<service>php-[0-9.]+(?:-alpine|-trixie)?)/extensions/(?P<name>[a-z0-9_]+)/disable', [PhpControllerController::class, 'disableExtension']],
+    ['POST', '/php-controllers/(?P<service>php-[0-9.]+(?:-alpine|-trixie)?)/build-extensions/preview', [PhpControllerController::class, 'previewBuildExtensions']],
+    ['PUT', '/php-controllers/(?P<service>php-[0-9.]+(?:-alpine|-trixie)?)/build-extensions', [PhpControllerController::class, 'saveBuildExtensions']],
     ['GET', '/sites/(?P<key>SERVER_NAME\d+)/artisan', [SiteToolsController::class, 'artisan']],
     ['GET', '/sites/(?P<key>SERVER_NAME\d+)/env', [SiteToolsController::class, 'envFiles']],
     ['GET', '/sites/(?P<key>SERVER_NAME\d+)/env/(?P<file>\.env(?:\.[A-Za-z0-9_-]+)*)', [SiteToolsController::class, 'envFile']],
@@ -148,6 +155,23 @@ return [
     ['GET', '/health/ports', [HealthController::class, 'ports']],
     ['GET', '/health/containers', [HealthController::class, 'containers']],
     ['GET', '/health/history', [HealthController::class, 'history']],
+    ['GET', '/activity-logs', [ActivityLogController::class, 'index']],
+    ['GET', '/activity-logs/(?P<id>[a-f0-9]{12,32})', [ActivityLogController::class, 'show']],
+    ['DELETE', '/activity-logs', [ActivityLogController::class, 'clear']],
+    ['GET', '/config-history', [ConfigHistoryController::class, 'index']],
+    ['GET', '/config-history/diff', [ConfigHistoryController::class, 'diff']],
+    ['POST', '/config-history/restore', [ConfigHistoryController::class, 'restore']],
+    ['GET', '/doctor', [DoctorController::class, 'show']],
+    ['GET', '/doctor/export', [DoctorController::class, 'export']],
+    ['GET', '/workspaces', [WorkspaceController::class, 'index']],
+    ['POST', '/workspaces', [WorkspaceController::class, 'store']],
+    ['PUT', '/workspaces/(?P<id>ws_[a-f0-9]{12})', [WorkspaceController::class, 'update']],
+    ['DELETE', '/workspaces/(?P<id>ws_[a-f0-9]{12})', [WorkspaceController::class, 'destroy']],
+    ['POST', '/workspaces/(?P<id>ws_[a-f0-9]{12})/(?P<action>start|stop)', [WorkspaceController::class, 'action']],
+    ['GET', '/project-wizard/presets', [ProjectWizardController::class, 'presets']],
+    ['POST', '/project-wizard/plan', [ProjectWizardController::class, 'plan']],
+    ['POST', '/project-wizard/apply', [ProjectWizardController::class, 'apply']],
+    ['POST', '/project-wizard/cleanup', [ProjectWizardController::class, 'cleanup']],
     ['POST', '/ssl/trust', [SslTrustController::class, 'store']],
     ['GET', '/ssl/trust', [SslTrustController::class, 'show']],
     ['GET', '/crons/(?P<service>supervisor(?:-[0-9.]+(?:-alpine|-trixie)?))', [CronController::class, 'index']],

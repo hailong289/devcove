@@ -15,7 +15,17 @@ spl_autoload_register(static function (string $class): void {
 });
 
 use Manager\Http\HttpException;
+use Manager\Http\Request;
+use Manager\Http\Response;
 use Manager\Models\DockerConnection;
+use Manager\Models\DoctorReport;
+use Manager\Models\PhpExtensionBuildConfig;
+use Manager\Models\ProjectWizard;
+use Manager\Models\WorkspaceStore;
+use Manager\Support\ActivityClassifier;
+use Manager\Support\ActivityLog;
+use Manager\Support\ActivitySanitizer;
+use Manager\Support\ConfigHistory;
 use Manager\Support\DockerExec;
 use Manager\Support\DockerLiveState;
 use Manager\Models\ComposerLibrary;
@@ -2177,5 +2187,440 @@ try {
 }
 assert_true($regexError === 'data_tools.convert_failed', 'data convert: bad pattern becomes an error, not a warning');
 assert_true(json_decode($convert->convert('hash', 'abc'), true)['md5'] === '900150983cd24fb0d6963f7d28e17f72', 'data convert: md5');
+
+// Centralized Activity Log checks
+assert_true(
+    ActivitySanitizer::redactString("mysql://root:s3cr3tPass@db:3306/app") === 'mysql://root:[REDACTED]@db:3306/app',
+    'activity sanitizer: redacts URL credentials',
+);
+assert_true(
+    ActivitySanitizer::redactString("Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.abc.def") === 'Authorization: Bearer [REDACTED]',
+    'activity sanitizer: redacts bearer tokens',
+);
+assert_true(
+    !str_contains(ActivitySanitizer::redactString("DB_PASSWORD=supersecret\nAPI_TOKEN=tok_12345"), 'supersecret')
+        && !str_contains(ActivitySanitizer::redactString("DB_PASSWORD=supersecret\nAPI_TOKEN=tok_12345"), 'tok_12345'),
+    'activity sanitizer: redacts key=value secrets',
+);
+$pemSample = "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEAtest\n-----END RSA PRIVATE KEY-----";
+assert_true(
+    ActivitySanitizer::redactString($pemSample) === '[REDACTED_KEY]',
+    'activity sanitizer: redacts PEM private keys',
+);
+$safeParams = ActivitySanitizer::sanitizeParameters([
+    'service' => 'php-8.3',
+    'password' => 'topsecret',
+    'ssh_key' => 'private',
+    'nested' => ['ignored'],
+    'count' => 3,
+]);
+assert_true(
+    $safeParams === ['service' => 'php-8.3', 'password' => '[REDACTED]', 'ssh_key' => '[REDACTED]', 'count' => 3],
+    'activity sanitizer: keeps safe scalars and masks sensitive keys',
+);
+
+assert_true(
+    ActivityClassifier::classify(new Request('GET', '/servers', [], [], []), Response::json([])) === null,
+    'activity classifier: ignores GET requests',
+);
+assert_true(
+    ActivityClassifier::classify(new Request('POST', '/terminal/sessions/abcdef0123456789/input', [], [], []), Response::json([])) === null,
+    'activity classifier: ignores terminal input',
+);
+assert_true(
+    ActivityClassifier::classify(new Request('PUT', '/php-controllers/php-8.3/scratch', [], [], []), Response::json([])) === null,
+    'activity classifier: ignores scratch autosave',
+);
+assert_true(
+    ActivityClassifier::classify(new Request('DELETE', '/activity-logs', [], [], []), Response::json([])) === null,
+    'activity classifier: ignores activity log endpoint itself',
+);
+$envSave = ActivityClassifier::classify(
+    new Request('PUT', '/sites/SERVER_NAME1/env/.env', [], [], ['content' => 'DB_PASSWORD=supersecret']),
+    Response::json(['message_key' => 'site_tools.env_saved']),
+);
+assert_true(
+    is_array($envSave)
+        && $envSave['category'] === 'config'
+        && $envSave['action'] === 'site.env.save'
+        && $envSave['target'] === 'SERVER_NAME1/.env'
+        && $envSave['status'] === 'success'
+        && !str_contains(json_encode($envSave), 'supersecret'),
+    'activity classifier: logs env save metadata without secret body',
+);
+$extInstall = ActivityClassifier::classify(
+    new Request('POST', '/php-controllers/php-8.3/extensions/redis/install', [], [], []),
+    Response::json(['request_id' => 'reqext0011223344', 'message_key' => 'php_controller.action_requested']),
+);
+assert_true(
+    is_array($extInstall)
+        && $extInstall['category'] === 'extension'
+        && $extInstall['action'] === 'extension.install'
+        && $extInstall['target'] === 'php-8.3:redis'
+        && $extInstall['status'] === 'running'
+        && $extInstall['request_id'] === 'reqext0011223344'
+        && ($extInstall['action_log_ref']['slot'] ?? '') === 'extension_install_log',
+    'activity classifier: marks async extension install running with action_log_ref',
+);
+$failedReq = ActivityClassifier::classify(
+    new Request('POST', '/servers', [], [], ['domain_name' => 'bad.test']),
+    Response::error('validation.failed', 422),
+);
+assert_true(
+    is_array($failedReq) && $failedReq['status'] === 'failed' && $failedReq['http_status'] === 422 && $failedReq['message_key'] === 'validation.failed',
+    'activity classifier: records failed responses with error key',
+);
+
+$actTmp = sys_get_temp_dir() . '/devcove-act-test-' . bin2hex(random_bytes(4));
+$actCtrl = $actTmp . '/ctrl';
+mkdir($actCtrl . '/status', 0775, true);
+$actLog = new ActivityLog($actTmp, $actCtrl);
+
+// Job record followed by HTTP response with same request_id merges cleanly into one entry.
+$actLog->record([
+    'category' => 'extension',
+    'action' => 'extension.install',
+    'target' => 'php-8.3:redis',
+    'status' => 'running',
+    'request_id' => 'reqmerge11223344',
+    'method' => 'JOB',
+    'path' => '/php-controllers/php-8.3/extensions/redis/install',
+    'message_key' => 'php_controller.processing',
+    'action_log_ref' => ['kind' => 'php', 'key' => 'php-8.3', 'slot' => 'extension_install_log'],
+]);
+$actLog->record([
+    'category' => 'extension',
+    'action' => 'extension.install',
+    'target' => 'php-8.3:redis',
+    'status' => 'running',
+    'request_id' => 'reqmerge11223344',
+    'method' => 'POST',
+    'path' => '/php-controllers/php-8.3/extensions/redis/install',
+    'http_status' => 200,
+    'message_key' => 'php_controller.action_requested',
+]);
+$actLog->record([
+    'category' => 'config',
+    'action' => 'site.update',
+    'target' => 'app.test',
+    'status' => 'success',
+    'request_id' => 'reqsite00001111',
+    'method' => 'PUT',
+    'path' => '/servers/SERVER_NAME1',
+    'http_status' => 200,
+    'message_key' => 'flash.updated',
+]);
+$listAll = $actLog->list();
+assert_true(
+    $listAll['stored_total'] === 2 && $listAll['counts']['running'] === 1 && $listAll['counts']['success'] === 1,
+    'activity log: deduplicates by request_id and computes status counts',
+);
+
+// Reconcile running entry from existing php-controller status file + hydrate redacted action log.
+file_put_contents($actCtrl . '/status/php-8.3.json', json_encode([
+    'service' => 'php-8.3',
+    'state' => 'running',
+    'message_key' => 'php_controller.action_success',
+    'request_id' => 'reqmerge11223344',
+    'updated_at' => gmdate('Y-m-d\TH:i:s\Z'),
+]) . "\n");
+file_put_contents($actCtrl . '/status/php-8.3.last-install.log', "Installing redis...\nMYSQL_PASSWORD=leakme\nDone\n");
+
+$reconciled = $actLog->list(['category' => 'extension']);
+assert_true(
+    count($reconciled['entries']) === 1
+        && $reconciled['entries'][0]['status'] === 'success'
+        && $reconciled['entries'][0]['method'] === 'POST',
+    'activity log: reconciles running background entry from php-controller status file',
+);
+$detail = $actLog->detail($reconciled['entries'][0]['id']);
+assert_true(
+    is_array($detail)
+        && is_array($detail['action_log'])
+        && str_contains($detail['action_log']['content'], 'Installing redis...')
+        && !str_contains($detail['action_log']['content'], 'leakme'),
+    'activity log: hydrates linked action log on demand and redacts secrets',
+);
+
+$searchHit = $actLog->list(['q' => 'app.test']);
+assert_true(count($searchHit['entries']) === 1 && $searchHit['entries'][0]['action'] === 'site.update', 'activity log: search filter matches target');
+
+// Retention cap
+for ($i = 0; $i < ActivityLog::MAX_ENTRIES + 15; $i++) {
+    $actLog->record([
+        'category' => 'container',
+        'action' => 'container.restart',
+        'target' => 'php-8.3',
+        'status' => 'success',
+        'request_id' => 'cap' . str_pad((string) $i, 8, '0', STR_PAD_LEFT),
+        'method' => 'POST',
+        'path' => '/php-controllers/php-8.3/restart',
+    ]);
+}
+$capped = $actLog->list();
+assert_true($capped['stored_total'] === ActivityLog::MAX_ENTRIES, 'activity log: enforces MAX_ENTRIES retention cap');
+assert_true($actLog->clear() === ActivityLog::MAX_ENTRIES && $actLog->list()['stored_total'] === 0, 'activity log: clear removes stored entries');
+
+foreach (glob($actCtrl . '/status/*') ?: [] as $f) {
+    @unlink($f);
+}
+@rmdir($actCtrl . '/status');
+@rmdir($actCtrl);
+foreach (glob($actTmp . '/*') ?: [] as $f) {
+    @unlink($f);
+}
+@rmdir($actTmp);
+
+// Roadmap Full Suite checks: ConfigHistory, DoctorReport, PhpExtensionBuildConfig, WorkspaceStore, ProjectWizard
+$rmTmp = sys_get_temp_dir() . '/devcove-roadmap-' . bin2hex(random_bytes(4));
+mkdir($rmTmp . '/runtime', 0775, true);
+mkdir($rmTmp . '/project/configs/php8.3', 0775, true);
+mkdir($rmTmp . '/project/compose', 0775, true);
+mkdir($rmTmp . '/project/docker_files', 0775, true);
+mkdir($rmTmp . '/project/nginx/templates', 0775, true);
+mkdir($rmTmp . '/project/server/source', 0775, true);
+mkdir($rmTmp . '/project/configs/supervisor.d/php8.3', 0775, true);
+file_put_contents($rmTmp . '/project/env.json', "{}\n");
+file_put_contents(
+    $rmTmp . '/project/compose/php-8.3.yml',
+    "services:\n  php-8.3:\n    build:\n      context: ./docker_files\n      dockerfile: php8.3.Dockerfile\n    container_name: php8.3_container\n",
+);
+file_put_contents(
+    $rmTmp . '/project/docker_files/php8.3.Dockerfile',
+    "FROM php:8.3-fpm-alpine\n# user custom comment\nRUN echo custom\nEXPOSE 9000\nCMD [\"php-fpm\"]\n",
+);
+
+// 1. ConfigHistory: snapshot, external edit detection, secret redaction in diff, validation, rollback & concurrency guard
+$iniPath = $rmTmp . '/project/configs/php8.3/php.ini';
+$iniV1 = "memory_limit = 256M\n";
+$iniV2 = "memory_limit = 512M\n";
+file_put_contents($iniPath, $iniV2);
+$cfgHist = new ConfigHistory($rmTmp . '/runtime', $rmTmp . '/project', $rmTmp . '/project/env.json');
+$snap = $cfgHist->snapshotBeforeSave('php_ini', 'configs/php8.3/php.ini', $iniV1, $iniV2, 'save');
+assert_true(is_array($snap) && $snap['id'] !== '', 'config history: records snapshot before save');
+$histList = $cfgHist->list('php_ini');
+assert_true(count($histList['targets']) === 1 && $histList['targets'][0]['external_modified'] === false, 'config history: tracks file cleanly');
+
+// Simulate external modification outside Manager
+file_put_contents($iniPath, "memory_limit = 1024M\n");
+$histListExt = $cfgHist->list('php_ini');
+assert_true($histListExt['targets'][0]['external_modified'] === true, 'config history: detects external edit outside Manager');
+
+$diffRes = $cfgHist->diff('php_ini:configs/php8.3/php.ini', $snap['id']);
+assert_true($diffRes['valid'] === true && str_contains($diffRes['snapshot_content'], '256M') && str_contains($diffRes['current_content'], '1024M'), 'config history: diff compares snapshot vs current');
+
+// Concurrent hash mismatch rejected
+try {
+    $cfgHist->restore('php_ini:configs/php8.3/php.ini', $snap['id'], false, 'wronghash');
+    assert_true(false, 'config history: rejects concurrent hash mismatch');
+} catch (HttpException $e) {
+    assert_true($e->errorKey() === 'config_history.concurrent_change', 'config history: rejects concurrent hash mismatch');
+}
+
+// Valid restore writes snapshot back and keeps pre_rollback snapshot
+$restored = $cfgHist->restore('php_ini:configs/php8.3/php.ini', $snap['id'], false, $diffRes['current_hash']);
+assert_true($restored['applied'] === false && file_get_contents($iniPath) === $iniV1, 'config history: restores valid snapshot without auto-restart');
+assert_true(count($cfgHist->list('php_ini')['targets'][0]['revisions']) === 2, 'config history: preserves pre_rollback snapshot');
+
+// Invalid nginx snapshot rejected before replacing working file
+assert_true($cfgHist->validateContent('nginx', 'nginx/templates/a.template', "server {\n  listen 80;\n") !== null, 'config history: rejects unbalanced nginx braces');
+assert_true($cfgHist->validateContent('sites', 'env.json', '{broken json') !== null, 'config history: rejects invalid env.json');
+
+// 2. DoctorReport: root-cause chain + redacted report export
+$diag502 = DoctorReport::diagnoseSite([
+    'source_exists' => true,
+    'docroot_exists' => true,
+    'web_running' => true,
+    'web_config_ok' => true,
+    'php_running' => false,
+    'php_fpm_reachable' => null,
+    'dns_state' => 'synced',
+    'http_status' => 502,
+    'http_state' => 'down',
+    'web_server' => 'nginx',
+    'php_service' => 'php-8.3',
+    'domain' => 'shop.test',
+]);
+assert_true(
+    $diag502['diagnosis_key'] === 'doctor.cause_502_php_stopped' && ($diag502['remedy']['type'] ?? '') === 'start_php',
+    'doctor: identifies 502 caused by stopped PHP container and recommends start_php',
+);
+$diagMissingDoc = DoctorReport::diagnoseSite([
+    'source_exists' => true,
+    'docroot_exists' => false,
+    'web_running' => true,
+    'web_config_ok' => true,
+    'php_running' => true,
+    'php_fpm_reachable' => true,
+    'dns_state' => 'synced',
+    'http_status' => 404,
+    'http_state' => 'down',
+    'web_server' => 'nginx',
+    'php_service' => 'php-8.3',
+    'domain' => 'shop.test',
+]);
+assert_true($diagMissingDoc['diagnosis_key'] === 'doctor.cause_docroot_missing', 'doctor: distinguishes missing document root');
+
+file_put_contents($rmTmp . '/project/env.json', json_encode([
+    'SERVER_NAME1' => [
+        'APP_NAME' => 'shop',
+        'DOMAIN_NAME' => 'shop.test',
+        'SERVER_PATH' => '/var/www/source/shop/public',
+        'CONTAINER_PHP_VERSION' => 'php8.3_container',
+    ],
+]) . "\n");
+$doctor = new DoctorReport(
+    $rmTmp . '/project',
+    $rmTmp . '/runtime',
+    $rmTmp . '/project/env.json',
+    static fn (string $h, int $p, float $t): array => ['ok' => false, 'ms' => 12, 'error' => 'MYSQL_PASSWORD=secret_xyz refused'],
+    static fn (string $d, ?string $u): array => ['status' => 502, 'ms' => 4, 'state' => 'down'],
+    static fn (string $c): string => $c === 'nginx_container' || $c === 'mysql_container' ? 'running' : 'stopped',
+);
+$exported = $doctor->exportRedacted();
+assert_true(
+    $exported['redacted'] === true
+        && count($exported['sites']) === 1
+        && !str_contains(json_encode($exported), 'secret_xyz'),
+    'doctor: exports redacted diagnostic report with site chain',
+);
+
+// 3. PhpExtensionBuildConfig: preserves user Dockerfile lines, rejects incompatible extensions, persists managed block
+$extBuild = new PhpExtensionBuildConfig($rmTmp . '/project');
+$incompatPreview = $extBuild->preview('php-8.3', ['mcrypt']);
+assert_true($incompatPreview['valid'] === false && isset($incompatPreview['errors']['mcrypt']), 'build ext: rejects removed mcrypt extension');
+$opcache85 = PhpExtensionBuildConfig::incompatibilityReason('php-8.5', 'opcache', 'alpine');
+assert_true($opcache85 !== null, 'build ext: rejects opcache on PHP 8.5+');
+$savedBuild = $extBuild->save('php-8.3', ['intl', 'bcmath']);
+$dfText = (string) file_get_contents($rmTmp . '/project/docker_files/php8.3.Dockerfile');
+assert_true(
+    $savedBuild['valid'] === true
+        && str_contains($dfText, '# user custom comment')
+        && str_contains($dfText, 'RUN echo custom')
+        && PhpExtensionBuildConfig::parseManagedExtensions($dfText) === ['bcmath', 'intl'],
+    'build ext: writes managed block while preserving custom Dockerfile lines',
+);
+
+// 4. WorkspaceStore: dependency order start/stop + protects shared service in use by another active workspace
+$wsStates = [
+    'mysql_container' => 'stopped',
+    'redis_container' => 'stopped',
+    'php8.3_container' => 'stopped',
+    'php8.2_container' => 'stopped',
+    'nginx_container' => 'stopped',
+];
+$wsOps = [];
+$wsStore = new WorkspaceStore(
+    $rmTmp . '/runtime',
+    $rmTmp . '/project',
+    $rmTmp . '/project/env.json',
+    static function (string $c) use (&$wsStates): string {
+        return $wsStates[$c] ?? 'not_created';
+    },
+    static function (string $c, string $act) use (&$wsStates, &$wsOps): string {
+        $wsOps[] = $act . ':' . $c;
+        $wsStates[$c] = $act === 'start' ? 'running' : 'stopped';
+        return $wsStates[$c];
+    },
+);
+$wsA = $wsStore->create([
+    'name' => 'Shop A',
+    'php_services' => ['php-8.3'],
+    'infra_services' => ['mysql', 'redis'],
+    'include_nginx' => true,
+    'shared_services' => ['nginx', 'mysql'],
+]);
+$wsB = $wsStore->create([
+    'name' => 'Blog B',
+    'php_services' => ['php-8.2'],
+    'infra_services' => ['mysql'],
+    'include_nginx' => true,
+    'shared_services' => ['nginx', 'mysql'],
+]);
+$startA = $wsStore->runAction($wsA['id'], 'start');
+assert_true(
+    $startA['run']['status'] === 'success'
+        && $wsOps === ['start:mysql_container', 'start:redis_container', 'start:php8.3_container', 'start:nginx_container'],
+    'workspace: starts services in dependency order (infra -> php -> nginx)',
+);
+$wsStore->runAction($wsB['id'], 'start');
+$wsOps = [];
+$stopA = $wsStore->runAction($wsA['id'], 'stop');
+assert_true(
+    $wsStates['mysql_container'] === 'running'
+        && $wsStates['nginx_container'] === 'running'
+        && $wsStates['php8.3_container'] === 'stopped'
+        && $wsStates['redis_container'] === 'stopped'
+        && $stopA['run']['skipped'] === 2,
+    'workspace: stopping A keeps shared mysql & nginx running while B is active',
+);
+$wsStore->delete($wsA['id']);
+assert_true(count($wsStore->list()) === 1 && $wsStates['mysql_container'] === 'running', 'workspace: delete removes only config, never containers');
+
+// 5. ProjectWizard: plan preview, non-destructive apply, never overwrites .env, confirmed cleanup
+file_put_contents($rmTmp . '/project/env.json', "{}\n");
+$wizard = new ProjectWizard($rmTmp . '/project', $rmTmp . '/runtime', $rmTmp . '/project/env.json');
+$wizPlan = $wizard->plan([
+    'preset' => 'laravel',
+    'app_name' => 'demo-app',
+    'domain_name' => 'demo-app.test',
+    'folder' => 'demo-app',
+    'php_service' => 'php-8.3',
+    'database' => 'mysql',
+    'db_name' => 'demo_app',
+    'use_redis' => true,
+    'create_env' => true,
+    'enable_worker' => true,
+    'download_source' => true,
+]);
+assert_true($wizPlan['valid'] === true && $wizPlan['requires_network'] === true && str_contains($wizPlan['env_preview'], 'DB_HOST=mysql_container'), 'wizard: plans laravel setup with network flag and env preview');
+
+// Pre-existing .env must never be overwritten
+mkdir($rmTmp . '/project/server/source/existing-app', 0775, true);
+file_put_contents($rmTmp . '/project/server/source/existing-app/.env', "KEEP_ME=1\n");
+$existingApply = $wizard->apply([
+    'preset' => 'laravel',
+    'app_name' => 'existing-app',
+    'domain_name' => 'existing-app.test',
+    'folder' => 'existing-app',
+    'php_service' => 'php-8.3',
+    'database' => 'mysql',
+    'create_env' => true,
+    'enable_worker' => false,
+    'download_source' => true,
+], false);
+assert_true(
+    $existingApply['status'] === 'success'
+        && file_get_contents($rmTmp . '/project/server/source/existing-app/.env') === "KEEP_ME=1\n"
+        && $existingApply['created_resources']['created_env_file'] === null,
+    'wizard: never overwrites existing .env or non-empty source directory',
+);
+
+// Fresh project apply + explicit cleanup
+$freshApply = $wizard->apply([
+    'preset' => 'symfony',
+    'app_name' => 'fresh-sym',
+    'domain_name' => 'fresh-sym.test',
+    'folder' => 'fresh-sym',
+    'php_service' => 'php-8.3',
+    'database' => 'postgres',
+    'create_env' => true,
+    'enable_worker' => true,
+    'download_source' => false,
+], false);
+assert_true(
+    $freshApply['status'] === 'success'
+        && is_file($rmTmp . '/project/server/source/fresh-sym/.env')
+        && is_file($rmTmp . '/project/configs/supervisor.d/php8.3/fresh-sym-worker.conf'),
+    'wizard: creates .env and supervisor worker config for fresh project',
+);
+$cleaned = $wizard->cleanup($freshApply['created_resources']);
+assert_true(
+    !is_file($rmTmp . '/project/server/source/fresh-sym/.env')
+        && !is_file($rmTmp . '/project/configs/supervisor.d/php8.3/fresh-sym-worker.conf')
+        && !is_dir($rmTmp . '/project/server/source/fresh-sym')
+        && count($cleaned['cleaned']) >= 3,
+    'wizard: confirmed cleanup removes only wizard-created resources',
+);
 
 echo "All checks passed\n";

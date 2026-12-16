@@ -14,7 +14,7 @@ Devcove đưa toàn bộ những thứ đó vào Docker và trao quyền điều
 ## Devcove mang lại gì
 
 - **Mọi phiên bản PHP cùng lúc.** PHP 7.4 và từ 8.0 đến 8.5 chạy song song, nên bạn có thể sửa app Laravel đời cũ buổi sáng và làm app mới toanh buổi chiều mà không phải cài lại gì.
-- **Bảng điều khiển thay cho file cấu hình.** Server Manager là giao diện web giúp bạn thêm site, bật phiên bản PHP và dịch vụ, cài PHP extension, và cập nhật file `hosts` thay bạn.
+- **Bảng điều khiển thay cho file cấu hình.** Server Manager là giao diện web giúp bạn thêm site (kèm Wizard khởi tạo Laravel/Symfony/WordPress), gom dịch vụ theo Workspace, lưu extension PHP bền vững vào Dockerfile, theo dõi và khôi phục thay đổi qua Lịch sử cấu hình & Nhật ký thao tác tập trung, chẩn đoán lỗi bằng Doctor, và cập nhật file `hosts` thay bạn.
 - **Dịch vụ chỉ chạy khi bạn cần.** MySQL, PostgreSQL, Redis, RabbitMQ, Kafka, Mailpit để bắt email gửi đi, và MinIO làm kho lưu trữ kiểu S3 đều nằm yên cho tới khi bạn bật.
 - **Domain thật, HTTPS thật.** Mỗi site có tên riêng, chạy bằng Nginx hoặc Apache, với chứng chỉ được trình duyệt tin cậy nhờ mkcert.
 - **Việc chạy nền có người lo.** Queue worker và scheduler chạy dưới Supervisor, cài đặt và quản lý ngay trong Server Manager.

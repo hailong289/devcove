@@ -14,7 +14,7 @@ Devcove moves the whole stack into Docker and hands you the controls. Point it a
 ## What you get
 
 - **Every PHP version at once.** PHP 7.4 and 8.0 through 8.5 run side by side, so an old Laravel app and a brand-new one can be open in the same afternoon.
-- **A control panel instead of config files.** Server Manager, a web interface, adds sites, starts PHP versions and services, installs PHP extensions, and updates your `hosts` file for you.
+- **A control panel instead of config files.** Server Manager, a web interface, adds sites (including a guided Laravel/Symfony/WordPress project wizard), groups services into Workspaces, persists PHP extensions into Dockerfiles, tracks changes with Config History & Rollback and a centralized Activity Log, diagnoses stack issues with Doctor, and updates your `hosts` file for you.
 - **Services that wait until you need them.** MySQL, PostgreSQL, Redis, RabbitMQ, Kafka, Mailpit for catching outgoing email, and MinIO for S3-style storage all stay off until you switch them on.
 - **Real domains, real HTTPS.** Each site gets its own name, served by Nginx or Apache, with certificates your browser trusts through mkcert.
 - **Background jobs handled.** Queue workers and schedulers run under Supervisor, which you install and manage from Server Manager.

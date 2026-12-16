@@ -6,6 +6,7 @@ namespace Manager\Models;
 
 use Manager\Http\HttpException;
 use Manager\Support\Config;
+use Manager\Support\ConfigHistory;
 
 final class EnvConfig
 {
@@ -68,6 +69,10 @@ final class EnvConfig
             JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR
         ) . PHP_EOL;
 
+        $previous = is_file($this->path) && is_readable($this->path)
+            ? (string) @file_get_contents($this->path)
+            : null;
+
         $handle = fopen($this->path, 'c+');
         if ($handle === false) {
             throw new HttpException('error.env_open', 500);
@@ -87,6 +92,10 @@ final class EnvConfig
             flock($handle, LOCK_UN);
         } finally {
             fclose($handle);
+        }
+
+        if ($previous !== null && $this->path === Config::envPath()) {
+            ConfigHistory::snapshotSafe('sites', 'env.json', $previous, $json, 'save');
         }
     }
 

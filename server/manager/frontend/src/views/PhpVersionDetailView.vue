@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import Button from 'primevue/button'
 import Column from 'primevue/column'
 import DataTable from 'primevue/datatable'
+import Dialog from 'primevue/dialog'
 import Checkbox from 'primevue/checkbox'
 import InputNumber from 'primevue/inputnumber'
 import InputText from 'primevue/inputtext'
@@ -20,6 +21,7 @@ import { useManager } from '../composables/useManager'
 import { confirmDialog } from '../lib/confirm'
 
 const MonacoEditor = defineAsyncComponent(() => import('../components/MonacoEditor.vue'))
+const MonacoDiff = defineAsyncComponent(() => import('../components/MonacoDiff.vue'))
 
 const route = useRoute()
 const router = useRouter()
@@ -54,6 +56,77 @@ const availableExtensions = computed(() => details.value?.available?.extensions 
 const datalistId = computed(() => `ext-suggestions-${service.value}`)
 const loadedCount = computed(() => (details.value?.modules?.modules || []).length)
 const savedExtensions = computed(() => details.value?.saved_extensions || [])
+const buildExtInfo = computed(() => details.value?.build_extensions || null)
+const buildExtDraft = ref([])
+const buildPreviewOpen = ref(false)
+const buildPreview = ref(null)
+const buildPreviewLoading = ref(false)
+const buildSaving = ref(false)
+
+watch(
+  () => details.value?.build_extensions?.extensions,
+  (list) => {
+    buildExtDraft.value = Array.isArray(list) ? [...list] : []
+  },
+  { immediate: true },
+)
+
+const buildExtDirty = computed(() => {
+  const saved = [...(buildExtInfo.value?.extensions || [])].sort().join(',')
+  const draft = [...buildExtDraft.value].sort().join(',')
+  return saved !== draft
+})
+
+function toggleBuildExt(name, checked) {
+  const next = new Set(buildExtDraft.value)
+  if (checked) next.add(name)
+  else next.delete(name)
+  buildExtDraft.value = [...next]
+}
+
+async function previewBuildConfig() {
+  buildPreviewLoading.value = true
+  try {
+    const res = await apiSend('POST', `/api/php-controllers/${service.value}/build-extensions/preview`, {
+      extensions: buildExtDraft.value,
+    })
+    buildPreview.value = res.preview
+    buildPreviewOpen.value = true
+  } catch (error) {
+    showToast('failure', translateApiError(error))
+  } finally {
+    buildPreviewLoading.value = false
+  }
+}
+
+async function saveBuildConfig() {
+  buildSaving.value = true
+  try {
+    const res = await apiSend('PUT', `/api/php-controllers/${service.value}/build-extensions`, {
+      extensions: buildExtDraft.value,
+    })
+    if (res.details) details.value = res.details
+    buildPreviewOpen.value = false
+    showToast('success', t(res.message_key || 'php_controller.build_ext_saved', res.message_parameters || {}))
+  } catch (error) {
+    showToast('failure', translateApiError(error))
+  } finally {
+    buildSaving.value = false
+  }
+}
+
+async function rebuildAfterBuildConfig() {
+  const confirmed = await confirmDialog(
+    t('php_controller.build_ext_rebuild_confirm', { service: label.value }),
+    {
+      acceptLabel: t('php_controller.build_ext_rebuild'),
+      rejectLabel: t('action.cancel'),
+      acceptSeverity: 'warn',
+    },
+  )
+  if (!confirmed) return
+  await phpAction(service.value, 'recreate')
+}
 const loadedModulePreview = computed(() => {
   const mods = details.value?.modules?.modules || []
   if (mods.length <= 8) return mods.join(', ')
@@ -516,6 +589,121 @@ onMounted(async () => {
                     </Column>
                   </DataTable>
                 </div>
+
+                <div v-if="buildExtInfo?.available" class="php-ext-build-card">
+                  <div class="php-ext-build-head">
+                    <div>
+                      <h3>{{ t('php_controller.build_ext_title') }}</h3>
+                      <p>
+                        {{
+                          t('php_controller.build_ext_hint', {
+                            dockerfile: buildExtInfo.dockerfile,
+                            variant: buildExtInfo.variant,
+                          })
+                        }}
+                      </p>
+                    </div>
+                    <div class="php-ext-build-actions">
+                      <Button
+                        type="button"
+                        size="small"
+                        severity="secondary"
+                        outlined
+                        icon="pi pi-eye"
+                        :label="t('php_controller.build_ext_preview')"
+                        :loading="buildPreviewLoading"
+                        :disabled="!buildExtDirty || buildPreviewLoading"
+                        @click="previewBuildConfig"
+                      />
+                      <Button
+                        type="button"
+                        size="small"
+                        severity="warn"
+                        outlined
+                        icon="pi pi-refresh"
+                        :label="t('php_controller.build_ext_rebuild')"
+                        :disabled="!phpActionEnabled(service, 'recreate')"
+                        @click="rebuildAfterBuildConfig"
+                      />
+                    </div>
+                  </div>
+                  <div class="php-ext-build-grid">
+                    <label
+                      v-for="item in buildExtInfo.catalog"
+                      :key="item.name"
+                      class="php-ext-build-item"
+                      :class="{ 'is-disabled': !item.compatible }"
+                      :title="item.incompatibility_reason || ''"
+                    >
+                      <Checkbox
+                        :model-value="buildExtDraft.includes(item.name)"
+                        binary
+                        :disabled="!item.compatible"
+                        @update:model-value="(val) => toggleBuildExt(item.name, val)"
+                      />
+                      <code class="php-ext-name">{{ item.name }}</code>
+                      <Tag
+                        v-if="item.in_build_config"
+                        :value="t('php_controller.build_ext_in_build')"
+                        severity="info"
+                        rounded
+                      />
+                      <Tag
+                        v-if="item.in_container"
+                        :value="t('php_controller.build_ext_in_container')"
+                        severity="success"
+                        rounded
+                      />
+                      <Tag
+                        v-if="!item.compatible"
+                        :value="t('php_controller.build_ext_incompatible_tag')"
+                        severity="danger"
+                        rounded
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                <Dialog
+                  v-model:visible="buildPreviewOpen"
+                  modal
+                  dismissable-mask
+                  :header="t('php_controller.build_ext_preview_title', { dockerfile: buildPreview?.dockerfile || '' })"
+                  :style="{ width: 'min(920px, 95vw)' }"
+                >
+                  <template v-if="buildPreview">
+                    <Message v-if="!buildPreview.valid" severity="error" :closable="false">
+                      {{ Object.values(buildPreview.errors || {}).join(' ') }}
+                    </Message>
+                    <Message v-else severity="info" :closable="false">
+                      {{ t('php_controller.build_ext_preview_note') }}
+                    </Message>
+                    <div class="config-history-monaco">
+                      <MonacoDiff
+                        :original="buildPreview.before_content"
+                        :modified="buildPreview.after_content"
+                        :options="{ readOnly: true, originalEditable: false }"
+                      />
+                    </div>
+                  </template>
+                  <template #footer>
+                    <Button
+                      type="button"
+                      severity="secondary"
+                      outlined
+                      :label="t('action.cancel')"
+                      @click="buildPreviewOpen = false"
+                    />
+                    <Button
+                      type="button"
+                      icon="pi pi-save"
+                      :label="t('php_controller.build_ext_save')"
+                      :loading="buildSaving"
+                      :disabled="!buildPreview?.valid || !buildPreview?.changed || buildSaving"
+                      @click="saveBuildConfig"
+                    />
+                  </template>
+                </Dialog>
 
                 <div v-if="toggleableExts.length" class="php-ext-toggles">
                   <span class="php-ext-toggles-label">{{ t('php_controller.ext_toggle_label') }}</span>

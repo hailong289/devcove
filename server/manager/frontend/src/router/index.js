@@ -16,6 +16,11 @@ const NginxView = () => import('../views/NginxView.vue')
 const ApacheView = () => import('../views/ApacheView.vue')
 const AccessView = () => import('../views/AccessView.vue')
 const DashboardView = () => import('../views/DashboardView.vue')
+const ActivityLogView = () => import('../views/ActivityLogView.vue')
+const ConfigHistoryView = () => import('../views/ConfigHistoryView.vue')
+const DoctorView = () => import('../views/DoctorView.vue')
+const WorkspacesView = () => import('../views/WorkspacesView.vue')
+const ProjectWizardView = () => import('../views/ProjectWizardView.vue')
 const MailView = () => import('../views/MailView.vue')
 const ServicesView = () => import('../views/ServicesView.vue')
 const ComposeYamlView = () => import('../views/ComposeYamlView.vue')
@@ -90,6 +95,36 @@ const router = createRouter({
       name: 'dashboard',
       component: DashboardView,
       meta: { titleKey: 'dashboard.title', manager: true },
+    },
+    {
+      path: '/activity',
+      name: 'activity',
+      component: ActivityLogView,
+      meta: { titleKey: 'activity.title', manager: true },
+    },
+    {
+      path: '/config-history',
+      name: 'config-history',
+      component: ConfigHistoryView,
+      meta: { titleKey: 'config_history.title', manager: true },
+    },
+    {
+      path: '/doctor',
+      name: 'doctor',
+      component: DoctorView,
+      meta: { titleKey: 'doctor.title', manager: true },
+    },
+    {
+      path: '/workspaces',
+      name: 'workspaces',
+      component: WorkspacesView,
+      meta: { titleKey: 'workspaces.title', manager: true },
+    },
+    {
+      path: '/wizard',
+      name: 'project-wizard',
+      component: ProjectWizardView,
+      meta: { titleKey: 'wizard.title', manager: true },
     },
     {
       path: '/mail',
