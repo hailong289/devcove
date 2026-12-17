@@ -151,7 +151,6 @@ onMounted(load)
       <div class="panel-heading-row">
         <div>
           <h2>{{ t('cron.title') }}</h2>
-          <p>{{ t('cron.subtitle') }}</p>
         </div>
         <div class="panel-heading-actions">
           <Button

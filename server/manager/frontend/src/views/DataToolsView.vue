@@ -1,5 +1,5 @@
 <script setup>
-import { computed, defineAsyncComponent, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import Button from 'primevue/button'
@@ -59,6 +59,7 @@ import {
   verifyJwt,
 } from '../lib/dataConverters'
 import { filterPalette } from '../lib/paletteSearch'
+import { QR_LEVELS, makeQr, qrPngBlob, readQr } from '../lib/qr'
 import { removeTab, routeTabs } from '../lib/routeTabs'
 
 const MonacoEditor = defineAsyncComponent(() => import('../components/MonacoEditor.vue'))
@@ -99,6 +100,8 @@ const DEFAULTS = {
   'text-cron': {},
   'text-url': {},
   'text-regex': { pattern: '/(\\d+)/u', mode: 'match', replacement: '' },
+  'qr-make': { level: 'M' },
+  'qr-read': {},
 }
 const DIRECTIONS = {
   'json-escape': ['unescape', 'escape'],
@@ -116,6 +119,8 @@ const SERVER_OPS = new Set(['json-php', 'php-json', 'json-serialize', 'serialize
 const SERVER_TOOLS = new Set(['xml-xsd', 'text-regex', 'text-hash'])
 // Tools that need no pasted input (the generator) and the one that is its own editor (the text diff).
 const NO_INPUT = new Set(['text-id'])
+// Tools whose input is a picture instead of text; it stays in memory only.
+const IMAGE_INPUT = new Set(['qr-read'])
 const EXTENSIONS = { json: 'json', xml: 'xml', html: 'html', php: 'php', yaml: 'yaml', typescript: 'ts', shell: 'sh', sql: 'sql' }
 
 const route = useRoute()
@@ -130,6 +135,35 @@ const secret = ref('')
 // Bumped by "Generate again" so the generator runs with the same options.
 const nonce = ref(0)
 const diffChanges = ref(null)
+const qrImage = ref(null)
+
+function setQrImage(file) {
+  if (!file?.type?.startsWith('image/')) {
+    if (file) showToast('failure', t('data_tools.err.qr_not_image'))
+    return
+  }
+  if (qrImage.value) URL.revokeObjectURL(qrImage.value.url)
+  qrImage.value = { blob: file, url: URL.createObjectURL(file), name: file.name || '' }
+}
+
+function clearQrImage() {
+  if (qrImage.value) URL.revokeObjectURL(qrImage.value.url)
+  qrImage.value = null
+}
+
+// ⌘V / Ctrl+V of a screenshot while the QR reader is open.
+function onPaste(event) {
+  if (tool.value !== 'qr-read') return
+  const file = [...(event.clipboardData?.files || [])].find((f) => f.type.startsWith('image/'))
+  if (!file) return
+  event.preventDefault()
+  setQrImage(file)
+}
+onMounted(() => document.addEventListener('paste', onPaste))
+onBeforeUnmount(() => {
+  document.removeEventListener('paste', onPaste)
+  clearQrImage()
+})
 
 function load(id) {
   let saved = {}
@@ -222,6 +256,7 @@ const inputLabels = computed(
       'json-diff': ['A', 'B'],
       'json-schema': ['JSON', 'Schema'],
       'xml-xsd': ['XML', 'XSD'],
+      'qr-read': [t('data_tools.qr_image'), ''],
     })[tool.value] || [t('data_tools.input'), ''],
 )
 const inputLanguage = computed(() => {
@@ -473,6 +508,17 @@ async function runTool(id, input, input2, o) {
       const hashes = Object.entries(JSON.parse(payload.output || '{}'))
       return done({ text: hashes.map(([algo, hash]) => `${algo.padEnd(7)} ${hash}`).join('\n'), language: 'plaintext', value: hashes.map(([algorithm, hash]) => ({ algorithm, hash })) })
     }
+    case 'qr-make': {
+      const qr = await makeQr(input, o.level)
+      info.push(`${qr.size}×${qr.size}`)
+      return done({ kind: 'qr', qr })
+    }
+    case 'qr-read': {
+      const texts = await readQr(qrImage.value.blob)
+      if (!texts.length) throw Object.assign(new Error('qr_not_found'), { code: 'qr_not_found' })
+      if (texts.length > 1) info.push(t('data_tools.qr_found', { count: texts.length }, texts.length))
+      return done({ text: texts.join('\n'), language: 'plaintext' })
+    }
     case 'text-id':
       return done({ text: generateIds(o.kind, o.count, { length: o.length, alphabet: o.alphabet }).join('\n'), language: 'plaintext' })
     case 'text-regex': {
@@ -557,7 +603,7 @@ const busy = ref(false)
 let runSeq = 0
 let runTimer = null
 watch(
-  () => [tool.value, state.input, state.input2, JSON.stringify(state.opts), secret.value, nonce.value],
+  () => [tool.value, state.input, state.input2, JSON.stringify(state.opts), secret.value, nonce.value, qrImage.value],
   () => {
     clearTimeout(runTimer)
     const id = tool.value
@@ -569,7 +615,7 @@ watch(
 
 async function run(id) {
   const seq = ++runSeq
-  if (!state.input.trim() && !NO_INPUT.has(id)) {
+  if (IMAGE_INPUT.has(id) ? !qrImage.value : !state.input.trim() && !NO_INPUT.has(id)) {
     result.value = null
     busy.value = false
     return
@@ -700,16 +746,41 @@ async function sendToPhp() {
   else await copyText(snippet, t('data_tools.sent_to_php'))
 }
 
-function download() {
-  const text = result.value?.text || ''
-  const ext = result.value?.ext || EXTENSIONS[result.value?.language] || 'txt'
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
+function saveBlob(blob, name) {
+  const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
-  link.download = `${tool.value}.${ext}`
+  link.download = name
   link.click()
   // The desktop app saves downloads asynchronously; keep the blob alive until it has read it.
   setTimeout(() => URL.revokeObjectURL(url), 60000)
+}
+
+function download() {
+  const ext = result.value?.ext || EXTENSIONS[result.value?.language] || 'txt'
+  saveBlob(new Blob([result.value?.text || ''], { type: 'text/plain;charset=utf-8' }), `${tool.value}.${ext}`)
+}
+
+async function downloadQr(format) {
+  const qr = result.value?.qr
+  if (!qr) return
+  saveBlob(format === 'svg' ? new Blob([qr.svg], { type: 'image/svg+xml' }) : await qrPngBlob(qr.dark), `qr.${format}`)
+}
+
+async function copyQr() {
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': qrPngBlob(result.value.qr.dark) })])
+    showToast('success', t('data_tools.qr_copied'))
+  } catch {
+    showToast('failure', t('php_controller.run_copy_failed'))
+  }
+}
+
+const qrLevelOptions = computed(() => QR_LEVELS.map((value) => ({ value, label: t(`data_tools.qr_level.${value}`) })))
+const imageInput = ref(null)
+function onImagePicked(event) {
+  setQrImage(event.target.files?.[0])
+  event.target.value = ''
 }
 
 const fileInput = ref(null)
@@ -733,7 +804,8 @@ function onFilePicked(event) {
   event.target.value = ''
 }
 function onDrop(event, side) {
-  readFile(event.dataTransfer?.files?.[0], side)
+  if (IMAGE_INPUT.has(tool.value)) setQrImage(event.dataTransfer?.files?.[0])
+  else readFile(event.dataTransfer?.files?.[0], side)
 }
 // The diff is one editor: a file dropped on its right half fills B.
 function onDiffDrop(event) {
@@ -770,6 +842,7 @@ function preview(value) {
 
     <div class="data-tools-main">
       <input ref="fileInput" type="file" hidden @change="onFilePicked" />
+      <input ref="imageInput" type="file" accept="image/*" hidden @change="onImagePicked" />
       <div class="data-tools-toolbar">
         <div class="data-tools-title">
           <strong>{{ t(`data_tools.tool.${tool}`) }}</strong>
@@ -822,6 +895,16 @@ function preview(value) {
         </template>
         <InputText v-if="tool === 'json-sql' && state.opts.direction === 'json-sql'" v-model="state.opts.table" size="small" class="data-tools-short" spellcheck="false" :aria-label="t('data_tools.table_name')" :title="t('data_tools.table_name')" />
         <InputText v-if="tool === 'json-jwt'" v-model="secret" type="password" size="small" class="data-tools-short" autocomplete="off" :placeholder="t('data_tools.jwt_secret')" :aria-label="t('data_tools.jwt_secret')" />
+        <SelectButton
+          v-if="tool === 'qr-make'"
+          v-model="state.opts.level"
+          :options="qrLevelOptions"
+          option-label="label"
+          option-value="value"
+          :allow-empty="false"
+          size="small"
+          :title="t('data_tools.qr_level_title')"
+        />
         <template v-if="tool === 'text-id'">
           <SelectButton v-model="state.opts.kind" :options="idKindOptions" option-label="label" option-value="value" :allow-empty="false" size="small" />
           <label class="data-tools-check">{{ t('data_tools.id_count') }} <InputText v-model.number="state.opts.count" type="number" min="1" max="1000" size="small" class="data-tools-number" /></label>
@@ -855,7 +938,15 @@ function preview(value) {
           <InputText v-if="state.opts.mode === 'selector'" v-model="state.opts.selector" size="small" class="data-tools-query" spellcheck="false" placeholder="table.orders td.price" :aria-label="t('data_tools.selector')" />
         </template>
         <div v-if="!NO_INPUT.has(tool)" class="data-tools-toolbar-end">
-          <Button type="button" size="small" severity="secondary" text icon="pi pi-folder-open" :label="t('data_tools.open_file')" @click="pickFile('A')" />
+          <Button
+            type="button"
+            size="small"
+            severity="secondary"
+            text
+            :icon="IMAGE_INPUT.has(tool) ? 'pi pi-image' : 'pi pi-folder-open'"
+            :label="t(IMAGE_INPUT.has(tool) ? 'data_tools.qr_pick' : 'data_tools.open_file')"
+            @click="IMAGE_INPUT.has(tool) ? imageInput?.click() : pickFile('A')"
+          />
           <Button
             type="button"
             size="small"
@@ -863,8 +954,8 @@ function preview(value) {
             text
             icon="pi pi-eraser"
             :label="t('data_tools.clear')"
-            :disabled="!state.input && !state.input2"
-            @click="state.input = ''; state.input2 = ''"
+            :disabled="IMAGE_INPUT.has(tool) ? !qrImage : !state.input && !state.input2"
+            @click="IMAGE_INPUT.has(tool) ? clearQrImage() : ((state.input = ''), (state.input2 = ''))"
           />
         </div>
       </div>
@@ -888,7 +979,22 @@ function preview(value) {
       <div v-else class="data-tools-split" :class="{ 'is-double': twoInputs, 'is-single': NO_INPUT.has(tool) }">
         <div v-if="!NO_INPUT.has(tool)" class="data-tools-pane" @dragover.capture.prevent @drop.capture.prevent.stop="onDrop($event, 'A')">
           <div class="data-tools-pane-head">{{ inputLabels[0] }}</div>
-          <div class="data-tools-editor">
+          <div
+            v-if="IMAGE_INPUT.has(tool)"
+            class="data-tools-image-drop"
+            role="button"
+            tabindex="0"
+            :aria-label="t('data_tools.qr_pick')"
+            @click="imageInput?.click()"
+            @keydown.enter.space.prevent="imageInput?.click()"
+          >
+            <img v-if="qrImage" :src="qrImage.url" :alt="qrImage.name || t('data_tools.qr_image')" />
+            <span v-else>
+              <i class="pi pi-image" aria-hidden="true"></i>
+              {{ t('data_tools.qr_drop') }}
+            </span>
+          </div>
+          <div v-else class="data-tools-editor">
             <MonacoEditor v-model="state.input" :language="inputLanguage" min-height="0" :options="{ tabSize: 2 }" @ready="(editor) => onEditorReady('A', editor)" />
           </div>
         </div>
@@ -926,6 +1032,15 @@ function preview(value) {
               <button v-if="isTextResult && result.language === 'json' && result.text" type="button" class="php-run-output-icon" :aria-label="t('data_tools.send_to_php')" :title="t('data_tools.send_to_php')" @click="sendToPhp">
                 <i class="pi pi-play" aria-hidden="true"></i>
               </button>
+              <template v-if="result?.kind === 'qr'">
+                <button type="button" class="php-run-output-icon" :aria-label="t('data_tools.qr_download_png')" :title="t('data_tools.qr_download_png')" @click="downloadQr('png')">
+                  <i class="pi pi-download" aria-hidden="true"></i>
+                </button>
+                <button type="button" class="php-run-output-icon is-text" :aria-label="t('data_tools.qr_download_svg')" :title="t('data_tools.qr_download_svg')" @click="downloadQr('svg')">SVG</button>
+                <button type="button" class="php-run-output-icon" :aria-label="t('data_tools.qr_copy')" :title="t('data_tools.qr_copy')" @click="copyQr">
+                  <i class="pi pi-copy" aria-hidden="true"></i>
+                </button>
+              </template>
               <button v-if="result?.text && !result.error" type="button" class="php-run-output-icon" :aria-label="t('data_tools.download')" :title="t('data_tools.download')" @click="download">
                 <i class="pi pi-download" aria-hidden="true"></i>
               </button>
@@ -941,7 +1056,7 @@ function preview(value) {
             <span>{{ block.label }}</span>
             <code>{{ block.text }}</code>
           </div>
-          <p v-if="!result" class="data-tools-empty">{{ t(twoInputs ? 'data_tools.placeholder_two' : 'data_tools.placeholder') }}</p>
+          <p v-if="!result" class="data-tools-empty">{{ t(twoInputs ? 'data_tools.placeholder_two' : IMAGE_INPUT.has(tool) ? 'data_tools.qr_placeholder' : 'data_tools.placeholder') }}</p>
           <pre v-else-if="result.error" class="data-tools-error">{{ result.error }}</pre>
           <div v-else-if="result.kind === 'tree'" class="data-tools-tree">
             <JsonTree :value="result.value" @pick="copyPath" />
@@ -969,6 +1084,8 @@ function preview(value) {
               </div>
             </template>
           </div>
+          <!-- SVG built locally by qrcode-generator from the module matrix: no user markup reaches it. -->
+          <div v-else-if="result.kind === 'qr'" class="data-tools-qr" v-html="result.qr.svg"></div>
           <!-- Empty sandbox: pasted HTML renders but its scripts, forms and links stay inert. -->
           <iframe v-else-if="result.kind === 'html'" class="data-tools-preview" sandbox="" :srcdoc="result.html" :title="t('data_tools.view.preview')"></iframe>
           <div v-else-if="showTable" class="data-tools-table-wrap">

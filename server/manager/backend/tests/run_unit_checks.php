@@ -2238,6 +2238,8 @@ assert_true(
     ActivityClassifier::classify(new Request('DELETE', '/activity-logs', [], [], []), Response::json([])) === null,
     'activity classifier: ignores activity log endpoint itself',
 );
+$wsSvc = ActivityClassifier::classify(new Request('POST', '/workspaces/ws_a4c58120d4aa/services/redis/stop', [], [], []), Response::json([]));
+assert_true(($wsSvc['action'] ?? '') === 'workspace.service_stop' && $wsSvc['target'] === 'redis' && $wsSvc['category'] === 'container', 'activity: classifies workspace per-service control');
 $envSave = ActivityClassifier::classify(
     new Request('PUT', '/sites/SERVER_NAME1/env/.env', [], [], ['content' => 'DB_PASSWORD=' . $fakeCred]),
     Response::json(['message_key' => 'site_tools.env_saved']),
@@ -2531,14 +2533,12 @@ $wsA = $wsStore->create([
     'php_services' => ['php-8.3'],
     'infra_services' => ['mysql', 'redis'],
     'include_nginx' => true,
-    'shared_services' => ['nginx', 'mysql'],
 ]);
 $wsB = $wsStore->create([
     'name' => 'Blog B',
     'php_services' => ['php-8.2'],
     'infra_services' => ['mysql'],
     'include_nginx' => true,
-    'shared_services' => ['nginx', 'mysql'],
 ]);
 $startA = $wsStore->runAction($wsA['id'], 'start');
 assert_true(
@@ -2559,6 +2559,35 @@ assert_true(
 );
 $wsStore->delete($wsA['id']);
 assert_true(count($wsStore->list()) === 1 && $wsStates['mysql_container'] === 'running', 'workspace: delete removes only config, never containers');
+$wsPlan = array_column($wsStore->planSteps(['id' => 'x', 'infra_services' => ['mysql', 'redis'], 'shared_services' => ['redis']], $wsStore->list(), 'stop'), null, 'service');
+assert_true(
+    $wsPlan['mysql']['skip_reason'] === 'shared_in_use' && $wsPlan['redis']['skip_reason'] === '' && $wsPlan['redis']['shared'] === false,
+    'workspace: only use by another active workspace protects a service; legacy shared_services is ignored',
+);
+$wsStates['mysql_container'] = $wsStates['php8.2_container'] = $wsStates['nginx_container'] = 'stopped';
+$wsC = $wsStore->create(['name' => 'Tool C', 'infra_services' => ['mysql'], 'include_nginx' => false]);
+$wsStore->runAction($wsC['id'], 'start');
+$stopC = $wsStore->runAction($wsC['id'], 'stop');
+assert_true(
+    $wsStates['mysql_container'] === 'stopped' && $stopC['run']['skipped'] === 0 && $stopC['run']['total'] === 1,
+    'workspace: a workspace whose containers were stopped elsewhere no longer protects shared services',
+);
+$wsListed = array_column($wsStore->list(), null, 'name');
+assert_true($wsListed['Blog B']['active'] === false && $wsListed['Blog B']['status'] === 'stopped', 'workspace: list reports live status, not the stored flag');
+$wsStore->controlService($wsC['id'], 'mysql', 'start');
+assert_true($wsStates['mysql_container'] === 'running', 'workspace: controls one member service');
+try {
+    $wsStore->controlService($wsC['id'], 'redis', 'start');
+    assert_true(false, 'workspace: rejects non-member service');
+} catch (HttpException $e) {
+    assert_true($e->getMessage() === 'workspaces.not_member', 'workspace: rejects non-member service');
+}
+$wsEnv = WorkspaceStore::servicesFromEnv("DB_CONNECTION=mysql\nDB_HOST=mysql_container\nREDIS_HOST=127.0.0.1\nQUEUE_CONNECTION=database\nMAIL_HOST=\"mailpit_container\"\n");
+assert_true($wsEnv === ['infra' => ['mysql', 'mailpit'], 'queue' => true], 'workspace: env suggests mysql + mailpit, worker for a database queue, ignores localhost redis');
+$wsEnv = WorkspaceStore::servicesFromEnv("DB_CONNECTION=pgsql\nDB_HOST=postgres_container\nCACHE_STORE=redis\nREDIS_URL=redis://redis_container:6379\nQUEUE_CONNECTION=sync\n");
+assert_true($wsEnv === ['infra' => ['postgres', 'redis'], 'queue' => false], 'workspace: env suggests postgres + redis, no worker for sync queue');
+$wsEnv = WorkspaceStore::servicesFromEnv("DB_CONNECTION=mysql\nDB_HOST=103.98.160.57\nRABBITMQ_HOST=10.0.0.5\n");
+assert_true($wsEnv['infra'] === [], 'workspace: remote DB/RabbitMQ hosts suggest no local containers');
 
 // 5. ProjectWizard: plan preview, non-destructive apply, never overwrites .env, confirmed cleanup
 file_put_contents($rmTmp . '/project/env.json', "{}\n");

@@ -1412,12 +1412,6 @@ button.action-menu-item.is-accent:focus-visible:not(:disabled),
   letter-spacing: -0.02em;
 }
 
-.php-ext-add-copy p {
-  margin: 0;
-  font-size: 13px;
-  color: var(--muted);
-}
-
 .php-ext-add-form {
   display: flex;
   flex-wrap: wrap;
@@ -1965,6 +1959,7 @@ button:not([class*='p-']):not(.appearance-swatch):not(.route-tab-close):not(.wor
 
 .manager-confirm-dialog .p-confirmdialog-message {
   margin: 0;
+  white-space: pre-line;
   color: var(--p-text-color, var(--text));
   font-size: 0.95rem;
   line-height: 1.45;
@@ -2136,13 +2131,6 @@ button:not([class*='p-']):not(.appearance-swatch):not(.route-tab-close):not(.wor
   font-size: 1.3rem;
   font-weight: 700;
   letter-spacing: -0.02em;
-}
-
-.home-hero-subtitle {
-  margin: 4px 0 0;
-  color: var(--muted);
-  font-size: 0.82rem;
-  line-height: 1.45;
 }
 
 .home-status-pill {
@@ -4902,7 +4890,7 @@ select:focus:not([class*='p-']) {
 
 .terminal-panel {
   margin-top: 1.25rem;
-  border: 1px solid var(--p-content-border-color, var(--border));
+  border: 1px solid var(--p-content-border-color, var(--line));
   border-radius: var(--p-card-border-radius, 12px);
   overflow: hidden;
   background: var(--p-card-background, var(--panel));
@@ -5179,7 +5167,7 @@ select:focus:not([class*='p-']) {
     var(--p-card-background, var(--panel)) 92%,
     var(--p-primary-color, var(--primary)) 8%
   );
-  border-bottom: 1px solid var(--p-content-border-color, var(--border));
+  border-bottom: 1px solid var(--p-content-border-color, var(--line));
 }
 
 .terminal-panel-page .terminal-panel-header {
@@ -7741,6 +7729,66 @@ select:focus:not([class*='p-']) {
   flex: 1 1 auto;
   min-height: 0;
 }
+.data-tools-image-drop {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  margin: 10px;
+  padding: 12px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.data-tools-image-drop:hover,
+.data-tools-image-drop:focus-visible {
+  border-color: var(--primary);
+  color: var(--text);
+}
+
+.data-tools-image-drop span {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  max-width: 260px;
+}
+
+.data-tools-image-drop .pi {
+  font-size: 28px;
+}
+
+.data-tools-image-drop img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+/* The code keeps its white quiet zone in dark mode: scanners need the contrast. */
+.data-tools-qr {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+
+.data-tools-qr svg {
+  width: min(100%, 360px);
+  height: auto;
+  max-height: 100%;
+  border-radius: 6px;
+}
+
+.php-run-output-icon.is-text {
+  width: auto;
+  padding: 0 6px;
+  font-size: 11px;
+  font-weight: 700;
+}
 
 .data-tools-editor .monaco-editor-wrap,
 .data-tools-editor .monaco-editor-host {
@@ -8128,10 +8176,6 @@ select:focus:not([class*='p-']) {
   gap: 14px;
 }
 
-.activity-notice {
-  margin: 0;
-}
-
 .activity-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -8152,7 +8196,7 @@ select:focus:not([class*='p-']) {
 }
 
 .activity-search {
-  min-width: 220px;
+  min-width: 300px;
 }
 
 .activity-counter {
@@ -8170,9 +8214,9 @@ select:focus:not([class*='p-']) {
 
 .activity-list-pane,
 .activity-detail-pane {
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 10px;
-  background: var(--surface);
+  background: var(--panel-strong);
   min-width: 0;
 }
 
@@ -8197,15 +8241,19 @@ select:focus:not([class*='p-']) {
   font-size: 12px;
   font-weight: 600;
   color: var(--muted);
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
+  background: var(--panel-strong);
+  border-bottom: 1px solid var(--line);
   white-space: nowrap;
 }
 
 .activity-table td {
   padding: 9px 10px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--line);
   vertical-align: middle;
+}
+
+.activity-table td .p-tag {
+  white-space: nowrap;
 }
 
 .activity-table tbody tr {
@@ -8250,7 +8298,7 @@ select:focus:not([class*='p-']) {
 
 .activity-req-btn {
   padding: 2px 6px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 6px;
   background: transparent;
   color: var(--text);
@@ -8297,7 +8345,7 @@ select:focus:not([class*='p-']) {
   justify-content: space-between;
   gap: 10px;
   padding-bottom: 10px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--line);
 }
 
 .activity-detail-head h3 {
@@ -8339,7 +8387,7 @@ select:focus:not([class*='p-']) {
   padding: 1px 6px;
   border-radius: 999px;
   font-size: 11px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   color: var(--muted);
 }
 
@@ -8348,7 +8396,7 @@ select:focus:not([class*='p-']) {
   flex-direction: column;
   gap: 6px;
   padding-top: 10px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line);
 }
 
 .activity-detail-log-head {
@@ -8369,7 +8417,7 @@ select:focus:not([class*='p-']) {
   margin: 0;
   padding: 10px;
   border-radius: 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   background: color-mix(in srgb, var(--muted) 8%, transparent);
   font-size: 11.5px;
   line-height: 1.45;
@@ -8406,9 +8454,9 @@ select:focus:not([class*='p-']) {
 .config-history-files,
 .config-history-revisions,
 .config-history-diff-pane {
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 10px;
-  background: var(--surface);
+  background: var(--panel-strong);
   min-width: 0;
 }
 
@@ -8418,8 +8466,14 @@ select:focus:not([class*='p-']) {
   justify-content: space-between;
   gap: 8px;
   padding: 10px 12px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--line);
   font-size: 13px;
+}
+
+.config-history-files > .status-line,
+.config-history-revisions > .status-line {
+  margin: 0;
+  padding: 10px 12px;
 }
 
 .config-history-pane-head small {
@@ -8509,6 +8563,8 @@ select:focus:not([class*='p-']) {
 }
 
 .config-history-inline-toggle {
+  /* These are <label>s: drop the global form-label margin. */
+  margin: 0;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -8518,7 +8574,7 @@ select:focus:not([class*='p-']) {
 
 .config-history-monaco {
   height: 460px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 8px;
   overflow: hidden;
 }
@@ -8541,8 +8597,8 @@ select:focus:not([class*='p-']) {
   min-width: 110px;
   padding: 10px 14px;
   border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--surface);
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -8579,28 +8635,48 @@ select:focus:not([class*='p-']) {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  /* Shared columns so the status and scope tags line up across rows. */
+  grid-template-columns: max-content max-content minmax(0, 1fr) auto;
   gap: 8px;
 }
 
 .doctor-check-row {
-  display: flex;
-  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
   align-items: center;
-  justify-content: space-between;
   gap: 10px;
   padding: 10px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 10px;
-  background: var(--surface);
+  background: var(--panel-strong);
 }
 
 .doctor-check-main {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  flex-wrap: wrap;
+  display: contents;
+}
+
+.doctor-check-main > .p-tag {
+  justify-self: start;
+}
+
+@media (max-width: 720px) {
+  .doctor-check-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .doctor-check-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+
+  .doctor-check-main {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
 }
 
 .doctor-check-msg {
@@ -8616,9 +8692,9 @@ select:focus:not([class*='p-']) {
 }
 
 .doctor-site-card {
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 10px;
-  background: var(--surface);
+  background: var(--panel-strong);
   padding: 14px;
   display: flex;
   flex-direction: column;
@@ -8654,12 +8730,12 @@ select:focus:not([class*='p-']) {
 
 .doctor-chain li {
   display: grid;
-  grid-template-columns: 115px minmax(0, 1fr) auto;
-  gap: 8px;
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 2px 8px;
   align-items: center;
   padding: 5px 8px;
   border-radius: 6px;
-  border-left: 3px solid var(--border);
+  border-left: 3px solid var(--line);
   background: color-mix(in srgb, var(--muted) 6%, transparent);
   font-size: 12px;
 }
@@ -8680,7 +8756,13 @@ select:focus:not([class*='p-']) {
   font-weight: 600;
 }
 
+.doctor-chain li code {
+  overflow-wrap: anywhere;
+}
+
+/* Under the value, so the value gets the card's width instead of wrapping word by word. */
 .doctor-chain-scope {
+  grid-column: 2;
   color: var(--muted);
   font-size: 11px;
 }
@@ -8694,9 +8776,9 @@ select:focus:not([class*='p-']) {
 .php-ext-build-card {
   margin-top: 16px;
   padding: 14px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 10px;
-  background: var(--surface);
+  background: var(--panel-strong);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -8734,11 +8816,12 @@ select:focus:not([class*='p-']) {
 }
 
 .php-ext-build-item {
+  margin: 0;
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 7px 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 8px;
   cursor: pointer;
   font-size: 12.5px;
@@ -8763,9 +8846,9 @@ select:focus:not([class*='p-']) {
 }
 
 .workspace-card {
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 10px;
-  background: var(--surface);
+  background: var(--panel-strong);
   padding: 14px;
   display: flex;
   flex-direction: column;
@@ -8805,10 +8888,38 @@ select:focus:not([class*='p-']) {
 }
 
 .workspace-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   padding: 2px 8px;
   border-radius: 999px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   font-size: 12px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+a.workspace-chip[href]:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.workspace-chip .pi {
+  font-size: 10px;
+}
+
+.workspace-group-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.workspace-group-title {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .workspace-components {
@@ -8825,10 +8936,18 @@ select:focus:not([class*='p-']) {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 8px;
+  padding: 3px 4px 3px 8px;
+  min-height: 36px;
   border-radius: 6px;
   background: color-mix(in srgb, var(--muted) 6%, transparent);
   font-size: 12.5px;
+}
+
+.workspace-comp-side {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
 }
 
 .workspace-comp-name {
@@ -8843,9 +8962,10 @@ select:focus:not([class*='p-']) {
   font-size: 11.5px;
 }
 
-.workspace-last-run {
+.workspace-last-run,
+.workspace-progress {
   padding-top: 8px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -8853,9 +8973,67 @@ select:focus:not([class*='p-']) {
 
 .workspace-last-run-head {
   display: flex;
-  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
   font-size: 12px;
   color: var(--muted);
+}
+
+.workspace-last-run-head small {
+  margin-left: auto;
+}
+
+summary.workspace-last-run-head {
+  cursor: pointer;
+  list-style: none;
+}
+
+summary.workspace-last-run-head::-webkit-details-marker {
+  display: none;
+}
+
+.workspace-last-run-head .p-tag {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.workspace-last-run-head small {
+  white-space: nowrap;
+}
+
+.workspace-last-run-chevron {
+  font-size: 10px;
+  transition: transform 0.15s ease;
+}
+
+.workspace-last-run[open] .workspace-last-run-chevron {
+  transform: rotate(90deg);
+}
+
+.workspace-last-run[open] > summary {
+  margin-bottom: 6px;
+}
+
+.workspace-progress-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted) 15%, transparent);
+  overflow: hidden;
+}
+
+.workspace-progress-bar span {
+  display: block;
+  height: 100%;
+  background: var(--primary);
+  transition: width 0.3s ease;
+}
+
+.workspace-form-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .workspace-step-list {
@@ -8881,7 +9059,7 @@ select:focus:not([class*='p-']) {
   gap: 6px;
   margin-top: auto;
   padding-top: 8px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--line);
 }
 
 .workspace-form {
@@ -8891,6 +9069,7 @@ select:focus:not([class*='p-']) {
 }
 
 .workspace-field {
+  margin: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -8903,11 +9082,6 @@ select:focus:not([class*='p-']) {
   gap: 6px;
 }
 
-.workspace-hint {
-  color: var(--muted);
-  font-size: 12px;
-}
-
 .workspace-checks {
   display: flex;
   flex-wrap: wrap;
@@ -8915,6 +9089,7 @@ select:focus:not([class*='p-']) {
 }
 
 .workspace-check {
+  margin: 0;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -8942,6 +9117,7 @@ select:focus:not([class*='p-']) {
 }
 
 .wizard-field {
+  margin: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -8957,17 +9133,17 @@ select:focus:not([class*='p-']) {
   flex-direction: column;
   gap: 8px;
   padding: 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 10px;
 }
 
 .wizard-plan-card,
 .wizard-scaffold-box,
 .wizard-preview-block {
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 10px;
   padding: 12px 14px;
-  background: var(--surface);
+  background: var(--panel-strong);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -9004,7 +9180,7 @@ select:focus:not([class*='p-']) {
 .wizard-cmd-row code {
   padding: 6px 10px;
   border-radius: 6px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   font-size: 12.5px;
 }
 

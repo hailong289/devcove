@@ -27,6 +27,8 @@ export const DATA_TOOLS = [
   { id: 'json-time', group: 'codec', icon: 'pi-clock' },
   { id: 'text-hash', group: 'codec', icon: 'pi-hashtag' },
   { id: 'text-id', group: 'codec', icon: 'pi-ticket' },
+  { id: 'qr-make', group: 'codec', icon: 'pi-qrcode' },
+  { id: 'qr-read', group: 'codec', icon: 'pi-camera' },
   { id: 'text-diff', group: 'text', icon: 'pi-clone' },
   { id: 'text-regex', group: 'text', icon: 'pi-asterisk' },
   { id: 'text-cron', group: 'text', icon: 'pi-calendar-clock' },

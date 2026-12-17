@@ -173,29 +173,31 @@ onActivated(() => load({ silent: true }))
 <template>
   <section class="panel config-history-page">
     <div class="panel-heading">
-      <div>
-        <h2>{{ t('config_history.title') }}</h2>
-        <p>{{ t('config_history.subtitle') }}</p>
-      </div>
-      <div class="panel-heading-actions">
-        <Select
-          v-model="kind"
-          :options="kindOptions"
-          option-label="label"
-          option-value="value"
-          size="small"
-          :aria-label="t('config_history.filter_kind')"
-        />
-        <Button
-          type="button"
-          icon="pi pi-refresh"
-          severity="secondary"
-          outlined
-          size="small"
-          :label="t('activity.refresh')"
-          :loading="loading"
-          @click="load()"
-        />
+      <div class="panel-heading-row">
+        <div>
+          <h2>{{ t('config_history.title') }}</h2>
+          <p>{{ t('config_history.subtitle') }}</p>
+        </div>
+        <div class="panel-heading-actions">
+          <Select
+            v-model="kind"
+            :options="kindOptions"
+            option-label="label"
+            option-value="value"
+            size="small"
+            :aria-label="t('config_history.filter_kind')"
+          />
+          <Button
+            type="button"
+            icon="pi pi-refresh"
+            severity="secondary"
+            outlined
+            size="small"
+            :label="t('activity.refresh')"
+            :loading="loading"
+            @click="load()"
+          />
+        </div>
       </div>
     </div>
 

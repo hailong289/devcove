@@ -241,40 +241,37 @@ onUnmounted(() => {
 <template>
   <section class="panel activity-page">
     <div class="panel-heading">
-      <div>
-        <h2>{{ t('activity.title') }}</h2>
-        <p>{{ t('activity.subtitle') }}</p>
-      </div>
-      <div class="panel-heading-actions">
-        <Button
-          type="button"
-          icon="pi pi-refresh"
-          severity="secondary"
-          outlined
-          size="small"
-          :label="t('activity.refresh')"
-          :loading="refreshing"
-          @click="refreshNow"
-        />
-        <Button
-          type="button"
-          icon="pi pi-trash"
-          severity="danger"
-          outlined
-          size="small"
-          :label="t('activity.clear')"
-          :loading="clearing"
-          :disabled="clearing || activity.stored_total === 0"
-          @click="clearLog"
-        />
+      <div class="panel-heading-row">
+        <div>
+          <h2>{{ t('activity.title') }}</h2>
+        </div>
+        <div class="panel-heading-actions">
+          <Button
+            type="button"
+            icon="pi pi-refresh"
+            severity="secondary"
+            outlined
+            size="small"
+            :label="t('activity.refresh')"
+            :loading="refreshing"
+            @click="refreshNow"
+          />
+          <Button
+            type="button"
+            icon="pi pi-trash"
+            severity="danger"
+            outlined
+            size="small"
+            :label="t('activity.clear')"
+            :loading="clearing"
+            :disabled="clearing || activity.stored_total === 0"
+            @click="clearLog"
+          />
+        </div>
       </div>
     </div>
 
     <div class="panel-body activity-body">
-      <Message severity="info" :closable="false" class="activity-notice">
-        {{ t('activity.scope_notice', { max: activity.max_entries }) }}
-      </Message>
-
       <div class="activity-toolbar">
         <SelectButton
           v-model="status"

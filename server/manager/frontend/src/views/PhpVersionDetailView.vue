@@ -351,7 +351,6 @@ onMounted(async () => {
         />
         <div>
           <h2>{{ t('php_controller.details_title', { version: label }) }}</h2>
-          <p>{{ t('php_controller.details_subtitle') }}</p>
         </div>
       </div>
       <Button
@@ -496,7 +495,6 @@ onMounted(async () => {
                 <div class="php-ext-add">
                   <div class="php-ext-add-copy">
                     <h3>{{ t('php_controller.ext_custom_label') }}</h3>
-                    <p>{{ t('php_controller.ext_custom_hint') }}</p>
                   </div>
                   <form class="php-ext-add-form" @submit.prevent="installCustomExt">
                     <InputText
@@ -674,9 +672,6 @@ onMounted(async () => {
                   <template v-if="buildPreview">
                     <Message v-if="!buildPreview.valid" severity="error" :closable="false">
                       {{ Object.values(buildPreview.errors || {}).join(' ') }}
-                    </Message>
-                    <Message v-else severity="info" :closable="false">
-                      {{ t('php_controller.build_ext_preview_note') }}
                     </Message>
                     <div class="config-history-monaco">
                       <MonacoDiff

@@ -12,9 +12,12 @@ import { useManager } from '../composables/useManager'
 import { confirmDialog } from '../lib/confirm'
 
 const INFRA_LIST = ['mysql', 'postgres', 'redis', 'rabbitmq', 'kafka', 'mailpit', 'minio']
+const KIND_LABELS = { infra: 'workspaces.infra_label', php: 'workspaces.php_label', supervisor: 'workspaces.workers_label', nginx: 'workspaces.web_label' }
+const STATUS_SEVERITY = { running: 'success', partial: 'warn', stopped: 'secondary' }
+const PROGRESS_POLL_MS = 800
 
-const { t, locale } = useI18n()
-const { data, showToast, translateApiError } = useManager()
+const { t, te, locale } = useI18n()
+const { data, showToast, translateApiError, siteUrl } = useManager()
 
 const workspaces = ref([])
 const loading = ref(true)
@@ -22,6 +25,8 @@ const runningId = ref('')
 const dialogOpen = ref(false)
 const saving = ref(false)
 const editingId = ref('')
+const serviceBusy = ref('')
+const suggestNote = ref('')
 
 const form = ref(emptyForm())
 
@@ -34,7 +39,6 @@ function emptyForm() {
     infra_services: [],
     supervisor_services: [],
     include_nginx: true,
-    shared_services: ['nginx', 'mysql', 'postgres', 'redis'],
   }
 }
 
@@ -60,14 +64,38 @@ const supervisorOptions = computed(() =>
   })),
 )
 
-const selectedServicesForShared = computed(() => {
-  const list = []
-  if (form.value.include_nginx) list.push('nginx')
-  for (const s of form.value.infra_services) list.push(s)
-  for (const s of form.value.php_services) list.push(s)
-  for (const s of form.value.supervisor_services) list.push(s)
-  return list
+// PHP the backend adds on its own for each picked site (WorkspaceStore::memberSteps).
+const sitePhp = computed(() => {
+  const byContainer = Object.fromEntries(Object.entries(data.php_controllers?.targets || {}).map(([service, target]) => [target?.container, service]))
+  return form.value.sites
+    .map((key) => ({ site: siteName(key), php: byContainer[data.servers?.[key]?.CONTAINER_PHP_VERSION] }))
+    .filter((item) => item.php && !form.value.php_services.includes(item.php))
 })
+
+function siteName(key) {
+  const srv = data.servers?.[key]
+  return srv?.DOMAIN_NAME || srv?.APP_NAME || key
+}
+
+function siteHref(key) {
+  const srv = data.servers?.[key]
+  return srv?.DOMAIN_NAME ? siteUrl(srv.DOMAIN_NAME, srv.SSL_ENABLED === true || srv.ssl_enabled === true, srv) : ''
+}
+
+function componentGroups(ws) {
+  return Object.keys(KIND_LABELS)
+    .map((kind) => ({ kind, items: (ws.components || []).filter((c) => c.kind === kind) }))
+    .filter((group) => group.items.length)
+}
+
+function stateLabel(state) {
+  return te(`workspaces.container_state.${state}`) ? t(`workspaces.container_state.${state}`) : state
+}
+
+function stepLabel(step) {
+  const key = `workspaces.step_${step.reason || step.status}`
+  return te(key) ? t(key) : step.reason || step.status
+}
 
 function toggleArray(field, value, checked) {
   const set = new Set(form.value[field])
@@ -87,6 +115,34 @@ function stepSeverity(status) {
   if (status === 'ok' || status === 'already_ok') return 'success'
   if (status === 'skipped') return 'info'
   return 'danger'
+}
+
+// Picking a site pre-fills the infra and worker its env file points at; PHP is added by the backend.
+async function toggleSite(key, checked) {
+  toggleArray('sites', key, checked)
+  if (!checked) return
+  try {
+    const { suggestion } = await apiGet(`/api/workspaces/suggest?site=${encodeURIComponent(key)}`)
+    const workers = new Set(supervisorOptions.value.map((o) => o.service))
+    const added = []
+    for (const svc of suggestion.infra_services || []) {
+      if (INFRA_LIST.includes(svc) && !form.value.infra_services.includes(svc)) {
+        form.value.infra_services.push(svc)
+        added.push(svc)
+      }
+    }
+    for (const svc of suggestion.supervisor_services || []) {
+      if (workers.has(svc) && !form.value.supervisor_services.includes(svc)) {
+        form.value.supervisor_services.push(svc)
+        added.push(svc)
+      }
+    }
+    suggestNote.value = added.length
+      ? t('workspaces.suggest_added', { site: siteName(key), list: added.join(', ') })
+      : suggestion.env_found ? '' : t('workspaces.suggest_no_env', { site: siteName(key) })
+  } catch {
+    // Suggestions are a convenience; the site is still selected.
+  }
 }
 
 function formatTime(iso) {
@@ -109,12 +165,14 @@ async function load({ silent = false } = {}) {
 
 function openCreate() {
   editingId.value = ''
+  suggestNote.value = ''
   form.value = emptyForm()
   dialogOpen.value = true
 }
 
 function openEdit(ws) {
   editingId.value = ws.id
+  suggestNote.value = ''
   form.value = {
     name: ws.name || '',
     description: ws.description || '',
@@ -123,7 +181,6 @@ function openEdit(ws) {
     infra_services: [...(ws.infra_services || [])],
     supervisor_services: [...(ws.supervisor_services || [])],
     include_nginx: ws.include_nginx !== false,
-    shared_services: [...(ws.shared_services || [])],
   }
   dialogOpen.value = true
 }
@@ -144,9 +201,22 @@ async function saveWorkspace() {
   }
 }
 
+// Mirrors WorkspaceStore::planSteps: components come in start order; stop reverses it and keeps services another active workspace uses.
+function planMessage(ws, action) {
+  const comps = ws.components || []
+  const names = (list) => list.map((c) => c.service).join(' → ') || t('workspaces.plan_none')
+  if (action === 'start') {
+    return [t('workspaces.start_confirm', { name: ws.name }), t('workspaces.plan_start', { list: names(comps) })].join('\n\n')
+  }
+  const kept = comps.filter((c) => c.used_by?.length)
+  const lines = [t('workspaces.plan_stop', { list: names([...comps].reverse().filter((c) => !c.used_by?.length)) })]
+  for (const c of kept) lines.push(t('workspaces.plan_keep', { service: c.service, list: c.used_by.join(', ') }))
+  return [t('workspaces.stop_confirm', { name: ws.name }), lines.join('\n'), t('workspaces.plan_safe')].join('\n\n')
+}
+
 async function runWorkspace(ws, action) {
   const confirmed = await confirmDialog(
-    t(action === 'start' ? 'workspaces.start_confirm' : 'workspaces.stop_confirm', { name: ws.name }),
+    planMessage(ws, action),
     {
       acceptLabel: t(action === 'start' ? 'workspaces.start' : 'workspaces.stop'),
       rejectLabel: t('action.cancel'),
@@ -156,15 +226,40 @@ async function runWorkspace(ws, action) {
   if (!confirmed) return
 
   runningId.value = `${ws.id}:${action}`
+  // The backend records each step as it goes; polling the list shows them live.
+  const poll = setInterval(() => load({ silent: true }), PROGRESS_POLL_MS)
   try {
     const res = await apiSend('POST', `/api/workspaces/${ws.id}/${action}`, {})
+    clearInterval(poll)
     workspaces.value = res.workspaces || []
     const sev = res.run?.failed > 0 ? 'failure' : 'success'
     showToast(sev, t(res.message_key, res.message_parameters || {}))
   } catch (error) {
     showToast('failure', translateApiError(error))
   } finally {
+    clearInterval(poll)
     runningId.value = ''
+  }
+}
+
+async function runService(ws, comp, action) {
+  if (action === 'stop' && comp.used_by?.length) {
+    const confirmed = await confirmDialog(t('workspaces.service_stop_shared', { service: comp.service, list: comp.used_by.join(', ') }), {
+      acceptLabel: t('workspaces.service_stop'),
+      rejectLabel: t('action.cancel'),
+      acceptSeverity: 'warn',
+    })
+    if (!confirmed) return
+  }
+  serviceBusy.value = `${ws.id}:${comp.service}`
+  try {
+    const res = await apiSend('POST', `/api/workspaces/${ws.id}/services/${encodeURIComponent(comp.service)}/${action}`, {})
+    workspaces.value = res.workspaces || []
+    showToast('success', t(res.message_key, res.message_parameters || {}))
+  } catch (error) {
+    showToast('failure', translateApiError(error))
+  } finally {
+    serviceBusy.value = ''
   }
 }
 
@@ -192,28 +287,29 @@ onActivated(() => load({ silent: true }))
 <template>
   <section class="panel workspaces-page">
     <div class="panel-heading">
-      <div>
-        <h2>{{ t('workspaces.title') }}</h2>
-        <p>{{ t('workspaces.subtitle') }}</p>
-      </div>
-      <div class="panel-heading-actions">
-        <Button
-          type="button"
-          icon="pi pi-refresh"
-          severity="secondary"
-          outlined
-          size="small"
-          :label="t('activity.refresh')"
-          :loading="loading"
-          @click="load()"
-        />
-        <Button
-          type="button"
-          icon="pi pi-plus"
-          size="small"
-          :label="t('workspaces.create')"
-          @click="openCreate"
-        />
+      <div class="panel-heading-row">
+        <div>
+          <h2>{{ t('workspaces.title') }}</h2>
+        </div>
+        <div class="panel-heading-actions">
+          <Button
+            type="button"
+            icon="pi pi-refresh"
+            severity="secondary"
+            outlined
+            size="small"
+            :label="t('activity.refresh')"
+            :loading="loading"
+            @click="load()"
+          />
+          <Button
+            type="button"
+            icon="pi pi-plus"
+            size="small"
+            :label="t('workspaces.create')"
+            @click="openCreate"
+          />
+        </div>
       </div>
     </div>
 
@@ -234,13 +330,8 @@ onActivated(() => load({ silent: true }))
             </div>
             <div class="workspace-head-tags">
               <Tag
-                :value="ws.active ? t('workspaces.state_active') : t('workspaces.state_idle')"
-                :severity="ws.active ? 'success' : 'secondary'"
-                rounded
-              />
-              <Tag
-                :value="`${ws.running_count}/${ws.total_count}`"
-                severity="info"
+                :value="t(`workspaces.status_${ws.status}`, { running: ws.running_count, total: ws.total_count })"
+                :severity="STATUS_SEVERITY[ws.status]"
                 rounded
               />
             </div>
@@ -248,47 +339,86 @@ onActivated(() => load({ silent: true }))
 
           <div v-if="ws.sites?.length" class="workspace-sites">
             <strong>{{ t('workspaces.sites_label') }}:</strong>
-            <span v-for="siteKey in ws.sites" :key="siteKey" class="workspace-chip">
-              {{ data.servers?.[siteKey]?.DOMAIN_NAME || data.servers?.[siteKey]?.APP_NAME || siteKey }}
-            </span>
+            <a
+              v-for="siteKey in ws.sites"
+              :key="siteKey"
+              class="workspace-chip"
+              :href="siteHref(siteKey) || undefined"
+              target="_blank"
+              rel="noreferrer"
+            >
+              {{ siteName(siteKey) }}
+              <i v-if="siteHref(siteKey)" class="pi pi-external-link" aria-hidden="true" />
+            </a>
           </div>
 
-          <ul class="workspace-components">
-            <li v-for="comp in ws.components" :key="`${comp.kind}:${comp.service}`">
-              <div class="workspace-comp-name">
-                <code>{{ comp.service }}</code>
-                <Tag
-                  v-if="comp.shared"
-                  :value="t('workspaces.shared_tag')"
-                  severity="secondary"
-                  rounded
-                />
-                <small v-if="comp.used_by?.length" class="workspace-used-by">
-                  {{ t('workspaces.used_by', { list: comp.used_by.join(', ') }) }}
-                </small>
-              </div>
-              <Tag :value="comp.state" :severity="stateSeverity(comp.state)" rounded />
-            </li>
-          </ul>
+          <div v-for="group in componentGroups(ws)" :key="group.kind" class="workspace-group-block">
+            <small class="workspace-group-title">{{ t(KIND_LABELS[group.kind]) }}</small>
+            <ul class="workspace-components">
+              <li v-for="comp in group.items" :key="comp.service">
+                <div class="workspace-comp-name">
+                  <code>{{ comp.service }}</code>
+                  <small v-if="comp.via_sites?.length" class="workspace-used-by">
+                    {{ t('workspaces.via_sites', { list: comp.via_sites.map(siteName).join(', ') }) }}
+                  </small>
+                  <small v-if="comp.used_by?.length" class="workspace-used-by">
+                    {{ t('workspaces.used_by', { list: comp.used_by.join(', ') }) }}
+                  </small>
+                </div>
+                <div class="workspace-comp-side">
+                  <Tag :value="stateLabel(comp.state)" :severity="stateSeverity(comp.state)" rounded />
+                  <Button
+                    v-if="comp.state !== 'not_created'"
+                    type="button"
+                    size="small"
+                    text
+                    rounded
+                    :severity="comp.state === 'running' ? 'warn' : 'success'"
+                    :icon="comp.state === 'running' ? 'pi pi-stop' : 'pi pi-play'"
+                    :aria-label="t(comp.state === 'running' ? 'workspaces.service_stop' : 'workspaces.service_start') + ' ' + comp.service"
+                    :title="t(comp.state === 'running' ? 'workspaces.service_stop' : 'workspaces.service_start')"
+                    :loading="serviceBusy === `${ws.id}:${comp.service}`"
+                    :disabled="!!serviceBusy || !!runningId"
+                    @click="runService(ws, comp, comp.state === 'running' ? 'stop' : 'start')"
+                  />
+                </div>
+              </li>
+            </ul>
+          </div>
 
-          <div v-if="ws.last_run" class="workspace-last-run">
+          <div v-if="ws.last_run?.status === 'running'" class="workspace-progress" role="status">
             <div class="workspace-last-run-head">
-              <strong>{{ t('workspaces.last_run', { action: t(`workspaces.${ws.last_run.action}`) }) }}</strong>
-              <small>{{ formatTime(ws.last_run.ran_at) }}</small>
+              <strong>
+                {{ t(ws.last_run.action === 'start' ? 'workspaces.progress_start' : 'workspaces.progress_stop', { service: ws.last_run.current }) }}
+              </strong>
+              <small>{{ ws.last_run.steps.length }}/{{ ws.last_run.total }}</small>
             </div>
+            <div class="workspace-progress-bar">
+              <span :style="{ width: `${(ws.last_run.steps.length / Math.max(ws.last_run.total, 1)) * 100}%` }" />
+            </div>
+          </div>
+
+          <details v-else-if="ws.last_run" class="workspace-last-run" :open="ws.last_run.failed > 0">
+            <summary class="workspace-last-run-head">
+              <i class="pi pi-chevron-right workspace-last-run-chevron" aria-hidden="true" />
+              <strong>{{ t('workspaces.last_run', { action: t(`workspaces.${ws.last_run.action}`) }) }}</strong>
+              <Tag
+                v-if="ws.last_run.failed > 0"
+                :value="t('workspaces.failed_count', { count: ws.last_run.failed }, ws.last_run.failed)"
+                severity="danger"
+                rounded
+              />
+              <small>{{ formatTime(ws.last_run.ran_at) }}</small>
+            </summary>
             <ul class="workspace-step-list">
               <li v-for="(step, idx) in ws.last_run.steps" :key="idx">
                 <code>{{ step.service }}</code>
-                <Tag
-                  :value="t(`workspaces.step_${step.reason || step.status}`)"
-                  :severity="stepSeverity(step.status)"
-                  rounded
-                />
+                <Tag :value="stepLabel(step)" :severity="stepSeverity(step.status)" rounded />
                 <small v-if="step.used_by?.length">{{ step.used_by.join(', ') }}</small>
                 <small v-else-if="step.detail" class="p-error">{{ step.detail }}</small>
               </li>
             </ul>
-          </div>
+          </details>
 
           <footer class="workspace-card-actions">
             <Button
@@ -297,7 +427,7 @@ onActivated(() => load({ silent: true }))
               icon="pi pi-play"
               :label="t('workspaces.start')"
               :loading="runningId === `${ws.id}:start`"
-              :disabled="!!runningId"
+              :disabled="!!runningId || ws.status === 'running'"
               @click="runWorkspace(ws, 'start')"
             />
             <Button
@@ -308,7 +438,7 @@ onActivated(() => load({ silent: true }))
               icon="pi pi-stop"
               :label="t('workspaces.stop')"
               :loading="runningId === `${ws.id}:stop`"
-              :disabled="!!runningId"
+              :disabled="!!runningId || ws.status === 'stopped'"
               @click="runWorkspace(ws, 'stop')"
             />
             <Button
@@ -358,11 +488,15 @@ onActivated(() => load({ silent: true }))
               <Checkbox
                 :model-value="form.sites.includes(site.key)"
                 binary
-                @update:model-value="(v) => toggleArray('sites', site.key, v)"
+                @update:model-value="(v) => toggleSite(site.key, v)"
               />
               <span>{{ site.label }}</span>
             </label>
           </div>
+          <small class="workspace-form-note">{{ t('workspaces.sites_hint') }}</small>
+          <Message v-if="suggestNote" severity="success" size="small" :closable="true" @close="suggestNote = ''">
+            {{ suggestNote }}
+          </Message>
         </div>
 
         <div class="workspace-group">
@@ -377,6 +511,10 @@ onActivated(() => load({ silent: true }))
               <span>{{ php.label }}</span>
             </label>
           </div>
+          <small v-for="item in sitePhp" :key="item.site + item.php" class="workspace-form-note">
+            <i class="pi pi-link" aria-hidden="true" />
+            {{ t('workspaces.php_from_site', { php: item.php, site: item.site }) }}
+          </small>
         </div>
 
         <div class="workspace-group">
@@ -412,21 +550,6 @@ onActivated(() => load({ silent: true }))
             <Checkbox v-model="form.include_nginx" binary />
             <strong>{{ t('workspaces.include_nginx') }}</strong>
           </label>
-        </div>
-
-        <div v-if="selectedServicesForShared.length" class="workspace-group">
-          <strong>{{ t('workspaces.shared_label') }}</strong>
-          <small class="workspace-hint">{{ t('workspaces.shared_hint') }}</small>
-          <div class="workspace-checks">
-            <label v-for="svc in selectedServicesForShared" :key="svc" class="workspace-check">
-              <Checkbox
-                :model-value="form.shared_services.includes(svc)"
-                binary
-                @update:model-value="(v) => toggleArray('shared_services', svc, v)"
-              />
-              <code>{{ svc }}</code>
-            </label>
-          </div>
         </div>
       </div>
 

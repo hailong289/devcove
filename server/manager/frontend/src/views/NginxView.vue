@@ -463,7 +463,6 @@ onUnmounted(() => {
       <div>
         <WebServerSwitch />
         <h2>{{ t('nginx.title') }}</h2>
-        <p>{{ t('nginx.subtitle') }}</p>
       </div>
       <div class="panel-heading-actions nginx-heading-actions">
         <Button

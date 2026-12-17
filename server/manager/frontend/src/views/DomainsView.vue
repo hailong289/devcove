@@ -86,7 +86,6 @@ async function copyManualLines() {
       <div class="panel-heading-row">
         <div>
           <h2>{{ t('domains.title') }}</h2>
-          <p>{{ t('domains.subtitle') }}</p>
         </div>
         <div class="panel-heading-actions">
           <Button

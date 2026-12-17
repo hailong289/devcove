@@ -493,7 +493,6 @@ onUnmounted(() => window.clearInterval(healthTimer))
               {{ nginxStatusText() }}
             </span>
           </div>
-          <p class="home-hero-subtitle">{{ t('home.subtitle') }}</p>
         </div>
 
         <div class="panel-heading-actions">

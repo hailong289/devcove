@@ -58,7 +58,6 @@ const { stats: containerStats } = useContainerStats(computed(() => phpRows.value
       <div class="controller-heading panel-heading-row">
         <div>
           <h2>{{ t('php_controller.title') }}</h2>
-          <p>{{ t('php_controller.subtitle') }}</p>
         </div>
         <div class="panel-heading-actions">
           <Button

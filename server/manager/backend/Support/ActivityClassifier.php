@@ -437,6 +437,9 @@ final class ActivityClassifier
 
             return ['category' => 'config', 'action' => 'workspace.create', 'target' => $target];
         }
+        if (preg_match('#^/workspaces/ws_[a-f0-9]{12}/services/(?P<service>[a-z0-9._-]+)/(?P<action>start|stop)$#', $path, $m) === 1) {
+            return ['category' => 'container', 'action' => 'workspace.service_' . $m['action'], 'target' => $m['service']];
+        }
         if (preg_match('#^/workspaces/(?P<id>ws_[a-f0-9]{12})(?:/(?P<action>start|stop))?$#', $path, $m) === 1) {
             $name = is_string($data['workspace']['name'] ?? null) ? (string) $data['workspace']['name'] : $m['id'];
             if (!empty($m['action'])) {

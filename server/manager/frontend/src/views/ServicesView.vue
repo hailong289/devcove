@@ -166,7 +166,6 @@ function rowDescription(row) {
       <div class="controller-heading panel-heading-row">
         <div>
           <h2>{{ t('services.title') }}</h2>
-          <p>{{ t('services.subtitle') }}</p>
         </div>
         <div class="panel-heading-actions">
           <Button

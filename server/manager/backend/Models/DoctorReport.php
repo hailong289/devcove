@@ -283,7 +283,7 @@ final class DoctorReport
         $conn = $this->safeDockerConnectionSummary();
         $reachable = $this->stateResolver !== null
             ? true
-            : (DockerEndpoint::request('GET', '/_ping', null, null, [200], 3) !== null);
+            : (DockerEndpoint::request('GET', '/_ping', null, null, [200], timeout: 3.0) !== null);
 
         return [
             'id' => 'docker_endpoint',

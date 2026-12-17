@@ -78,4 +78,25 @@ final class WorkspaceController extends Controller
             ],
         ]);
     }
+
+    public function serviceAction(Request $request, array $params = []): Response
+    {
+        $store = new WorkspaceStore();
+        $action = (string) ($params['action'] ?? '');
+        $service = (string) ($params['service'] ?? '');
+        $store->controlService((string) ($params['id'] ?? ''), $service, $action);
+
+        return Response::json([
+            'workspaces' => $store->list(),
+            'message_key' => $action === 'start' ? 'workspaces.service_started' : 'workspaces.service_stopped',
+            'message_parameters' => ['service' => $service],
+        ]);
+    }
+
+    public function suggest(Request $request, array $params = []): Response
+    {
+        $site = (string) $request->queryParam('site', '');
+
+        return Response::json(['suggestion' => (new WorkspaceStore())->suggestForSite($site)]);
+    }
 }

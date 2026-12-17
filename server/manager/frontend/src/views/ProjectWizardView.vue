@@ -203,14 +203,16 @@ onMounted(async () => {
 <template>
   <section class="panel wizard-page">
     <div class="panel-heading">
-      <div>
-        <h2>{{ t('wizard.title') }}</h2>
-        <p>{{ t('wizard.subtitle') }}</p>
-      </div>
-      <div class="wizard-steps-indicator">
-        <Tag :value="`1. ${t('wizard.step_configure')}`" :severity="step === 1 ? 'primary' : 'secondary'" rounded />
-        <Tag :value="`2. ${t('wizard.step_plan')}`" :severity="step === 2 ? 'primary' : 'secondary'" rounded />
-        <Tag :value="`3. ${t('wizard.step_result')}`" :severity="step === 3 ? 'primary' : 'secondary'" rounded />
+      <div class="panel-heading-row">
+        <div>
+          <h2>{{ t('wizard.title') }}</h2>
+          <p>{{ t('wizard.subtitle') }}</p>
+        </div>
+        <div class="wizard-steps-indicator">
+          <Tag :value="`1. ${t('wizard.step_configure')}`" :severity="step === 1 ? 'primary' : 'secondary'" rounded />
+          <Tag :value="`2. ${t('wizard.step_plan')}`" :severity="step === 2 ? 'primary' : 'secondary'" rounded />
+          <Tag :value="`3. ${t('wizard.step_result')}`" :severity="step === 3 ? 'primary' : 'secondary'" rounded />
+        </div>
       </div>
     </div>
 

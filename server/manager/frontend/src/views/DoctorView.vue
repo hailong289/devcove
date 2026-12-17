@@ -25,10 +25,11 @@ const report = ref(null)
 const loading = ref(true)
 const exporting = ref(false)
 const actingKey = ref('')
-const siteFilter = ref('')
+// null, not '': the Select treats '' as no selection and renders an empty box.
+const siteFilter = ref(null)
 
 const siteOptions = computed(() => {
-  const opts = [{ value: '', label: t('doctor.all_sites') }]
+  const opts = [{ value: null, label: t('doctor.all_sites') }]
   for (const [key, server] of Object.entries(data.servers || {})) {
     if (server?.ENABLED === false) continue
     opts.push({
@@ -140,47 +141,50 @@ onMounted(() => runDoctor())
 <template>
   <section class="panel doctor-page">
     <div class="panel-heading">
-      <div>
-        <h2>{{ t('doctor.title') }}</h2>
-        <p>{{ t('doctor.subtitle') }}</p>
-      </div>
-      <div class="panel-heading-actions">
-        <Select
-          v-model="siteFilter"
-          :options="siteOptions"
-          option-label="label"
-          option-value="value"
-          size="small"
-          @change="runDoctor"
-        />
-        <Button
-          type="button"
-          icon="pi pi-refresh"
-          size="small"
-          :label="t('doctor.run')"
-          :loading="loading"
-          @click="runDoctor"
-        />
-        <Button
-          type="button"
-          icon="pi pi-copy"
-          severity="secondary"
-          outlined
-          size="small"
-          :label="t('doctor.copy_report')"
-          :loading="exporting"
-          @click="exportReport('copy')"
-        />
-        <Button
-          type="button"
-          icon="pi pi-download"
-          severity="secondary"
-          outlined
-          size="small"
-          :label="t('doctor.export_report')"
-          :loading="exporting"
-          @click="exportReport('download')"
-        />
+      <div class="panel-heading-row">
+        <div>
+          <h2>{{ t('doctor.title') }}</h2>
+        </div>
+        <div class="panel-heading-actions">
+          <Select
+            v-model="siteFilter"
+            :options="siteOptions"
+            option-label="label"
+            option-value="value"
+            :placeholder="t('doctor.all_sites')"
+            :aria-label="t('doctor.all_sites')"
+            size="small"
+            @change="runDoctor"
+          />
+          <Button
+            type="button"
+            icon="pi pi-refresh"
+            size="small"
+            :label="t('doctor.run')"
+            :loading="loading"
+            @click="runDoctor"
+          />
+          <Button
+            type="button"
+            icon="pi pi-copy"
+            severity="secondary"
+            outlined
+            size="small"
+            :label="t('doctor.copy_report')"
+            :loading="exporting"
+            @click="exportReport('copy')"
+          />
+          <Button
+            type="button"
+            icon="pi pi-download"
+            severity="secondary"
+            outlined
+            size="small"
+            :label="t('doctor.export_report')"
+            :loading="exporting"
+            @click="exportReport('download')"
+          />
+        </div>
       </div>
     </div>
 
