@@ -146,8 +146,8 @@ Pre-built Docker Hub images (`${DEVCOVE_IMAGE_REPO:-long301001/devcove}`):
 | `kafka` | `long301001/devcove:kafka` |
 | `mailpit` | `long301001/devcove:mailpit` |
 | `minio` | `long301001/devcove:minio` |
-| `dns` | `coredns/coredns:1.11.3` |
-| `env-init` | `alpine:latest` |
+| `dns` | `long301001/devcove:dns` |
+| `env-init` | `long301001/devcove:env-init` |
 
 ## Adding another PHP version
 

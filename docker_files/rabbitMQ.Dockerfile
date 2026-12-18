@@ -1,1 +1,1 @@
-FROM rabbitmq:3-management-alpine
+FROM public.ecr.aws/docker/library/rabbitmq:3-management-alpine

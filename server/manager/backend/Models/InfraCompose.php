@@ -232,7 +232,7 @@ YAML;
 services:
   {$stem}:
     profiles: ["{$stem}"]
-    image: alpine:latest
+    image: public.ecr.aws/docker/library/alpine:latest
     container_name: {$stem}_container
     logging:
       driver: json-file

@@ -32,7 +32,11 @@ include:
 
 services:
   env-init:
-    image: alpine:latest
+    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:env-init
+    pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
+    build:
+      context: .
+      dockerfile: ./docker_files/env-init.Dockerfile
     container_name: env_init_container
     logging:
       driver: json-file
@@ -111,7 +115,11 @@ services:
       - app-network
 
   dns:
-    image: coredns/coredns:1.11.3
+    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:dns
+    pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
+    build:
+      context: .
+      dockerfile: ./docker_files/dns.Dockerfile
     container_name: dns_container
     logging:
       driver: json-file

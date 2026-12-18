@@ -4,6 +4,10 @@
 # Or set DEVCOVE_IMAGE_REPO=devcove-local and DEVCOVE_PULL_POLICY=build in .env.
 
 services:
+  env-init:
+    pull_policy: build
+  dns:
+    pull_policy: build
   nginx:
     pull_policy: build
   manager:

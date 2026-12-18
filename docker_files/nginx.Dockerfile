@@ -1,4 +1,4 @@
-FROM nginx:alpine
+FROM public.ecr.aws/docker/library/nginx:alpine
 
 # envsubst (gettext) and jq. One layer, no package index left behind.
 RUN apk add --no-cache jq gettext

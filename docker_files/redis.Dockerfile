@@ -1,1 +1,1 @@
-FROM redis:8.10-alpine
+FROM public.ecr.aws/docker/library/redis:8.10-alpine

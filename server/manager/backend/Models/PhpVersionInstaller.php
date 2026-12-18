@@ -86,9 +86,9 @@ final class PhpVersionInstaller
         // Alpine uses apk; debian/default and trixie use apt.
         if ($variant === 'alpine') {
             $content = <<<DOCKER
-FROM php:{$tag}
+FROM public.ecr.aws/docker/library/php:{$tag}
 
-COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
+COPY --from=public.ecr.aws/docker/library/composer:2 /usr/bin/composer /usr/local/bin/composer
 
 RUN apk add --no-cache \\
         bash git curl unzip supervisor \\
@@ -117,9 +117,9 @@ CMD ["php-fpm"]
 DOCKER;
         } else {
             $content = <<<DOCKER
-FROM php:{$tag}
+FROM public.ecr.aws/docker/library/php:{$tag}
 
-COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
+COPY --from=public.ecr.aws/docker/library/composer:2 /usr/bin/composer /usr/local/bin/composer
 
 RUN set -eux; \\
     apt-get update; \\
