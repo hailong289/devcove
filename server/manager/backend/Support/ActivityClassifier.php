@@ -456,6 +456,13 @@ final class ActivityClassifier
                 'target' => $name,
             ];
         }
+        if ($method === 'DELETE' && str_starts_with($path, '/projects/')) {
+            return [
+                'category' => 'config',
+                'action' => 'projects.delete',
+                'target' => urldecode(substr($path, strlen('/projects/'))),
+            ];
+        }
         if ($method === 'POST' && $path === '/project-wizard/apply') {
             $target = is_string($request->input('domain_name')) && $request->input('domain_name') !== ''
                 ? (string) $request->input('domain_name')

@@ -20,6 +20,7 @@ use Manager\Http\Response;
 use Manager\Models\DockerConnection;
 use Manager\Models\DoctorReport;
 use Manager\Models\PhpExtensionBuildConfig;
+use Manager\Models\ProjectCatalog;
 use Manager\Models\ProjectWizard;
 use Manager\Models\WorkspaceStore;
 use Manager\Support\ActivityClassifier;
@@ -2660,6 +2661,75 @@ assert_true(
         && !is_dir($rmTmp . '/project/server/source/fresh-sym')
         && count($cleaned['cleaned']) >= 3,
     'wizard: confirmed cleanup removes only wizard-created resources',
+);
+
+// 6. ProjectCatalog: list linked + orphan folders, framework markers, confirm guard, safe delete
+$projTmp = sys_get_temp_dir() . '/proj-catalog-' . bin2hex(random_bytes(4));
+mkdir($projTmp . '/project/server/source/shop-demo/public', 0775, true);
+mkdir($projTmp . '/project/server/source/orphan-lib', 0775, true);
+mkdir($projTmp . '/project/configs/supervisor.d/php8.3', 0775, true);
+mkdir($projTmp . '/runtime', 0775, true);
+file_put_contents($projTmp . '/project/server/source/shop-demo/artisan', "#!/usr/bin/env php\n");
+file_put_contents($projTmp . '/project/server/source/shop-demo/.env', "APP_NAME=ShopDemo\n");
+file_put_contents($projTmp . '/project/server/source/orphan-lib/index.php', "<?php echo 'hi';\n");
+file_put_contents($projTmp . '/project/configs/supervisor.d/php8.3/shop-demo-worker.conf', "[program:shop-demo]\n");
+file_put_contents($projTmp . '/project/env.json', json_encode([
+    'SERVER_NAME1' => [
+        'APP_NAME' => 'shop-demo',
+        'DOMAIN_NAME' => 'shop-demo.test',
+        'SERVER_PATH' => '/var/www/source/shop-demo/public',
+        'CONTAINER_PHP_VERSION' => 'php8.3_container',
+        'SSL_ENABLED' => true,
+    ],
+], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n");
+$projCatalog = new ProjectCatalog($projTmp . '/project', $projTmp . '/runtime', $projTmp . '/project/env.json');
+$projListed = array_column($projCatalog->list(), null, 'folder');
+assert_true(
+    isset($projListed['shop-demo'], $projListed['orphan-lib'])
+        && $projListed['shop-demo']['framework'] === 'laravel'
+        && $projListed['shop-demo']['has_env'] === true
+        && $projListed['shop-demo']['orphan'] === false
+        && $projListed['shop-demo']['size_bytes'] === null
+        && $projListed['shop-demo']['size_stale'] === true
+        && count($projListed['shop-demo']['sites']) === 1
+        && $projListed['orphan-lib']['orphan'] === true
+        && $projListed['orphan-lib']['framework'] === 'php',
+    'projects: catalog lists linked laravel project and orphan php folder without blocking size walk',
+);
+$projSized = $projCatalog->measureSize('shop-demo');
+$projListedAfterSize = array_column($projCatalog->list(), null, 'folder');
+assert_true(
+    $projSized['size_bytes'] > 0
+        && $projSized['size_stale'] === false
+        && $projListedAfterSize['shop-demo']['size_bytes'] === $projSized['size_bytes']
+        && $projListedAfterSize['shop-demo']['size_stale'] === false,
+    'projects: measureSize computes and caches folder disk usage for subsequent fast list calls',
+);
+try {
+    $projCatalog->delete('shop-demo', ['confirm_name' => 'wrong-name', 'delete_files' => true], false);
+    assert_true(false, 'projects: delete rejects mismatched confirm_name');
+} catch (HttpException $e) {
+    assert_true($e->errorKey() === 'projects.confirm_mismatch', 'projects: delete rejects mismatched confirm_name');
+}
+try {
+    $projCatalog->delete('../etc', ['confirm_name' => '../etc', 'delete_files' => true], false);
+    assert_true(false, 'projects: delete rejects traversal folder');
+} catch (HttpException $e) {
+    assert_true($e->errorKey() === 'projects.invalid_folder', 'projects: delete rejects traversal folder');
+}
+$projDeleted = $projCatalog->delete('shop-demo', [
+    'confirm_name' => 'shop-demo',
+    'delete_files' => true,
+    'delete_sites' => true,
+    'delete_workers' => true,
+], false);
+assert_true(
+    $projDeleted['files_deleted'] === true
+        && $projDeleted['sites_removed'] === ['shop-demo.test']
+        && !is_dir($projTmp . '/project/server/source/shop-demo')
+        && (new EnvConfig($projTmp . '/project/env.json'))->allOrEmpty() === []
+        && is_dir($projTmp . '/project/server/source/orphan-lib'),
+    'projects: confirmed delete removes source dir and linked site while leaving other folders intact',
 );
 
 echo "All checks passed\n";

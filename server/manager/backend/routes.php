@@ -19,6 +19,7 @@ use Manager\Controllers\MailController;
 use Manager\Controllers\InfraController;
 use Manager\Controllers\NginxController;
 use Manager\Controllers\PhpControllerController;
+use Manager\Controllers\ProjectController;
 use Manager\Controllers\ProjectWizardController;
 use Manager\Controllers\ServerController;
 use Manager\Controllers\SourceLogController;
@@ -170,6 +171,9 @@ return [
     ['POST', '/workspaces/(?P<id>ws_[a-f0-9]{12})/(?P<action>start|stop)', [WorkspaceController::class, 'action']],
     ['POST', '/workspaces/(?P<id>ws_[a-f0-9]{12})/services/(?P<service>[a-z0-9._-]+)/(?P<action>start|stop)', [WorkspaceController::class, 'serviceAction']],
     ['GET', '/workspaces/suggest', [WorkspaceController::class, 'suggest']],
+    ['GET', '/projects', [ProjectController::class, 'index']],
+    ['GET', '/projects/(?P<folder>[A-Za-z0-9][A-Za-z0-9._-]{0,127})/size', [ProjectController::class, 'size']],
+    ['DELETE', '/projects/(?P<folder>[A-Za-z0-9][A-Za-z0-9._-]{0,127})', [ProjectController::class, 'destroy']],
     ['GET', '/project-wizard/presets', [ProjectWizardController::class, 'presets']],
     ['POST', '/project-wizard/plan', [ProjectWizardController::class, 'plan']],
     ['POST', '/project-wizard/apply', [ProjectWizardController::class, 'apply']],

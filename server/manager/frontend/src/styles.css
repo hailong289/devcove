@@ -10564,4 +10564,155 @@ summary.workspace-last-run-head::-webkit-details-marker {
   }
 }
 
+/* Projects */
+.projects-page label,
+.project-delete-form label {
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+.projects-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.projects-title-row h2 {
+  margin: 0;
+}
+
+.project-card.p-card {
+  position: relative;
+  overflow: hidden;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.project-card.p-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: var(--line);
+}
+
+.project-card.p-card.is-linked::before {
+  background: var(--success-line);
+}
+
+.project-card.p-card.is-orphan::before {
+  background: var(--warning-line);
+}
+
+.project-card.p-card:hover {
+  border-color: color-mix(in srgb, var(--primary) 42%, var(--line));
+  box-shadow: 0 6px 18px var(--shadow);
+}
+
+.project-card.p-card .p-card-body {
+  height: 100%;
+}
+
+.project-card.p-card .p-card-content {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.project-card-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+}
+
+.project-name-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.project-folder-name {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.project-rel-path {
+  display: block;
+  margin-top: 3px;
+  font-size: 0.76rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.project-site-php {
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.project-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.project-meta-row strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.project-delete-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.project-delete-msg-sub {
+  margin-top: 3px;
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.project-delete-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.project-delete-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.project-delete-opt:hover {
+  border-color: color-mix(in srgb, var(--primary) 50%, var(--line));
+}
+
+.project-delete-opt > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 0.84rem;
+}
+
+.project-delete-opt code,
+.project-delete-opt small {
+  font-size: 0.76rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+
 

@@ -316,13 +316,19 @@ function reconcileSourceMode() {
   }
 }
 
-function openAdd() {
+function openAdd(prefill = null) {
   frameworkId.value = 'laravel'
   pathTouched.value = false
   sourceModeTouched.value = false
   detected.value = null
   openAddModal()
   form.php_version = newestRunningPhp() || form.php_version
+  if (prefill && typeof prefill.folder === 'string' && prefill.folder.trim()) {
+    const slug = prefill.folder.trim()
+    form.app_name = slug
+    form.domain_name = `${slug}.test`
+    appNameTouched.value = true
+  }
   applyFrameworkPath({ force: true })
   sourceMode.value = 'existing'
 }

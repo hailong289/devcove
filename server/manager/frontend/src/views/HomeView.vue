@@ -1,7 +1,7 @@
 <script setup>
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Popover from 'primevue/popover'
 import Column from 'primevue/column'
@@ -22,6 +22,7 @@ import { confirmDialog } from '../lib/confirm'
 import { SOURCE_PREFIX } from '../lib/frameworkPaths'
 
 const { t } = useI18n()
+const route = useRoute()
 const router = useRouter()
 const {
   loading,
@@ -164,9 +165,19 @@ function removeRemote(index) {
   envForm.remotes.splice(index, 1)
 }
 
-function openAdd() {
-  serverDialog.value?.openAdd()
+function openAdd(prefill = null) {
+  serverDialog.value?.openAdd(prefill)
 }
+
+watch(
+  () => route.query.attach_folder,
+  (folder) => {
+    if (typeof folder !== 'string' || !folder.trim()) return
+    openAdd({ folder: folder.trim() })
+    router.replace({ query: {} })
+  },
+  { immediate: true, flush: 'post' },
+)
 
 function openEdit(key) {
   serverDialog.value?.openEdit(key)

@@ -20,6 +20,7 @@ const ActivityLogView = () => import('../views/ActivityLogView.vue')
 const ConfigHistoryView = () => import('../views/ConfigHistoryView.vue')
 const DoctorView = () => import('../views/DoctorView.vue')
 const WorkspacesView = () => import('../views/WorkspacesView.vue')
+const ProjectsView = () => import('../views/ProjectsView.vue')
 const ProjectWizardView = () => import('../views/ProjectWizardView.vue')
 const MailView = () => import('../views/MailView.vue')
 const ServicesView = () => import('../views/ServicesView.vue')
@@ -119,6 +120,12 @@ const router = createRouter({
       name: 'workspaces',
       component: WorkspacesView,
       meta: { titleKey: 'workspaces.title', manager: true },
+    },
+    {
+      path: '/projects',
+      name: 'projects',
+      component: ProjectsView,
+      meta: { titleKey: 'projects.title', manager: true },
     },
     {
       path: '/wizard',

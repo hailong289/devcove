@@ -25,6 +25,7 @@ final class Kernel
                 || str_starts_with($path, '/docker/')
                 || str_starts_with($path, '/sites/')
                 || str_starts_with($path, '/workspaces/')
+                || str_starts_with($path, '/projects')
                 || str_starts_with($path, '/project-wizard/')
                 || str_ends_with($path, '/logs/stream')
             )
