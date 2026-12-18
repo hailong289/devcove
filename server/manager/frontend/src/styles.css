@@ -7537,36 +7537,78 @@ select:focus:not([class*='p-']) {
 }
 
 /* Data tools: tool list on the left, toolbar, then input and result side by side. */
+.data-tools-page.is-expanded {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  height: auto;
+  border-radius: 0;
+}
+
+.data-tools-page.is-expanded .data-tools-tabs,
+.data-tools-page.is-expanded .data-tools-toolbar {
+  display: none;
+}
+
 .data-tools-page {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
-  /* Fits the window: the tool list scrolls inside instead of stretching the page. */
+  grid-template-columns: minmax(0, 1fr);
+  /* Fits the window: the editors take what the tabs and toolbar leave. */
   height: max(480px, calc(100vh - 140px));
 }
 
-.data-tools-nav {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 12px 10px;
-  border-right: 1px solid var(--line);
-  background: var(--panel-strong);
-  overflow-y: auto;
+/* Groups as tabs, the open group's tools as a row of buttons under them. */
+.data-tools-tabs {
+  border-bottom: 1px solid var(--line);
 }
 
-.data-tools-group {
+.data-tools-group-tabs {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 20px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line);
 }
 
-.data-tools-group-label {
-  padding: 0 8px 4px;
+.data-tools-group-tab {
+  padding: 12px 0 9px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: transparent;
   color: var(--muted);
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.data-tools-group-tab:hover {
+  color: var(--text);
+}
+
+.data-tools-group-tab[aria-pressed='true'] {
+  border-bottom-color: var(--p-primary-color, var(--primary));
+  color: color-mix(in srgb, var(--p-primary-color, var(--primary)) 70%, var(--text));
+  font-weight: 600;
+}
+
+.data-tools-group-tab:focus-visible {
+  outline: 2px solid var(--primary-line);
+  outline-offset: 2px;
+}
+
+.data-tools-search {
+  width: 14rem;
+  margin: 6px 0 6px auto;
+}
+
+.data-tools-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 12px;
+  background: var(--panel-strong);
 }
 
 .data-tools-item {
@@ -7617,26 +7659,54 @@ select:focus:not([class*='p-']) {
 
 .data-tools-toolbar {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  padding: 8px 12px;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
   border-bottom: 1px solid var(--line);
+}
+
+.data-tools-toolbar-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 12px;
 }
 
 .data-tools-title {
   display: flex;
   flex-direction: column;
-  flex: 1 1 220px;
-  min-width: 0;
+  gap: 2px;
+  /* Grows from zero so the file buttons keep their place beside it and the description wraps instead. */
+  flex: 1 1 0;
+  min-width: 240px;
 }
 
+.data-tools-title strong {
+  font-size: 15px;
+}
+
+/* The description tells what the tool does and what it does not check: show it whole. */
 .data-tools-title span {
-  overflow: hidden;
+  max-width: 72ch;
   color: var(--muted);
   font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.45;
+}
+
+/* Tool settings get their own row so the title never fights them for width. */
+.data-tools-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.data-tools-options:empty {
+  display: none;
+}
+
+.data-tools-send {
+  width: 12rem;
 }
 
 .data-tools-check {
@@ -7725,6 +7795,156 @@ select:focus:not([class*='p-']) {
   margin-left: auto;
 }
 
+/* A picked folder's Markdown files beside the editor, grouped by folder. */
+.data-tools-files-row {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.data-tools-files {
+  display: flex;
+  flex: 0 0 232px;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--panel-strong);
+}
+
+.data-tools-files-resize {
+  flex: 0 0 5px;
+  border-left: 1px solid var(--line);
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.data-tools-files-resize:hover,
+.data-tools-files-resize:focus-visible {
+  outline: none;
+  border-left-color: var(--p-primary-color, var(--primary));
+  background: color-mix(in srgb, var(--p-primary-color, var(--primary)) 18%, transparent);
+}
+
+.data-tools-files-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 8px;
+  font-size: 13px;
+}
+
+.data-tools-files-head .pi {
+  color: var(--p-primary-color, var(--primary));
+}
+
+.data-tools-files-head strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.data-tools-files-head span {
+  margin-left: auto;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted) 14%, transparent);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.data-tools-files-filter {
+  margin: 0 10px 6px;
+}
+
+.data-tools-files-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 2px 6px 10px;
+  overflow-y: auto;
+}
+
+.data-tools-files-group + .data-tools-files-group {
+  margin-top: 6px;
+}
+
+.data-tools-files-dir {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px 3px;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.data-tools-files-dir span,
+.data-tools-file span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.data-tools-files-dir .pi {
+  font-size: 11px;
+}
+
+.data-tools-file {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.data-tools-file.is-nested {
+  padding-left: 22px;
+}
+
+.data-tools-file .pi {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.data-tools-file:hover {
+  background: color-mix(in srgb, var(--muted) 10%, transparent);
+}
+
+.data-tools-file[aria-current='true'] {
+  background: color-mix(in srgb, var(--p-primary-color, var(--primary)) 16%, transparent);
+  color: color-mix(in srgb, var(--p-primary-color, var(--primary)) 70%, var(--text));
+  font-weight: 600;
+}
+
+.data-tools-file[aria-current='true'] .pi {
+  color: inherit;
+}
+
+.data-tools-file:focus-visible {
+  outline: 2px solid var(--primary-line);
+  outline-offset: -2px;
+}
+
+.data-tools-files-empty {
+  margin: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.data-tools-files-row .data-tools-editor {
+  min-width: 0;
+}
+
 .data-tools-editor {
   flex: 1 1 auto;
   min-height: 0;
@@ -7781,6 +8001,38 @@ select:focus:not([class*='p-']) {
   height: auto;
   max-height: 100%;
   border-radius: 6px;
+}
+
+.data-tools-qr-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 12px;
+  padding: 12px;
+  align-content: start;
+}
+
+.data-tools-qr-list figure {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+}
+
+.data-tools-qr-list svg {
+  width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
+
+.data-tools-qr-list figcaption {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
 }
 
 .php-run-output-icon.is-text {
@@ -8020,14 +8272,12 @@ select:focus:not([class*='p-']) {
 
 @media (max-width: 900px) {
   .data-tools-page {
-    grid-template-columns: minmax(0, 1fr);
     height: auto;
   }
 
-  .data-tools-nav {
-    max-height: 220px;
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
+  .data-tools-search {
+    width: 100%;
+    margin-left: 0;
   }
 }
 

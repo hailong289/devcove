@@ -33,6 +33,7 @@ async function mountEditor() {
     import('monaco-editor/esm/vs/basic-languages/html/html.contribution'),
     import('monaco-editor/esm/vs/basic-languages/typescript/typescript.contribution'),
     import('monaco-editor/esm/vs/basic-languages/shell/shell.contribution'),
+    import('monaco-editor/esm/vs/basic-languages/markdown/markdown.contribution'),
     import('monaco-editor/esm/vs/language/json/monaco.contribution'),
   ])
   registerManagerMonacoThemes(monaco)

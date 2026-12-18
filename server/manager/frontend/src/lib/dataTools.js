@@ -33,6 +33,7 @@ export const DATA_TOOLS = [
   { id: 'text-regex', group: 'text', icon: 'pi-asterisk' },
   { id: 'text-cron', group: 'text', icon: 'pi-calendar-clock' },
   { id: 'text-url', group: 'text', icon: 'pi-globe' },
+  { id: 'md-preview', group: 'text', icon: 'pi-book' },
   { id: 'xml-format', group: 'xml', icon: 'pi-align-left' },
   { id: 'xml-json', group: 'xml', icon: 'pi-sync' },
   { id: 'xml-xpath', group: 'xml', icon: 'pi-search' },
@@ -44,14 +45,14 @@ export const DATA_TOOLS = [
 ]
 
 /**
- * Puts `input` into a tool and returns the route that opens it; `load` makes an already open tab re-read it.
+ * Puts `input` (and `opts`, merged over the saved ones) into a tool and returns the route that opens it; `load` makes an already open tab re-read it.
  * The caller pushes the route.
  */
-export function handOffToDataTools(tool, input) {
+export function handOffToDataTools(tool, input, opts = null) {
   const key = `data-tools:${tool}`
   try {
     const saved = JSON.parse(localStorage.getItem(key) || '{}') || {}
-    localStorage.setItem(key, JSON.stringify({ ...saved, input }))
+    localStorage.setItem(key, JSON.stringify({ ...saved, input, ...(opts && { opts: { ...saved.opts, ...opts } }) }))
   } catch {
     /* private window: the tool opens empty */
   }
@@ -79,6 +80,15 @@ export function takePhpRunHandOff() {
   } catch {
     return ''
   }
+}
+
+/** Non-blank lines of `text` with their 1-based line numbers, at most `max` of them (`more` counts the rest). */
+export function batchLines(text, max = 500) {
+  const lines = text
+    .split('\n')
+    .map((line, i) => ({ n: i + 1, text: line.replace(/\r$/, '') }))
+    .filter((line) => line.text.trim())
+  return { lines: lines.slice(0, max), more: Math.max(0, lines.length - max) }
 }
 
 /** A number JavaScript cannot hold exactly (e.g. a 19-digit order id); printed back verbatim. */

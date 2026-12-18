@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { JsonNum, bigNumberPaths, diffJson, jsonPath, parseJson, stringifyJson, unescapeJson } from './dataTools.js'
+import { JsonNum, batchLines, bigNumberPaths, diffJson, jsonPath, parseJson, stringifyJson, unescapeJson } from './dataTools.js'
 
 const strict = (text) => parseJson(text).value
 const code = (fn) => {
@@ -68,5 +68,8 @@ assert.deepEqual(diffJson(strict('{"a":1,"b":[1,2],"c":{"x":1}}'), strict('{"c":
   { kind: 'added', path: '$.d', b: null },
 ])
 assert.deepEqual(diffJson(strict('{"id": 12345678901234567890}'), strict('{"id": 12345678901234567890}')), [])
+
+// Batch mode: blank lines skipped, CRLF stripped, original line numbers kept, overflow counted.
+assert.deepEqual(batchLines('a\r\n\n  \nb\nc', 2), { lines: [{ n: 1, text: 'a' }, { n: 4, text: 'b' }], more: 1 })
 
 console.log('dataTools checks passed')

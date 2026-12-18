@@ -14,6 +14,7 @@ import {
   DATA_TOOL_GROUPS,
   DATA_TOOLS_LAST_KEY,
   JsonNum,
+  batchLines,
   bigNumberPaths,
   decodeEntities,
   diffJson,
@@ -21,6 +22,7 @@ import {
   extractHtml,
   formatHtml,
   formatXml,
+  handOffToDataTools,
   handOffToPhpRun,
   htmlToJson,
   jsonPath,
@@ -58,9 +60,10 @@ import {
   validateSchema,
   verifyJwt,
 } from '../lib/dataConverters'
+import { sampleFor } from '../lib/dataToolSamples'
 import { filterPalette } from '../lib/paletteSearch'
 import { QR_LEVELS, makeQr, qrPngBlob, readQr } from '../lib/qr'
-import { removeTab, routeTabs } from '../lib/routeTabs'
+import { removeTab, routeTabs, useTabActive } from '../lib/routeTabs'
 
 const MonacoEditor = defineAsyncComponent(() => import('../components/MonacoEditor.vue'))
 const MonacoDiff = defineAsyncComponent(() => import('../components/MonacoDiff.vue'))
@@ -99,6 +102,7 @@ const DEFAULTS = {
   'text-diff': { ignoreSpace: false, inline: false },
   'text-cron': {},
   'text-url': {},
+  'md-preview': { view: 'preview' },
   'text-regex': { pattern: '/(\\d+)/u', mode: 'match', replacement: '' },
   'qr-make': { level: 'M' },
   'qr-read': {},
@@ -121,6 +125,10 @@ const SERVER_TOOLS = new Set(['xml-xsd', 'text-regex', 'text-hash'])
 const NO_INPUT = new Set(['text-id'])
 // Tools whose input is a picture instead of text; it stays in memory only.
 const IMAGE_INPUT = new Set(['qr-read'])
+// Single-value tools that can run once per input line ("One per line").
+const BATCH_TOOLS = new Set(['json-format', 'json-escape', 'json-jwt', 'json-base64', 'html-entities', 'text-hash', 'qr-make'])
+// ponytail: text-hash makes one server call per line; raise only with a batch endpoint.
+const BATCH_MAX = { 'text-hash': 100 }
 const EXTENSIONS = { json: 'json', xml: 'xml', html: 'html', php: 'php', yaml: 'yaml', typescript: 'ts', shell: 'sh', sql: 'sql' }
 
 const route = useRoute()
@@ -159,9 +167,44 @@ function onPaste(event) {
   event.preventDefault()
   setQrImage(file)
 }
-onMounted(() => document.addEventListener('paste', onPaste))
+// Full screen: only the editor panes cover the window; an unclaimed Esc (Monaco claims its own) collapses it.
+const expanded = ref(false)
+const tabActive = useTabActive()
+function onKeydown(event) {
+  if (event.key === 'Escape' && expanded.value && tabActive.value && !event.defaultPrevented) expanded.value = false
+}
+watch(expanded, (value) => {
+  document.body.style.overflow = value ? 'hidden' : ''
+})
+
+// Folder file list width: drag its right edge, or arrow keys on the handle.
+const mdListWidth = ref(232)
+let mdDrag = null
+function mdListClamp(width, handle) {
+  return Math.round(Math.min(Math.max(width, 160), Math.max(160, handle.parentElement.clientWidth - 240)))
+}
+function mdResizeStart(event) {
+  event.currentTarget.setPointerCapture(event.pointerId)
+  mdDrag = event.clientX - mdListWidth.value
+}
+function mdResizeMove(event) {
+  if (mdDrag !== null) mdListWidth.value = mdListClamp(event.clientX - mdDrag, event.currentTarget)
+}
+function mdResizeEnd() {
+  mdDrag = null
+}
+function mdResizeKey(event, step) {
+  mdListWidth.value = mdListClamp(mdListWidth.value + step, event.currentTarget)
+}
+
+onMounted(() => {
+  document.addEventListener('paste', onPaste)
+  window.addEventListener('keydown', onKeydown)
+})
 onBeforeUnmount(() => {
   document.removeEventListener('paste', onPaste)
+  window.removeEventListener('keydown', onKeydown)
+  if (expanded.value) document.body.style.overflow = ''
   clearQrImage()
 })
 
@@ -220,6 +263,12 @@ const groups = computed(() => {
     items: toolItems.value.filter((item) => item.group === group && visible.has(item.id)),
   })).filter((group) => group.items.length)
 })
+
+// The open group's tools; a search lists matches from every group instead.
+const openGroup = ref('json')
+watch(tool, (id) => (openGroup.value = DATA_TOOLS.find((item) => item.id === id)?.group || 'json'), { immediate: true })
+const groupTabs = computed(() => DATA_TOOL_GROUPS.map((id) => ({ id, label: t(`data_tools.group.${id}`) })))
+const pills = computed(() => (search.value.trim() ? groups.value.flatMap((group) => group.items) : toolItems.value.filter((item) => item.group === openGroup.value)))
 
 // The list switches the tool inside this tab; ⌘K opens tools in tabs of their own.
 async function switchTool(id) {
@@ -284,6 +333,7 @@ const inputLanguage = computed(() => {
     'text-regex': 'plaintext',
     'text-cron': 'shell',
     'text-url': 'plaintext',
+    'md-preview': 'markdown',
     'json-sql': d === 'json-sql' ? 'json' : 'plaintext',
   }
   return byTool[tool.value] || 'json'
@@ -558,12 +608,71 @@ async function runTool(id, input, input2, o) {
       info.push(t('data_tools.matches', { count: out.length }, out.length))
       return json(out)
     }
+    case 'md-preview': {
+      const { marked } = await import('marked')
+      const html = marked.parse(input, { gfm: true })
+      return done(o.view === 'preview' ? { kind: 'html', html: markdownPage(html), text: html, language: 'html' } : { text: html, language: 'html' })
+    }
     case 'html-entities':
       return done({ text: o.direction === 'encode' ? encodeEntities(input) : decodeEntities(input), language: o.direction === 'encode' ? 'html' : 'plaintext' })
     default:
       return null
   }
 }
+
+/** Runs a single-value tool on each line; a bad line becomes a warning instead of failing the rest. */
+async function runLines(id, input, o) {
+  const max = BATCH_MAX[id] || 500
+  const { lines, more } = batchLines(input, max)
+  const warnings = more ? [t('data_tools.lines_more', { max, more })] : []
+  const ok = []
+  let firstError = null
+  for (const line of lines) {
+    const where = t('data_tools.line', { line: line.n })
+    try {
+      const out = await runTool(id, line.text, '', o)
+      if (!out) continue
+      for (const w of out.warnings || []) warnings.push(`${where}: ${w}`)
+      ok.push({ line, out })
+    } catch (error) {
+      firstError ??= Object.assign(error, { params: { ...error.params, line: line.n } })
+      warnings.push(`${where}: ${describe(error)}`)
+    }
+  }
+  if (!ok.length && firstError) throw firstError
+  const info = [t('data_tools.lines_count', { count: ok.length }, ok.length)]
+  if (id === 'qr-make') return { kind: 'qr-list', warnings, info, items: ok.map(({ line, out }) => ({ n: line.n, label: line.text, qr: out.qr })) }
+  if (ok.every(({ out }) => out.language === 'json')) {
+    const values = ok.map(({ out }) => out.value)
+    return { kind: 'text', language: 'json', warnings, info, value: values, text: stringifyJson(values, { indent: o.indent ?? 2, sortKeys: o.sortKeys }) }
+  }
+  const multiLine = ok.some(({ out }) => out.text.includes('\n'))
+  return {
+    kind: 'text',
+    language: 'plaintext',
+    warnings,
+    info,
+    text: ok.map(({ line, out }) => (multiLine ? `# ${line.text}\n${out.text}` : out.text)).join(multiLine ? '\n\n' : '\n'),
+    value: ok.map(({ line, out }) => ({ input: line.text, ...(id === 'text-hash' ? Object.fromEntries(out.value.map((h) => [h.algorithm, h.hash])) : { output: out.text }) })),
+  }
+}
+
+// ponytail: relative image paths in the Markdown do not load (the preview has no base URL); map them to the picked folder if asked.
+const MARKDOWN_CSS = `
+:root { color-scheme: light dark; }
+body { margin: 0; padding: 20px 28px; font: 14px/1.6 -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; }
+main { max-width: 760px; }
+h1, h2 { padding-bottom: 0.3em; border-bottom: 1px solid #8884; }
+code, pre { font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: #8881; border-radius: 4px; }
+code { padding: 0.15em 0.35em; }
+pre { padding: 12px; overflow: auto; }
+pre code { padding: 0; background: none; }
+table { border-collapse: collapse; }
+th, td { padding: 6px 12px; border: 1px solid #8886; }
+blockquote { margin: 0; padding: 0 1em; border-left: 4px solid #8886; color: #888; }
+img { max-width: 100%; }
+`
+const markdownPage = (html) => `<!doctype html><meta charset="utf-8"><style>${MARKDOWN_CSS}</style><main>${html}</main>`
 
 const weekdayName = (n) => new Date(2023, 0, 1 + n).toLocaleDateString(locale.value, { weekday: 'long' })
 const monthName = (n) => new Date(2023, n - 1, 1).toLocaleDateString(locale.value, { month: 'long' })
@@ -623,7 +732,8 @@ async function run(id) {
   busy.value = true
   let next
   try {
-    next = await runTool(id, state.input, state.input2, { ...state.opts })
+    const o = { ...state.opts }
+    next = BATCH_TOOLS.has(id) && o.lines ? await runLines(id, state.input, o) : await runTool(id, state.input, state.input2, o)
   } catch (error) {
     const { line, col } = error?.params || {}
     next = {
@@ -714,6 +824,33 @@ watch(tool, () => {
 const isTextResult = computed(() => !!result.value && !result.value.error && result.value.kind === 'text')
 const showTable = computed(() => isTextResult.value && !!tableData.value && outputView.value === 'table')
 
+// Tools that read this result as input, by its language, with the options that make them read it that way.
+const SEND_TARGETS = {
+  json: [['json-path'], ['json-tree'], ['json-php', { direction: 'json-php' }], ['json-yaml', { direction: 'json-yaml' }], ['json-csv', { direction: 'json-csv' }], ['json-codegen']],
+  plaintext: [['json-base64', { codec: 'base64', direction: 'encode' }], ['text-hash'], ['qr-make'], ['text-regex']],
+  xml: [['xml-xpath'], ['xml-json', { direction: 'xml-json' }], ['xml-format']],
+  html: [['html-extract'], ['html-format']],
+}
+const sendTargets = computed(() =>
+  isTextResult.value && result.value.text ? (SEND_TARGETS[result.value.language] || []).filter(([id]) => id !== tool.value) : [],
+)
+const sendOptions = computed(() => [
+  ...sendTargets.value.map(([id, opts]) => ({ label: t(`data_tools.tool.${id}`), send: () => router.push(handOffToDataTools(id, result.value.text, opts)) })),
+  ...(isTextResult.value && result.value.language === 'json' && result.value.text ? [{ label: t('data_tools.send_to_php'), send: sendToPhp }] : []),
+])
+const sendChoice = ref(null)
+function onSend(option) {
+  sendChoice.value = null
+  option?.send()
+}
+
+const sample = computed(() => sampleFor(tool.value, state.opts))
+function useSample() {
+  const [a, b = ''] = Array.isArray(sample.value) ? sample.value : [sample.value]
+  state.input = a
+  if (b) state.input2 = b
+}
+
 function swap() {
   const [first, second] = DIRECTIONS[tool.value] || []
   if (!first) return
@@ -761,10 +898,9 @@ function download() {
   saveBlob(new Blob([result.value?.text || ''], { type: 'text/plain;charset=utf-8' }), `${tool.value}.${ext}`)
 }
 
-async function downloadQr(format) {
-  const qr = result.value?.qr
+async function downloadQr(format, qr = result.value?.qr, name = 'qr') {
   if (!qr) return
-  saveBlob(format === 'svg' ? new Blob([qr.svg], { type: 'image/svg+xml' }) : await qrPngBlob(qr.dark), `qr.${format}`)
+  saveBlob(format === 'svg' ? new Blob([qr.svg], { type: 'image/svg+xml' }) : await qrPngBlob(qr.dark), `${name}.${format}`)
 }
 
 async function copyQr() {
@@ -781,6 +917,50 @@ const imageInput = ref(null)
 function onImagePicked(event) {
   setQrImage(event.target.files?.[0])
   event.target.value = ''
+}
+
+// Markdown files of a picked folder: kept in memory only, like the QR image.
+const folderInput = ref(null)
+const mdFiles = ref([])
+const mdCurrent = ref('')
+const mdFilter = ref('')
+const mdName = (file) => file.webkitRelativePath.split('/').slice(1).join('/') || file.name
+const mdRoot = computed(() => mdFiles.value[0]?.webkitRelativePath.split('/')[0] || '')
+/** Files grouped by their folder, the folder's own files first; the filter matches the path. */
+const mdGroups = computed(() => {
+  const query = mdFilter.value.trim().toLowerCase()
+  const groups = new Map()
+  for (const file of mdFiles.value) {
+    const path = mdName(file)
+    if (query && !path.toLowerCase().includes(query)) continue
+    const cut = path.lastIndexOf('/')
+    const dir = cut < 0 ? '' : path.slice(0, cut)
+    if (!groups.has(dir)) groups.set(dir, [])
+    groups.get(dir).push({ file, name: path.slice(cut + 1) })
+  }
+  return [...groups]
+    .sort(([a], [b]) => (a === '' ? -1 : b === '' ? 1 : a.localeCompare(b)))
+    .map(([dir, files]) => ({ dir, files }))
+})
+function onFolderPicked(event) {
+  mdFiles.value = [...(event.target.files || [])]
+    .filter((file) => /\.(md|markdown)$/i.test(file.name) && !/(^|\/)(node_modules|vendor|\.[^/]+)\//.test(file.webkitRelativePath))
+    .sort((a, b) => a.webkitRelativePath.localeCompare(b.webkitRelativePath))
+  event.target.value = ''
+  mdFilter.value = ''
+  if (!mdFiles.value.length) {
+    showToast('failure', t('data_tools.md_no_files'))
+    return
+  }
+  openMd(mdFiles.value.find((file) => /^readme\.md$/i.test(mdName(file))) || mdFiles.value[0])
+}
+async function openMd(file) {
+  if (file.size > MAX_FILE_BYTES) {
+    showToast('failure', t('data_tools.file_too_large'))
+    return
+  }
+  mdCurrent.value = file.webkitRelativePath
+  state.input = await file.text()
 }
 
 const fileInput = ref(null)
@@ -821,142 +1001,172 @@ function preview(value) {
 </script>
 
 <template>
-  <section class="panel data-tools-page" data-tour="data-tools-panel">
-    <aside class="data-tools-nav" :aria-label="t('nav.data_tools')">
-      <InputText v-model="search" size="small" fluid :placeholder="t('data_tools.search')" :aria-label="t('data_tools.search')" />
-      <div v-for="group in groups" :key="group.id" class="data-tools-group">
-        <div class="data-tools-group-label">{{ group.label }}</div>
-        <button
-          v-for="item in group.items"
-          :key="item.id"
-          type="button"
-          class="data-tools-item"
-          :aria-current="item.id === tool ? 'page' : undefined"
-          @click="switchTool(item.id)"
-        >
-          <i :class="['pi', item.icon]" aria-hidden="true"></i>
-          <span>{{ item.label }}</span>
-        </button>
-      </div>
-    </aside>
+  <section class="panel data-tools-page" :class="{ 'is-expanded': expanded }" data-tour="data-tools-panel">
 
     <div class="data-tools-main">
       <input ref="fileInput" type="file" hidden @change="onFilePicked" />
       <input ref="imageInput" type="file" accept="image/*" hidden @change="onImagePicked" />
-      <div class="data-tools-toolbar">
-        <div class="data-tools-title">
-          <strong>{{ t(`data_tools.tool.${tool}`) }}</strong>
-          <span>{{ t(`data_tools.desc.${tool}`) }}</span>
+      <input ref="folderInput" type="file" webkitdirectory hidden @change="onFolderPicked" />
+      <nav class="data-tools-tabs" :aria-label="t('nav.data_tools')">
+        <div class="data-tools-group-tabs">
+          <button
+            v-for="group in groupTabs"
+            :key="group.id"
+            type="button"
+            class="data-tools-group-tab"
+            :aria-pressed="!search.trim() && group.id === openGroup"
+            @click="(openGroup = group.id), (search = '')"
+          >
+            {{ group.label }}
+          </button>
+          <InputText v-model="search" size="small" class="data-tools-search" :placeholder="t('data_tools.search')" :aria-label="t('data_tools.search')" />
         </div>
-        <SelectButton
-          v-if="tool === 'json-base64'"
-          v-model="state.opts.codec"
-          :options="choice(['base64', 'url'], 'codec')"
-          option-label="label"
-          option-value="value"
-          :allow-empty="false"
-          size="small"
-        />
-        <template v-if="directionOptions.length">
-          <SelectButton v-model="state.opts.direction" :options="directionOptions" option-label="label" option-value="value" :allow-empty="false" size="small" />
-          <Button
+        <div class="data-tools-pills">
+          <button
+            v-for="item in pills"
+            :key="item.id"
             type="button"
+            class="data-tools-item"
+            :aria-current="item.id === tool ? 'page' : undefined"
+            @click="switchTool(item.id)"
+          >
+            <i :class="['pi', item.icon]" aria-hidden="true"></i>
+            <span>{{ item.label }}</span>
+          </button>
+          <span v-if="!pills.length" class="data-tools-info">{{ t('data_tools.no_match') }}</span>
+        </div>
+      </nav>
+
+      <div class="data-tools-toolbar">
+        <div class="data-tools-toolbar-head">
+          <div class="data-tools-title">
+            <strong>{{ t(`data_tools.tool.${tool}`) }}</strong>
+            <span>{{ t(`data_tools.desc.${tool}`) }}</span>
+          </div>
+          <div v-if="!NO_INPUT.has(tool)" class="data-tools-toolbar-end">
+            <Button
+              v-if="sample && !state.input && !state.input2"
+              type="button"
+              size="small"
+              severity="secondary"
+              text
+              icon="pi pi-file-import"
+              :label="t('data_tools.use_sample')"
+              @click="useSample"
+            />
+            <Button
+              type="button"
+              size="small"
+              severity="secondary"
+              text
+              :icon="IMAGE_INPUT.has(tool) ? 'pi pi-image' : 'pi pi-folder-open'"
+              :label="t(IMAGE_INPUT.has(tool) ? 'data_tools.qr_pick' : 'data_tools.open_file')"
+              @click="IMAGE_INPUT.has(tool) ? imageInput?.click() : pickFile('A')"
+            />
+            <Button v-if="tool === 'md-preview'" type="button" size="small" severity="secondary" text icon="pi pi-folder" :label="t('data_tools.open_folder')" @click="folderInput?.click()" />
+            <Button
+              type="button"
+              size="small"
+              severity="secondary"
+              text
+              icon="pi pi-eraser"
+              :label="t('data_tools.clear')"
+              :disabled="IMAGE_INPUT.has(tool) ? !qrImage : !state.input && !state.input2"
+              @click="IMAGE_INPUT.has(tool) ? clearQrImage() : ((state.input = ''), (state.input2 = ''), (mdFiles = []))"
+            />
+          </div>
+        </div>
+        <div class="data-tools-options">
+          <SelectButton
+            v-if="tool === 'json-base64'"
+            v-model="state.opts.codec"
+            :options="choice(['base64', 'url'], 'codec')"
+            option-label="label"
+            option-value="value"
+            :allow-empty="false"
             size="small"
-            severity="secondary"
-            text
-            rounded
-            icon="pi pi-arrow-right-arrow-left"
-            :aria-label="t('data_tools.swap')"
-            :title="t('data_tools.swap')"
-            @click="swap"
           />
-        </template>
-        <Select v-if="showIndent" v-model="state.opts.indent" :options="indentOptions" option-label="label" option-value="value" size="small" :aria-label="t('data_tools.indent')" />
-        <label v-if="tool === 'json-format'" class="data-tools-check"><input v-model="state.opts.sortKeys" type="checkbox" /> {{ t('data_tools.sort_keys') }}</label>
-        <label v-if="tool === 'json-format'" class="data-tools-check" :title="t('data_tools.repair_title')"><input v-model="state.opts.repair" type="checkbox" /> {{ t('data_tools.repair') }}</label>
-        <label v-if="tool === 'json-escape' && state.opts.direction === 'unescape'" class="data-tools-check"><input v-model="state.opts.format" type="checkbox" /> {{ t('data_tools.format_result') }}</label>
-        <label v-if="tool === 'json-escape' && state.opts.direction === 'escape'" class="data-tools-check"><input v-model="state.opts.minify" type="checkbox" /> {{ t('data_tools.minify_first') }}</label>
-        <label v-if="tool === 'json-base64' && state.opts.codec === 'base64' && state.opts.direction === 'encode'" class="data-tools-check"><input v-model="state.opts.urlSafe" type="checkbox" /> {{ t('data_tools.url_safe') }}</label>
-        <template v-if="tool === 'json-path' || tool === 'xml-xpath'">
-          <InputText v-model="state.opts.query" size="small" class="data-tools-query" spellcheck="false" :placeholder="tool === 'json-path' ? '$.data[*].id' : '//item/@sku'" :aria-label="t('data_tools.query')" />
-          <label v-if="tool === 'json-path'" class="data-tools-check"><input v-model="state.opts.paths" type="checkbox" /> {{ t('data_tools.show_paths') }}</label>
-        </template>
-        <SelectButton v-if="tool === 'json-schema'" v-model="state.opts.mode" :options="choice(['infer', 'validate'], 'schema_mode')" option-label="label" option-value="value" :allow-empty="false" size="small" />
-        <Select v-if="tool === 'json-csv'" v-model="state.opts.delimiter" :options="delimiterOptions" option-label="label" option-value="value" size="small" :aria-label="t('data_tools.delimiter')" />
-        <template v-if="tool === 'json-codegen'">
-          <SelectButton v-model="state.opts.target" :options="choice(['php', 'laravel', 'ts'], 'target')" option-label="label" option-value="value" :allow-empty="false" size="small" />
-          <InputText v-if="state.opts.target !== 'laravel'" v-model="state.opts.root" size="small" class="data-tools-short" spellcheck="false" :aria-label="t('data_tools.root_name')" :title="t('data_tools.root_name')" />
-        </template>
-        <template v-if="tool === 'json-curl'">
-          <Select v-model="state.opts.method" :options="methodOptions" option-label="label" option-value="value" size="small" :aria-label="t('data_tools.method')" />
-          <InputText v-model="state.opts.url" size="small" class="data-tools-query" spellcheck="false" placeholder="https://api.example.test/orders" aria-label="URL" />
-          <label class="data-tools-check"><input v-model="state.opts.json" type="checkbox" /> JSON</label>
-          <textarea v-model="state.opts.headers" class="data-tools-headers" rows="2" spellcheck="false" :placeholder="t('data_tools.headers_placeholder')" :aria-label="t('data_tools.headers')"></textarea>
-        </template>
-        <InputText v-if="tool === 'json-sql' && state.opts.direction === 'json-sql'" v-model="state.opts.table" size="small" class="data-tools-short" spellcheck="false" :aria-label="t('data_tools.table_name')" :title="t('data_tools.table_name')" />
-        <InputText v-if="tool === 'json-jwt'" v-model="secret" type="password" size="small" class="data-tools-short" autocomplete="off" :placeholder="t('data_tools.jwt_secret')" :aria-label="t('data_tools.jwt_secret')" />
-        <SelectButton
-          v-if="tool === 'qr-make'"
-          v-model="state.opts.level"
-          :options="qrLevelOptions"
-          option-label="label"
-          option-value="value"
-          :allow-empty="false"
-          size="small"
-          :title="t('data_tools.qr_level_title')"
-        />
-        <template v-if="tool === 'text-id'">
-          <SelectButton v-model="state.opts.kind" :options="idKindOptions" option-label="label" option-value="value" :allow-empty="false" size="small" />
-          <label class="data-tools-check">{{ t('data_tools.id_count') }} <InputText v-model.number="state.opts.count" type="number" min="1" max="1000" size="small" class="data-tools-number" /></label>
-          <template v-if="state.opts.kind === 'random'">
-            <label class="data-tools-check">{{ t('data_tools.id_length') }} <InputText v-model.number="state.opts.length" type="number" min="1" max="4096" size="small" class="data-tools-number" /></label>
-            <Select v-model="state.opts.alphabet" :options="alphabetOptions" option-label="label" option-value="value" size="small" :aria-label="t('data_tools.alphabet_label')" />
+          <template v-if="directionOptions.length">
+            <SelectButton v-model="state.opts.direction" :options="directionOptions" option-label="label" option-value="value" :allow-empty="false" size="small" />
+            <Button
+              type="button"
+              size="small"
+              severity="secondary"
+              text
+              rounded
+              icon="pi pi-arrow-right-arrow-left"
+              :aria-label="t('data_tools.swap')"
+              :title="t('data_tools.swap')"
+              @click="swap"
+            />
           </template>
-          <Button type="button" size="small" severity="secondary" icon="pi pi-refresh" :label="t('data_tools.regenerate')" @click="nonce++" />
-        </template>
-        <template v-if="tool === 'text-regex'">
-          <InputText v-model="state.opts.pattern" size="small" class="data-tools-query" spellcheck="false" placeholder="/(?<sku>SP\d+)/u" :aria-label="t('data_tools.pattern')" />
-          <SelectButton v-model="state.opts.mode" :options="choice(['match', 'replace'], 'regex_mode')" option-label="label" option-value="value" :allow-empty="false" size="small" />
-          <InputText v-if="state.opts.mode === 'replace'" v-model="state.opts.replacement" size="small" class="data-tools-short" spellcheck="false" placeholder="[$1]" :aria-label="t('data_tools.replacement')" />
-        </template>
-        <template v-if="tool === 'text-diff'">
-          <label class="data-tools-check"><input v-model="state.opts.ignoreSpace" type="checkbox" /> {{ t('data_tools.ignore_space') }}</label>
-          <label class="data-tools-check"><input v-model="state.opts.inline" type="checkbox" /> {{ t('data_tools.inline_diff') }}</label>
-          <span v-if="diffChanges !== null" class="data-tools-info">{{ diffChanges ? t('data_tools.diff_count', { count: diffChanges }, diffChanges) : t('data_tools.diff_same') }}</span>
-        </template>
-        <template v-if="tool === 'json-hmac'">
-          <Select v-model="state.opts.algorithm" :options="algorithmOptions" option-label="label" option-value="value" size="small" :aria-label="t('data_tools.algorithm')" />
-          <Select v-model="state.opts.canonical" :options="choice(['query', 'json-sorted', 'raw'], 'canonical')" option-label="label" option-value="value" size="small" :aria-label="t('data_tools.canonical_label')" />
-          <SelectButton v-model="state.opts.encoding" :options="[{ value: 'hex', label: 'hex' }, { value: 'base64', label: 'base64' }]" option-label="label" option-value="value" :allow-empty="false" size="small" />
-          <InputText v-model="secret" type="password" size="small" class="data-tools-short" autocomplete="off" :placeholder="t('data_tools.secret')" :aria-label="t('data_tools.secret')" />
-          <label v-if="state.opts.canonical === 'query'" class="data-tools-check"><input v-model="state.opts.skipEmpty" type="checkbox" /> {{ t('data_tools.skip_empty') }}</label>
-        </template>
-        <SelectButton v-if="tool === 'html-format'" v-model="state.opts.view" :options="choice(['code', 'preview'], 'view')" option-label="label" option-value="value" :allow-empty="false" size="small" />
-        <SelectButton v-if="tool === 'html-json'" v-model="state.opts.mode" :options="choice(['tree', 'tables'], 'html_mode')" option-label="label" option-value="value" :allow-empty="false" size="small" />
-        <template v-if="tool === 'html-extract'">
-          <SelectButton v-model="state.opts.mode" :options="choice(['links', 'images', 'text', 'selector'], 'extract')" option-label="label" option-value="value" :allow-empty="false" size="small" />
-          <InputText v-if="state.opts.mode === 'selector'" v-model="state.opts.selector" size="small" class="data-tools-query" spellcheck="false" placeholder="table.orders td.price" :aria-label="t('data_tools.selector')" />
-        </template>
-        <div v-if="!NO_INPUT.has(tool)" class="data-tools-toolbar-end">
-          <Button
-            type="button"
+          <Select v-if="showIndent" v-model="state.opts.indent" :options="indentOptions" option-label="label" option-value="value" size="small" :aria-label="t('data_tools.indent')" />
+          <label v-if="tool === 'json-format'" class="data-tools-check"><input v-model="state.opts.sortKeys" type="checkbox" /> {{ t('data_tools.sort_keys') }}</label>
+          <label v-if="tool === 'json-format'" class="data-tools-check" :title="t('data_tools.repair_title')"><input v-model="state.opts.repair" type="checkbox" /> {{ t('data_tools.repair') }}</label>
+          <label v-if="BATCH_TOOLS.has(tool)" class="data-tools-check" :title="t('data_tools.lines_title')"><input v-model="state.opts.lines" type="checkbox" /> {{ t('data_tools.lines') }}</label>
+          <label v-if="tool === 'json-escape' && state.opts.direction === 'unescape'" class="data-tools-check"><input v-model="state.opts.format" type="checkbox" /> {{ t('data_tools.format_result') }}</label>
+          <label v-if="tool === 'json-escape' && state.opts.direction === 'escape'" class="data-tools-check"><input v-model="state.opts.minify" type="checkbox" /> {{ t('data_tools.minify_first') }}</label>
+          <label v-if="tool === 'json-base64' && state.opts.codec === 'base64' && state.opts.direction === 'encode'" class="data-tools-check"><input v-model="state.opts.urlSafe" type="checkbox" /> {{ t('data_tools.url_safe') }}</label>
+          <template v-if="tool === 'json-path' || tool === 'xml-xpath'">
+            <InputText v-model="state.opts.query" size="small" class="data-tools-query" spellcheck="false" :placeholder="tool === 'json-path' ? '$.data[*].id' : '//item/@sku'" :aria-label="t('data_tools.query')" />
+            <label v-if="tool === 'json-path'" class="data-tools-check"><input v-model="state.opts.paths" type="checkbox" /> {{ t('data_tools.show_paths') }}</label>
+          </template>
+          <SelectButton v-if="tool === 'json-schema'" v-model="state.opts.mode" :options="choice(['infer', 'validate'], 'schema_mode')" option-label="label" option-value="value" :allow-empty="false" size="small" />
+          <Select v-if="tool === 'json-csv'" v-model="state.opts.delimiter" :options="delimiterOptions" option-label="label" option-value="value" size="small" :aria-label="t('data_tools.delimiter')" />
+          <template v-if="tool === 'json-codegen'">
+            <SelectButton v-model="state.opts.target" :options="choice(['php', 'laravel', 'ts'], 'target')" option-label="label" option-value="value" :allow-empty="false" size="small" />
+            <InputText v-if="state.opts.target !== 'laravel'" v-model="state.opts.root" size="small" class="data-tools-short" spellcheck="false" :aria-label="t('data_tools.root_name')" :title="t('data_tools.root_name')" />
+          </template>
+          <template v-if="tool === 'json-curl'">
+            <Select v-model="state.opts.method" :options="methodOptions" option-label="label" option-value="value" size="small" :aria-label="t('data_tools.method')" />
+            <InputText v-model="state.opts.url" size="small" class="data-tools-query" spellcheck="false" placeholder="https://api.example.test/orders" aria-label="URL" />
+            <label class="data-tools-check"><input v-model="state.opts.json" type="checkbox" /> JSON</label>
+            <textarea v-model="state.opts.headers" class="data-tools-headers" rows="2" spellcheck="false" :placeholder="t('data_tools.headers_placeholder')" :aria-label="t('data_tools.headers')"></textarea>
+          </template>
+          <InputText v-if="tool === 'json-sql' && state.opts.direction === 'json-sql'" v-model="state.opts.table" size="small" class="data-tools-short" spellcheck="false" :aria-label="t('data_tools.table_name')" :title="t('data_tools.table_name')" />
+          <InputText v-if="tool === 'json-jwt'" v-model="secret" type="password" size="small" class="data-tools-query" autocomplete="off" :placeholder="t('data_tools.jwt_secret')" :aria-label="t('data_tools.jwt_secret')" />
+          <SelectButton
+            v-if="tool === 'qr-make'"
+            v-model="state.opts.level"
+            :options="qrLevelOptions"
+            option-label="label"
+            option-value="value"
+            :allow-empty="false"
             size="small"
-            severity="secondary"
-            text
-            :icon="IMAGE_INPUT.has(tool) ? 'pi pi-image' : 'pi pi-folder-open'"
-            :label="t(IMAGE_INPUT.has(tool) ? 'data_tools.qr_pick' : 'data_tools.open_file')"
-            @click="IMAGE_INPUT.has(tool) ? imageInput?.click() : pickFile('A')"
+            :title="t('data_tools.qr_level_title')"
           />
-          <Button
-            type="button"
-            size="small"
-            severity="secondary"
-            text
-            icon="pi pi-eraser"
-            :label="t('data_tools.clear')"
-            :disabled="IMAGE_INPUT.has(tool) ? !qrImage : !state.input && !state.input2"
-            @click="IMAGE_INPUT.has(tool) ? clearQrImage() : ((state.input = ''), (state.input2 = ''))"
-          />
+          <template v-if="tool === 'text-id'">
+            <SelectButton v-model="state.opts.kind" :options="idKindOptions" option-label="label" option-value="value" :allow-empty="false" size="small" />
+            <label class="data-tools-check">{{ t('data_tools.id_count') }} <InputText v-model.number="state.opts.count" type="number" min="1" max="1000" size="small" class="data-tools-number" /></label>
+            <template v-if="state.opts.kind === 'random'">
+              <label class="data-tools-check">{{ t('data_tools.id_length') }} <InputText v-model.number="state.opts.length" type="number" min="1" max="4096" size="small" class="data-tools-number" /></label>
+              <Select v-model="state.opts.alphabet" :options="alphabetOptions" option-label="label" option-value="value" size="small" :aria-label="t('data_tools.alphabet_label')" />
+            </template>
+            <Button type="button" size="small" severity="secondary" icon="pi pi-refresh" :label="t('data_tools.regenerate')" @click="nonce++" />
+          </template>
+          <template v-if="tool === 'text-regex'">
+            <InputText v-model="state.opts.pattern" size="small" class="data-tools-query" spellcheck="false" placeholder="/(?<sku>SP\d+)/u" :aria-label="t('data_tools.pattern')" />
+            <SelectButton v-model="state.opts.mode" :options="choice(['match', 'replace'], 'regex_mode')" option-label="label" option-value="value" :allow-empty="false" size="small" />
+            <InputText v-if="state.opts.mode === 'replace'" v-model="state.opts.replacement" size="small" class="data-tools-short" spellcheck="false" placeholder="[$1]" :aria-label="t('data_tools.replacement')" />
+          </template>
+          <template v-if="tool === 'text-diff'">
+            <label class="data-tools-check"><input v-model="state.opts.ignoreSpace" type="checkbox" /> {{ t('data_tools.ignore_space') }}</label>
+            <label class="data-tools-check"><input v-model="state.opts.inline" type="checkbox" /> {{ t('data_tools.inline_diff') }}</label>
+            <span v-if="diffChanges !== null" class="data-tools-info">{{ diffChanges ? t('data_tools.diff_count', { count: diffChanges }, diffChanges) : t('data_tools.diff_same') }}</span>
+          </template>
+          <template v-if="tool === 'json-hmac'">
+            <Select v-model="state.opts.algorithm" :options="algorithmOptions" option-label="label" option-value="value" size="small" :aria-label="t('data_tools.algorithm')" />
+            <Select v-model="state.opts.canonical" :options="choice(['query', 'json-sorted', 'raw'], 'canonical')" option-label="label" option-value="value" size="small" :aria-label="t('data_tools.canonical_label')" />
+            <SelectButton v-model="state.opts.encoding" :options="[{ value: 'hex', label: 'hex' }, { value: 'base64', label: 'base64' }]" option-label="label" option-value="value" :allow-empty="false" size="small" />
+            <InputText v-model="secret" type="password" size="small" class="data-tools-short" autocomplete="off" :placeholder="t('data_tools.secret')" :aria-label="t('data_tools.secret')" />
+            <label v-if="state.opts.canonical === 'query'" class="data-tools-check"><input v-model="state.opts.skipEmpty" type="checkbox" /> {{ t('data_tools.skip_empty') }}</label>
+          </template>
+          <SelectButton v-if="tool === 'html-format' || tool === 'md-preview'" v-model="state.opts.view" :options="choice(['code', 'preview'], 'view')" option-label="label" option-value="value" :allow-empty="false" size="small" />
+          <SelectButton v-if="tool === 'html-json'" v-model="state.opts.mode" :options="choice(['tree', 'tables'], 'html_mode')" option-label="label" option-value="value" :allow-empty="false" size="small" />
+          <template v-if="tool === 'html-extract'">
+            <SelectButton v-model="state.opts.mode" :options="choice(['links', 'images', 'text', 'selector'], 'extract')" option-label="label" option-value="value" :allow-empty="false" size="small" />
+            <InputText v-if="state.opts.mode === 'selector'" v-model="state.opts.selector" size="small" class="data-tools-query" spellcheck="false" placeholder="table.orders td.price" :aria-label="t('data_tools.selector')" />
+          </template>
         </div>
       </div>
 
@@ -964,7 +1174,12 @@ function preview(value) {
         <div class="data-tools-pane">
           <div class="data-tools-pane-head">
             <span>A</span>
-            <span class="data-tools-head-tools">B</span>
+            <span class="data-tools-head-tools">
+              B
+              <button type="button" class="php-run-output-icon" :aria-label="expanded ? t('editor.collapse') : t('editor.expand')" :title="expanded ? t('editor.collapse') : t('editor.expand')" @click="expanded = !expanded">
+                <i :class="expanded ? 'pi pi-window-minimize' : 'pi pi-window-maximize'" aria-hidden="true"></i>
+              </button>
+            </span>
           </div>
           <div class="data-tools-editor">
             <MonacoDiff
@@ -994,6 +1209,56 @@ function preview(value) {
               {{ t('data_tools.qr_drop') }}
             </span>
           </div>
+          <div v-else-if="tool === 'md-preview' && mdFiles.length" class="data-tools-files-row">
+            <div class="data-tools-files" :style="{ flexBasis: `${mdListWidth}px` }">
+              <div class="data-tools-files-head">
+                <i class="pi pi-folder-open" aria-hidden="true"></i>
+                <strong :title="mdRoot">{{ mdRoot }}</strong>
+                <span>{{ mdFiles.length }}</span>
+              </div>
+              <InputText v-if="mdFiles.length > 8" v-model="mdFilter" size="small" class="data-tools-files-filter" :placeholder="t('data_tools.md_filter')" :aria-label="t('data_tools.md_filter')" />
+              <nav class="data-tools-files-list" :aria-label="t('data_tools.md_files')">
+                <div v-for="group in mdGroups" :key="group.dir" class="data-tools-files-group">
+                  <div v-if="group.dir" class="data-tools-files-dir" :title="group.dir">
+                    <i class="pi pi-folder" aria-hidden="true"></i>
+                    <span>{{ group.dir }}</span>
+                  </div>
+                  <button
+                    v-for="entry in group.files"
+                    :key="entry.file.webkitRelativePath"
+                    type="button"
+                    class="data-tools-file"
+                    :class="{ 'is-nested': group.dir }"
+                    :aria-current="entry.file.webkitRelativePath === mdCurrent ? 'true' : undefined"
+                    :title="mdName(entry.file)"
+                    @click="openMd(entry.file)"
+                  >
+                    <i class="pi pi-file" aria-hidden="true"></i>
+                    <span>{{ entry.name }}</span>
+                  </button>
+                </div>
+                <p v-if="!mdGroups.length" class="data-tools-files-empty">{{ t('data_tools.no_match') }}</p>
+              </nav>
+            </div>
+            <div
+              class="data-tools-files-resize"
+              role="separator"
+              tabindex="0"
+              aria-orientation="vertical"
+              :aria-valuenow="mdListWidth"
+              :aria-label="t('data_tools.md_resize')"
+              :title="t('data_tools.md_resize')"
+              @pointerdown.prevent="mdResizeStart"
+              @pointermove="mdResizeMove"
+              @pointerup="mdResizeEnd"
+              @pointercancel="mdResizeEnd"
+              @keydown.left.prevent="mdResizeKey($event, -16)"
+              @keydown.right.prevent="mdResizeKey($event, 16)"
+            ></div>
+            <div class="data-tools-editor">
+              <MonacoEditor v-model="state.input" language="markdown" min-height="0" :options="{ tabSize: 2, wordWrap: 'on' }" @ready="(editor) => onEditorReady('A', editor)" />
+            </div>
+          </div>
           <div v-else class="data-tools-editor">
             <MonacoEditor v-model="state.input" :language="inputLanguage" min-height="0" :options="{ tabSize: 2 }" @ready="(editor) => onEditorReady('A', editor)" />
           </div>
@@ -1020,6 +1285,17 @@ function preview(value) {
             <span v-else class="data-tools-status">{{ t('data_tools.result') }}</span>
             <span v-for="line in result?.info || []" :key="line" class="data-tools-info">{{ line }}</span>
             <span class="data-tools-head-tools">
+              <Select
+                v-if="sendOptions.length"
+                v-model="sendChoice"
+                :options="sendOptions"
+                option-label="label"
+                size="small"
+                class="data-tools-send"
+                :placeholder="t('data_tools.send_to')"
+                :aria-label="t('data_tools.send_to')"
+                @update:model-value="onSend"
+              />
               <SelectButton
                 v-if="isTextResult && tableData"
                 v-model="outputView"
@@ -1029,9 +1305,6 @@ function preview(value) {
                 :allow-empty="false"
                 size="small"
               />
-              <button v-if="isTextResult && result.language === 'json' && result.text" type="button" class="php-run-output-icon" :aria-label="t('data_tools.send_to_php')" :title="t('data_tools.send_to_php')" @click="sendToPhp">
-                <i class="pi pi-play" aria-hidden="true"></i>
-              </button>
               <template v-if="result?.kind === 'qr'">
                 <button type="button" class="php-run-output-icon" :aria-label="t('data_tools.qr_download_png')" :title="t('data_tools.qr_download_png')" @click="downloadQr('png')">
                   <i class="pi pi-download" aria-hidden="true"></i>
@@ -1046,6 +1319,9 @@ function preview(value) {
               </button>
               <button v-if="result?.text && !result.error" type="button" class="php-run-output-icon" :aria-label="t('php_controller.run_copy')" :title="t('php_controller.run_copy')" @click="copyOutput">
                 <i class="pi pi-copy" aria-hidden="true"></i>
+              </button>
+              <button type="button" class="php-run-output-icon" :aria-label="expanded ? t('editor.collapse') : t('editor.expand')" :title="expanded ? t('editor.collapse') : t('editor.expand')" @click="expanded = !expanded">
+                <i :class="expanded ? 'pi pi-window-minimize' : 'pi pi-window-maximize'" aria-hidden="true"></i>
               </button>
             </span>
           </div>
@@ -1086,6 +1362,16 @@ function preview(value) {
           </div>
           <!-- SVG built locally by qrcode-generator from the module matrix: no user markup reaches it. -->
           <div v-else-if="result.kind === 'qr'" class="data-tools-qr" v-html="result.qr.svg"></div>
+          <div v-else-if="result.kind === 'qr-list'" class="data-tools-qr-list">
+            <figure v-for="item in result.items" :key="item.n">
+              <!-- Same locally built SVG as the single code above. -->
+              <div v-html="item.qr.svg"></div>
+              <figcaption :title="item.label">{{ item.label }}</figcaption>
+              <button type="button" class="php-run-output-icon" :aria-label="`${t('data_tools.qr_download_png')}: ${item.label}`" :title="t('data_tools.qr_download_png')" @click="downloadQr('png', item.qr, `qr-${item.n}`)">
+                <i class="pi pi-download" aria-hidden="true"></i>
+              </button>
+            </figure>
+          </div>
           <!-- Empty sandbox: pasted HTML renders but its scripts, forms and links stay inert. -->
           <iframe v-else-if="result.kind === 'html'" class="data-tools-preview" sandbox="" :srcdoc="result.html" :title="t('data_tools.view.preview')"></iframe>
           <div v-else-if="showTable" class="data-tools-table-wrap">
@@ -1115,5 +1401,6 @@ function preview(value) {
         </div>
       </div>
     </div>
+
   </section>
 </template>
