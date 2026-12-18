@@ -25,7 +25,6 @@ import ToggleSwitch from 'primevue/toggleswitch'
 import DomainNameCombobox from '../components/DomainNameCombobox.vue'
 import { apiGet, apiSend } from '../api'
 import { useManager } from '../composables/useManager'
-import { confirmDialog } from '../lib/confirm'
 import { LOCAL_TLDS } from '../lib/localDomain'
 import { highlightLog } from '../lib/logHighlight'
 
@@ -54,12 +53,10 @@ const step = ref(1)
 const presets = ref([])
 const planning = ref(false)
 const applying = ref(false)
-const cleaning = ref(false)
 const autoScaffolding = ref(false)
 const busyService = ref('')
 const plan = ref(null)
 const result = ref(null)
-const cleanupSummary = ref(null)
 const previewTab = ref('env')
 const scaffoldJob = ref(null)
 const scaffoldNow = ref(Date.now())
@@ -410,12 +407,6 @@ function stepSeverity(status) {
   return 'danger'
 }
 
-const hasCreatedResources = computed(() => {
-  const r = result.value?.created_resources
-  if (!r) return false
-  return Boolean(r.site_key || r.created_dir || r.created_env_file || r.supervisor_config)
-})
-
 const activePreviewText = computed(() => {
   if (!plan.value) return ''
   return previewTab.value === 'worker' ? plan.value.worker_preview || '' : plan.value.env_preview || ''
@@ -439,7 +430,6 @@ async function applyPlan() {
   if (!plan.value?.valid || applying.value) return
   applying.value = true
   result.value = null
-  cleanupSummary.value = null
   stopScaffoldPoll()
   scaffoldJob.value = null
   try {
@@ -453,33 +443,6 @@ async function applyPlan() {
     showToast('failure', translateApiError(error))
   } finally {
     applying.value = false
-  }
-}
-
-async function cleanupResources() {
-  if (!hasCreatedResources.value) return
-  const confirmed = await confirmDialog(t('wizard.cleanup_confirm'), {
-    acceptLabel: t('wizard.cleanup'),
-    rejectLabel: t('action.cancel'),
-    acceptSeverity: 'danger',
-  })
-  if (!confirmed) return
-
-  cleaning.value = true
-  stopScaffoldPoll()
-  scaffoldJob.value = null
-  try {
-    const res = await apiSend('POST', '/api/project-wizard/cleanup', {
-      created_resources: result.value.created_resources,
-    })
-    cleanupSummary.value = res.cleanup
-    if (res.bootstrap) applyBootstrap(res.bootstrap)
-    else await loadBootstrap({ silent: true })
-    showToast('success', t(res.message_key || 'wizard.cleaned_up'))
-  } catch (error) {
-    showToast('failure', translateApiError(error))
-  } finally {
-    cleaning.value = false
   }
 }
 
@@ -654,7 +617,6 @@ function resetWizard() {
   step.value = 1
   plan.value = null
   result.value = null
-  cleanupSummary.value = null
 }
 
 onBeforeUnmount(stopScaffoldPoll)
@@ -1191,13 +1153,11 @@ onMounted(async () => {
         <Card
           class="wizard-card wizard-result-hero"
           :class="
-            cleanupSummary
-              ? 'is-cleaned'
-              : result.status !== 'success'
-                ? 'is-error'
-                : environmentFullyReady
-                  ? 'is-success'
-                  : 'is-pending'
+            result.status !== 'success'
+              ? 'is-error'
+              : environmentFullyReady
+                ? 'is-success'
+                : 'is-pending'
           "
         >
           <template #content>
@@ -1206,39 +1166,33 @@ onMounted(async () => {
                 <span
                   class="home-kpi-icon"
                   :class="
-                    cleanupSummary
-                      ? 'is-primary'
-                      : result.status !== 'success'
-                        ? 'is-bad'
-                        : environmentFullyReady
-                          ? 'is-ok'
-                          : 'is-warn'
+                    result.status !== 'success'
+                      ? 'is-bad'
+                      : environmentFullyReady
+                        ? 'is-ok'
+                        : 'is-warn'
                   "
                   aria-hidden="true"
                 >
                   <i
                     :class="[
                       'pi',
-                      cleanupSummary
-                        ? 'pi-trash'
-                        : result.status !== 'success'
-                          ? 'pi-exclamation-triangle'
-                          : environmentFullyReady
-                            ? 'pi-check'
-                            : 'pi-wrench',
+                      result.status !== 'success'
+                        ? 'pi-exclamation-triangle'
+                        : environmentFullyReady
+                          ? 'pi-check'
+                          : 'pi-wrench',
                     ]"
                   />
                 </span>
                 <div>
                   <h3>
                     {{
-                      cleanupSummary
-                        ? t('wizard.cleaned_up')
-                        : result.status !== 'success'
-                          ? t('wizard.apply_failed')
-                          : environmentFullyReady
-                            ? t('wizard.applied')
-                            : t('wizard.result_needs_setup')
+                      result.status !== 'success'
+                        ? t('wizard.apply_failed')
+                        : environmentFullyReady
+                          ? t('wizard.applied')
+                          : t('wizard.result_needs_setup')
                     }}
                   </h3>
                   <p class="wizard-subtitle">
@@ -1247,7 +1201,7 @@ onMounted(async () => {
                 </div>
               </div>
               <Button
-                v-if="!cleanupSummary && result.status === 'success' && createdSiteHref"
+                v-if="result.status === 'success' && createdSiteHref"
                 type="button"
                 size="small"
                 :severity="siteReadyToOpen ? 'primary' : 'secondary'"
@@ -1263,25 +1217,8 @@ onMounted(async () => {
           </template>
         </Card>
 
-        <Card v-if="cleanupSummary" class="wizard-card">
-          <template #title>
-            <span class="wizard-card-title">
-              <i class="pi pi-trash" aria-hidden="true" />
-              {{ t('wizard.cleanup_result_title') }}
-            </span>
-          </template>
-          <template #content>
-            <p v-if="cleanupSummary.cleaned.length" class="wizard-cleanup-line">
-              {{ t('wizard.cleanup_removed') }}: <code>{{ cleanupSummary.cleaned.join(', ') }}</code>
-            </p>
-            <p v-if="cleanupSummary.skipped.length" class="wizard-cleanup-line">
-              {{ t('wizard.cleanup_skipped') }}: <code>{{ cleanupSummary.skipped.join(', ') }}</code>
-            </p>
-          </template>
-        </Card>
-
-        <!-- Prepare Environment (only shown when not cleaned up and any required container or hosts entry isn't ready yet) -->
-        <Card v-if="!cleanupSummary && result.status === 'success' && !environmentFullyReady" class="wizard-card wizard-prepare-card">
+        <!-- Prepare Environment (only shown when any required container or hosts entry isn't ready yet) -->
+        <Card v-if="result.status === 'success' && !environmentFullyReady" class="wizard-card wizard-prepare-card">
           <template #title>
             <div class="wizard-summary-head">
               <span class="wizard-card-title">
@@ -1356,7 +1293,7 @@ onMounted(async () => {
         </Card>
 
         <!-- Next Step: Framework source download (inline progress job + optional manual Terminal) -->
-        <Card v-if="!cleanupSummary && result.scaffold_command && result.status === 'success'" class="wizard-card wizard-scaffold-card">
+        <Card v-if="result.scaffold_command && result.status === 'success'" class="wizard-card wizard-scaffold-card">
           <template #title>
             <div class="wizard-summary-head">
               <span class="wizard-card-title">
@@ -1486,7 +1423,7 @@ onMounted(async () => {
           </template>
         </Card>
 
-        <Card v-if="!cleanupSummary" class="wizard-card">
+        <Card class="wizard-card">
           <template #title>
             <span class="wizard-card-title">
               <i class="pi pi-check-square" aria-hidden="true" />
@@ -1514,15 +1451,12 @@ onMounted(async () => {
           <Button type="button" severity="secondary" outlined icon="pi pi-plus" :label="t('wizard.new_project')" @click="resetWizard" />
           <div class="wizard-footer-right">
             <Button
-              v-if="hasCreatedResources && !cleanupSummary"
               type="button"
-              severity="danger"
+              severity="secondary"
               outlined
-              icon="pi pi-trash"
-              :label="t('wizard.cleanup')"
-              :loading="cleaning"
-              :disabled="cleaning || scaffoldRunning || autoScaffolding"
-              @click="cleanupResources"
+              icon="pi pi-folder"
+              :label="t('nav.projects')"
+              @click="router.push({ name: 'projects' })"
             />
             <Button type="button" icon="pi pi-home" :label="t('nav.home')" @click="router.push('/')" />
           </div>
