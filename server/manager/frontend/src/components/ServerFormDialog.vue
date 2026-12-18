@@ -13,7 +13,6 @@ import DomainNameCombobox from './DomainNameCombobox.vue'
 import { useManager } from '../composables/useManager'
 import { apiGet } from '../api'
 import {
-  CREATE_COMMANDS,
   FRAMEWORK_PRESETS,
   SOURCE_PREFIX,
   buildDocRoot,
@@ -58,7 +57,7 @@ const phpPicked = ref(false)
 const detected = ref(null)
 const advancedOpen = ref(false)
 
-/** Add-mode code origin: 'existing' | 'create' | 'git'. */
+/** Add-mode code origin: 'existing' | 'git' (new projects hand off to ProjectWizardView). */
 const sourceMode = ref('existing')
 const sourceModeTouched = ref(false)
 const gitUrl = ref('')
@@ -112,11 +111,6 @@ const frameworkOptions = computed(() =>
   })),
 )
 
-const frameworkShortLabel = computed(() => {
-  const full = t(`form.framework_${frameworkId.value}`)
-  return full.replace(/\s*\([^)]*\)\s*$/, '').trim() || full
-})
-
 const frameworkHint = computed(() => {
   const key = `form.framework_hint.${frameworkId.value}`
   const translated = t(key)
@@ -168,8 +162,6 @@ const previewUrl = computed(() => {
 const detectedMarker = computed(() => (!frameworkTouched.value && detected.value?.marker) || '')
 
 const folderExists = computed(() => detected.value?.exists === true)
-const hasCreateCommand = computed(() => Boolean(CREATE_COMMANDS[frameworkId.value]))
-const canScaffold = computed(() => !editingKey.value && !folderExists.value && hasCreateCommand.value)
 const canCloneGit = computed(() => !editingKey.value && !folderExists.value)
 const selectedPhpRunning = computed(() => phpServiceState(form.php_version) === 'running')
 
@@ -184,17 +176,6 @@ const sourceOptions = computed(() => [
     disabled: false,
   },
   {
-    id: 'create',
-    icon: 'pi-bolt',
-    title: t('form.source_create_title'),
-    desc: folderExists.value
-      ? t('form.source_create_unavailable_exists')
-      : !hasCreateCommand.value
-        ? t('form.source_create_unavailable_framework')
-        : t('form.source_create_desc', { framework: frameworkShortLabel.value }),
-    disabled: !canScaffold.value,
-  },
-  {
     id: 'git',
     icon: 'pi-download',
     title: t('form.source_git_title'),
@@ -202,6 +183,14 @@ const sourceOptions = computed(() => [
       ? t('form.source_git_unavailable_exists')
       : t('form.source_git_desc'),
     disabled: !canCloneGit.value,
+  },
+  {
+    id: 'wizard',
+    icon: 'pi-sparkles',
+    title: t('form.source_create_title'),
+    desc: t('form.source_wizard_desc'),
+    disabled: false,
+    handoff: true,
   },
 ])
 
@@ -224,14 +213,12 @@ const advancedSummary = computed(() => {
 const submitLabel = computed(() => {
   if (isPending('save')) return t('action.working')
   if (editingKey.value) return t('form.save')
-  if (sourceMode.value === 'create' && canScaffold.value) return t('form.add_and_create')
   if (sourceMode.value === 'git' && canCloneGit.value) return t('form.add_and_clone')
   return t('form.add')
 })
 
 const submitIcon = computed(() => {
   if (editingKey.value) return 'pi pi-check'
-  if (sourceMode.value === 'create' && canScaffold.value) return 'pi pi-bolt'
   if (sourceMode.value === 'git' && canCloneGit.value) return 'pi pi-download'
   return 'pi pi-plus'
 })
@@ -284,7 +271,33 @@ function resetPathToPreset() {
   applyFrameworkPath({ force: true })
 }
 
+function openProjectWizard() {
+  const query = {}
+  if (['laravel', 'symfony', 'wordpress'].includes(frameworkId.value)) {
+    query.preset = frameworkId.value
+  }
+  if (String(form.app_name || '').trim()) {
+    query.app_name = String(form.app_name).trim()
+  }
+  if (String(form.domain_name || '').trim()) {
+    query.domain_name = String(form.domain_name).trim().toLowerCase()
+  }
+  if (form.php_version) {
+    query.php_service = form.php_version
+  }
+  if (form.web_server) {
+    query.web_server = form.web_server
+  }
+  query.ssl_enabled = form.ssl_enabled ? '1' : '0'
+  closeModal()
+  router.push({ name: 'project-wizard', query })
+}
+
 function selectSourceMode(id) {
+  if (id === 'wizard') {
+    openProjectWizard()
+    return
+  }
   const option = sourceOptions.value.find((item) => item.id === id)
   if (!option || option.disabled) return
   sourceMode.value = id
@@ -298,20 +311,8 @@ function selectSourceMode(id) {
 
 function reconcileSourceMode() {
   if (editingKey.value) return
-  if (sourceMode.value === 'create' && !canScaffold.value) {
-    sourceMode.value = 'existing'
-  }
   if (sourceMode.value === 'git' && !canCloneGit.value) {
     sourceMode.value = 'existing'
-  }
-  if (!sourceModeTouched.value) {
-    if (folderExists.value) {
-      sourceMode.value = 'existing'
-    } else if (hasCreateCommand.value && selectedPhpRunning.value) {
-      sourceMode.value = 'create'
-    } else {
-      sourceMode.value = 'existing'
-    }
   }
 }
 
@@ -323,7 +324,7 @@ function openAdd() {
   openAddModal()
   form.php_version = newestRunningPhp() || form.php_version
   applyFrameworkPath({ force: true })
-  sourceMode.value = hasCreateCommand.value && selectedPhpRunning.value ? 'create' : 'existing'
+  sourceMode.value = 'existing'
 }
 
 function openEdit(key) {
@@ -528,11 +529,7 @@ async function onSubmit() {
     return
   }
 
-  const run = url
-    ? cloneCommand()
-    : !editingKey.value && sourceMode.value === 'create' && canScaffold.value
-      ? CREATE_COMMANDS[frameworkId.value]
-      : ''
+  const run = url ? cloneCommand() : ''
 
   const phpId = form.php_version
   const key = await saveServer(editingKey.value ? {} : { framework: frameworkId.value })
@@ -766,13 +763,14 @@ async function onSubmit() {
               <span class="server-form-source-head">
                 <i class="pi" :class="opt.icon" aria-hidden="true" />
                 <strong>{{ opt.title }}</strong>
+                <i v-if="opt.handoff" class="pi pi-arrow-right server-form-source-arrow" aria-hidden="true" />
               </span>
               <small>{{ opt.desc }}</small>
             </button>
           </div>
 
           <p
-            v-if="(sourceMode === 'create' || sourceMode === 'git') && !selectedPhpRunning"
+            v-if="sourceMode === 'git' && !selectedPhpRunning"
             class="server-form-info-note"
           >
             <i class="pi pi-info-circle" aria-hidden="true" />

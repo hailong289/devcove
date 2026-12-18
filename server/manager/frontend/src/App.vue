@@ -96,7 +96,7 @@ const navItems = computed(() => [
     icon: 'pi-home',
     route: '/',
     tour: 'nav-home',
-    active: route.name === 'home',
+    active: route.name === 'home' || route.name === 'project-wizard',
   },
   {
     label: t('nav.domains'),
@@ -113,14 +113,6 @@ const navItems = computed(() => [
     route: '/workspaces',
     tour: 'nav-workspaces',
     active: route.name === 'workspaces',
-  },
-  {
-    label: t('nav.wizard'),
-    group: 'sites',
-    icon: 'pi-sparkles',
-    route: '/wizard',
-    tour: 'nav-wizard',
-    active: route.name === 'project-wizard',
   },
   {
     label: t('nav.web_server'),

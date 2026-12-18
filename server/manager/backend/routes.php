@@ -174,6 +174,8 @@ return [
     ['POST', '/project-wizard/plan', [ProjectWizardController::class, 'plan']],
     ['POST', '/project-wizard/apply', [ProjectWizardController::class, 'apply']],
     ['POST', '/project-wizard/cleanup', [ProjectWizardController::class, 'cleanup']],
+    ['POST', '/project-wizard/scaffold/start', [ProjectWizardController::class, 'startScaffold']],
+    ['GET', '/project-wizard/scaffold/(?P<jobId>[a-f0-9]{24})', [ProjectWizardController::class, 'scaffoldStatus']],
     ['POST', '/ssl/trust', [SslTrustController::class, 'store']],
     ['GET', '/ssl/trust', [SslTrustController::class, 'show']],
     ['GET', '/crons/(?P<service>supervisor(?:-[0-9.]+(?:-alpine|-trixie)?))', [CronController::class, 'index']],

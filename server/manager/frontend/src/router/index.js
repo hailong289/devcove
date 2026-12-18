@@ -264,6 +264,36 @@ router.beforeEach(async (to) => {
   return true
 })
 
+const CHUNK_RELOAD_KEY = 'devcove.chunk_reload_at'
+
+function reloadForStaleChunk(targetPath = '') {
+  try {
+    const last = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) || 0)
+    if (Date.now() - last < 10_000) return
+    sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()))
+  } catch (_) {}
+  if (targetPath) {
+    window.location.assign(targetPath)
+  } else {
+    window.location.reload()
+  }
+}
+
+router.onError((error, to) => {
+  const msg = String(error?.message || error || '')
+  if (/Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(msg)) {
+    const dest = to?.fullPath ? `${BASE}${to.fullPath === '/' ? '' : to.fullPath}` : ''
+    reloadForStaleChunk(dest)
+  }
+})
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (event) => {
+    event.preventDefault()
+    reloadForStaleChunk()
+  })
+}
+
 export default router
 
 export { BASE as MANAGE_BASE }

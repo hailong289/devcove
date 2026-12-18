@@ -2605,7 +2605,14 @@ $wizPlan = $wizard->plan([
     'enable_worker' => true,
     'download_source' => true,
 ]);
-assert_true($wizPlan['valid'] === true && $wizPlan['requires_network'] === true && str_contains($wizPlan['env_preview'], 'DB_HOST=mysql_container'), 'wizard: plans laravel setup with network flag and env preview');
+assert_true(
+    $wizPlan['valid'] === true
+        && $wizPlan['requires_network'] === true
+        && str_contains($wizPlan['env_preview'], 'DB_HOST=mysql_container')
+        && str_contains($wizPlan['scaffold_command'], 'mv .env /tmp/.devcove-env')
+        && str_contains($wizPlan['scaffold_command'], 'php artisan key:generate'),
+    'wizard: plans laravel setup with network flag, env preview, and .env-safe scaffold command',
+);
 
 // Pre-existing .env must never be overwritten
 mkdir($rmTmp . '/project/server/source/existing-app', 0775, true);

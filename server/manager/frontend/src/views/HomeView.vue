@@ -512,6 +512,15 @@ onUnmounted(() => window.clearInterval(healthTimer))
           <input ref="importInput" type="file" accept=".json,application/json" hidden @change="importConfig" />
           <Button
             type="button"
+            severity="secondary"
+            outlined
+            icon="pi pi-sparkles"
+            :label="t('nav.wizard')"
+            :disabled="busy || loading"
+            @click="router.push({ name: 'project-wizard' })"
+          />
+          <Button
+            type="button"
             data-tour="home-add"
             icon="pi pi-plus"
             :label="t('form.add')"
@@ -619,6 +628,15 @@ onUnmounted(() => window.clearInterval(healthTimer))
             :label="t('home.empty_add')"
             :disabled="busy"
             @click="openAdd"
+          />
+          <Button
+            type="button"
+            severity="secondary"
+            outlined
+            icon="pi pi-sparkles"
+            :label="t('nav.wizard')"
+            :disabled="busy"
+            @click="router.push({ name: 'project-wizard' })"
           />
           <Button
             type="button"

@@ -2,3 +2,4 @@
 *.yml text eol=lf
 *.yaml text eol=lf
 docker-compose.yml text eol=lf
+scripts/composer/bin/* text eol=lf

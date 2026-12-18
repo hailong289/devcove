@@ -46,4 +46,21 @@ final class ProjectWizardController extends Controller
             'bootstrap' => $this->bootstrapPayload(),
         ]);
     }
+
+    public function startScaffold(Request $request, array $params = []): Response
+    {
+        $job = (new ProjectWizard())->startScaffold($request->json());
+
+        return Response::json([
+            'job' => $job,
+            'message_key' => 'wizard.scaffold_started',
+        ], 202);
+    }
+
+    public function scaffoldStatus(Request $request, array $params = []): Response
+    {
+        $job = (new ProjectWizard())->scaffoldStatus((string) ($params['jobId'] ?? ''));
+
+        return Response::json(['job' => $job]);
+    }
 }

@@ -7,6 +7,8 @@ namespace Manager\Models;
 use Manager\Http\HttpException;
 use Manager\Support\AtomicFile;
 use Manager\Support\Config;
+use Manager\Support\DockerExec;
+use Manager\Support\JsonFile;
 use Manager\Support\LocalCertTrust;
 
 /**
@@ -160,11 +162,13 @@ final class ProjectWizard
             ];
         }
 
+        $scaffoldCommand = $willScaffold ? $this->renderScaffoldCommand($preset, $spec) : '';
+
         if ($willScaffold) {
             $steps[] = [
                 'id' => 'scaffold',
                 'action' => 'terminal_command',
-                'target' => $preset['scaffold_command'],
+                'target' => $scaffoldCommand,
                 'network' => true,
             ];
         }
@@ -184,7 +188,7 @@ final class ProjectWizard
             'worker_preview' => ($spec['enable_worker'] && $preset['supports_worker'])
                 ? $this->renderWorkerConfig($spec, $preset)
                 : '',
-            'scaffold_command' => $willScaffold ? $preset['scaffold_command'] : '',
+            'scaffold_command' => $scaffoldCommand,
         ];
     }
 
@@ -416,6 +420,193 @@ final class ProjectWizard
     }
 
     /**
+     * Launch the preset's scaffold command detached inside the site's PHP container
+     * and track its live output as a pollable background job.
+     *
+     * @param array<string, mixed> $input
+     * @return array<string, mixed>
+     */
+    public function startScaffold(array $input): array
+    {
+        $siteKey = trim((string) ($input['site_key'] ?? ''));
+        $presetId = strtolower(trim((string) ($input['preset'] ?? '')));
+        $createEnv = !empty($input['create_env']);
+
+        if (!isset(self::PRESETS[$presetId])) {
+            throw new HttpException('wizard.invalid_preset', 422);
+        }
+        $preset = self::PRESETS[$presetId];
+
+        $servers = (new EnvConfig($this->envPath))->allOrEmpty();
+        $server = is_array($servers[$siteKey] ?? null) ? $servers[$siteKey] : null;
+        if ($server === null) {
+            throw new HttpException('wizard.scaffold_site_missing', 404);
+        }
+
+        $container = ltrim(trim((string) ($server['CONTAINER_PHP_VERSION'] ?? '')), '/');
+        $serverPath = rtrim(trim((string) ($server['SERVER_PATH'] ?? '')), '/');
+        if ($container === '' || $serverPath === '') {
+            throw new HttpException('wizard.scaffold_php_not_running', 409);
+        }
+
+        $suffix = (string) ($preset['docroot_suffix'] ?? '');
+        $projectDir = $serverPath;
+        if ($suffix !== '' && str_ends_with($projectDir, '/' . $suffix)) {
+            $projectDir = substr($projectDir, 0, -(strlen($suffix) + 1));
+        }
+        if ($projectDir === '') {
+            throw new HttpException('wizard.scaffold_site_missing', 422);
+        }
+
+        $containerId = DockerExec::containerIdByName($container);
+        $inspect = $containerId !== null ? DockerExec::inspectNamedContainer($container) : null;
+        if ($containerId === null || !is_array($inspect) || empty($inspect['State']['Running'])) {
+            throw new HttpException('wizard.scaffold_php_not_running', 409);
+        }
+
+        $scaffoldCmd = $this->renderScaffoldCommand($preset, ['create_env' => $createEnv]);
+        if ($scaffoldCmd === '') {
+            throw new HttpException('wizard.invalid_preset', 422);
+        }
+
+        $jobId = bin2hex(random_bytes(12));
+        $logPath = '/tmp/devcove-scaffold-' . $jobId . '.log';
+        $shellCmd = sprintf(
+            'mkdir -p %s && cd %s && COMPOSER_ALLOW_SUPERUSER=1 COMPOSER_NO_INTERACTION=1 TERM=dumb /bin/sh -c %s > %s 2>&1',
+            escapeshellarg($projectDir),
+            escapeshellarg($projectDir),
+            escapeshellarg($scaffoldCmd),
+            escapeshellarg($logPath),
+        );
+
+        $execId = DockerExec::startDetachedExec($containerId, ['/bin/sh', '-c', $shellCmd]);
+        if ($execId === '') {
+            throw new HttpException('wizard.scaffold_start_failed', 502);
+        }
+
+        $startedAt = gmdate('Y-m-d\TH:i:s\Z');
+        $record = [
+            'job_id' => $jobId,
+            'site_key' => $siteKey,
+            'preset' => $presetId,
+            'container' => $container,
+            'exec_id' => $execId,
+            'log_path' => $logPath,
+            'status' => 'running',
+            'exit_code' => null,
+            'log' => '',
+            'started_at' => $startedAt,
+            'finished_at' => null,
+        ];
+        $this->saveScaffoldJob($jobId, $record);
+
+        return $this->publicScaffoldJob($record);
+    }
+
+    /**
+     * Poll a running or finished scaffold job for its latest log output and exit status.
+     *
+     * @return array<string, mixed>
+     */
+    public function scaffoldStatus(string $jobId): array
+    {
+        if (preg_match('/^[a-f0-9]{24}$/', $jobId) !== 1) {
+            throw new HttpException('wizard.scaffold_job_not_found', 404);
+        }
+        $record = $this->readScaffoldJob($jobId);
+        if ($record === null) {
+            throw new HttpException('wizard.scaffold_job_not_found', 404);
+        }
+        if (($record['status'] ?? '') !== 'running') {
+            return $this->publicScaffoldJob($record);
+        }
+
+        $container = (string) ($record['container'] ?? '');
+        $execId = (string) ($record['exec_id'] ?? '');
+        $logPath = (string) ($record['log_path'] ?? '');
+        $containerId = $container !== '' ? DockerExec::containerIdByName($container) : null;
+
+        $log = (string) ($record['log'] ?? '');
+        if ($containerId !== null && $logPath !== '') {
+            try {
+                $read = DockerExec::run(
+                    $containerId,
+                    ['/bin/sh', '-c', 'tail -c 65536 ' . escapeshellarg($logPath) . ' 2>/dev/null || true'],
+                    '',
+                    5,
+                    65536,
+                );
+                $log = (string) ($read['stdout'] ?? '');
+            } catch (\Throwable) {
+                // Keep last captured log on transient read failure.
+            }
+        }
+
+        $info = $execId !== '' ? DockerExec::inspectExec($execId) : null;
+        $running = is_array($info) && !empty($info['Running']);
+        $record['log'] = $log;
+
+        if (!$running) {
+            $exitCode = is_array($info) ? (int) ($info['ExitCode'] ?? 1) : 1;
+            $record['status'] = $exitCode === 0 ? 'done' : 'failed';
+            $record['exit_code'] = $exitCode;
+            $record['finished_at'] = gmdate('Y-m-d\TH:i:s\Z');
+            $this->saveScaffoldJob($jobId, $record);
+            if ($containerId !== null && $logPath !== '') {
+                try {
+                    DockerExec::run($containerId, ['/bin/sh', '-c', 'rm -f ' . escapeshellarg($logPath)], '', 3, 1024);
+                } catch (\Throwable) {
+                }
+            }
+        }
+
+        return $this->publicScaffoldJob($record);
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function readScaffoldJob(string $jobId): ?array
+    {
+        $path = $this->runtimePath . '/wizard-jobs/' . $jobId . '.json';
+
+        return JsonFile::readObject($path);
+    }
+
+    /**
+     * @param array<string, mixed> $record
+     */
+    private function saveScaffoldJob(string $jobId, array $record): void
+    {
+        $dir = $this->runtimePath . '/wizard-jobs';
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0775, true);
+        }
+        $encoded = json_encode($record, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        if (is_string($encoded)) {
+            AtomicFile::write($dir . '/' . $jobId . '.json', $encoded . "\n");
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $record
+     * @return array<string, mixed>
+     */
+    private function publicScaffoldJob(array $record): array
+    {
+        return [
+            'job_id' => (string) ($record['job_id'] ?? ''),
+            'site_key' => (string) ($record['site_key'] ?? ''),
+            'preset' => (string) ($record['preset'] ?? ''),
+            'status' => (string) ($record['status'] ?? 'running'),
+            'exit_code' => $record['exit_code'] ?? null,
+            'log' => (string) ($record['log'] ?? ''),
+            'started_at' => (string) ($record['started_at'] ?? ''),
+            'finished_at' => $record['finished_at'] ?? null,
+        ];
+    }
+
+    /**
      * @param array<string, mixed> $input
      * @return array<string, mixed>
      */
@@ -491,6 +682,30 @@ final class ProjectWizard
             'container_project_dir' => $containerProjectDir,
             'server_path' => $serverPath,
         ];
+    }
+
+    /**
+     * Wrap Composer create-project so a wizard-created .env does not trigger
+     * "Project directory is not empty", restoring .env (and APP_KEY for Laravel) afterward.
+     *
+     * @param array<string, mixed> $preset
+     * @param array<string, mixed> $spec
+     */
+    private function renderScaffoldCommand(array $preset, array $spec): string
+    {
+        $base = (string) ($preset['scaffold_command'] ?? '');
+        if ($base === '' || empty($spec['create_env']) || !str_starts_with($base, 'composer create-project ')) {
+            return $base;
+        }
+
+        $afterRestore = ($preset['id'] ?? '') === 'laravel' ? ' && php artisan key:generate' : '';
+
+        return sprintf(
+            'if [ -f .env ]; then mv .env /tmp/.devcove-env && (%s && mv -f /tmp/.devcove-env .env%s || { [ -f .env ] || mv /tmp/.devcove-env .env; exit 1; }); else %s; fi',
+            $base,
+            $afterRestore,
+            $base,
+        );
     }
 
     /**

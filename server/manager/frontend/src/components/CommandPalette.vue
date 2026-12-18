@@ -30,6 +30,13 @@ const entries = computed(() => {
     icon: page.icon,
     to: page.route,
   }))
+  out.push({
+    id: 'page:/wizard',
+    label: t('wizard.title'),
+    hint: t('palette.kind_page'),
+    icon: 'pi-sparkles',
+    to: '/wizard',
+  })
   for (const [key, server] of Object.entries(data.servers || {})) {
     const domain = server.DOMAIN_NAME || ''
     const name = domain || server.APP_NAME || key

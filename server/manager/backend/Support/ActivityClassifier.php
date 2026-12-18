@@ -466,6 +466,9 @@ final class ActivityClassifier
         if ($method === 'POST' && $path === '/project-wizard/cleanup') {
             return ['category' => 'config', 'action' => 'wizard.cleanup', 'target' => 'project-wizard'];
         }
+        if ($method === 'POST' && $path === '/project-wizard/scaffold/start') {
+            return ['category' => 'config', 'action' => 'wizard.scaffold', 'target' => (string) ($request->input('site_key') ?? 'project-wizard')];
+        }
         if ($method === 'POST' && $path === '/config/import') {
             return ['category' => 'config', 'action' => 'config.import', 'target' => 'config'];
         }
