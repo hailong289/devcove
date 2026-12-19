@@ -6,10 +6,17 @@
 
 [![GitHub release](https://img.shields.io/github/v/release/hailong289/devcove)](https://github.com/hailong289/devcove/releases)
 [![License: MIT](https://img.shields.io/github/license/hailong289/devcove)](LICENSE)
+[![Hướng dẫn sử dụng trên YouTube](https://img.shields.io/badge/YouTube-H%C6%B0%E1%BB%9Bng%20d%E1%BA%ABn%20s%E1%BB%AD%20d%E1%BB%A5ng-red?logo=youtube&logoColor=white)](https://www.youtube.com/watch?v=LDnBWYJIeQk)
 
 Dân PHP hẳn đã quá quen cảnh này. Project cũ vẫn chạy PHP 7.4, project khác cần 8.3, còn project mới thì đòi 8.6. Chỗ này dùng MySQL, chỗ kia dùng PostgreSQL, chỗ nọ lại cần thêm Redis và một queue worker. Cài hết chừng ấy thứ lên một máy mà không để chúng giẫm chân nhau là việc ngốn hàng giờ, trong khi bạn chỉ muốn ngồi viết code.
 
 Devcove đưa toàn bộ những thứ đó vào Docker và trao quyền điều khiển cho bạn. Chỉ cần trỏ tới thư mục chứa các project, mỗi project sẽ có phiên bản PHP riêng, domain local kiểu `my-app.test` kèm HTTPS, và chỉ bật những dịch vụ mà nó thật sự cần. Bạn điều khiển mọi thứ qua giao diện web, ứng dụng desktop hoặc một công cụ dòng lệnh. Devcove chạy trên macOS, Windows và Linux, và thứ duy nhất nó cần ở máy bạn là Docker.
+
+## Hướng dẫn sử dụng (Video)
+
+[![Hướng dẫn sử dụng Devcove trên YouTube](https://img.youtube.com/vi/LDnBWYJIeQk/hqdefault.jpg)](https://www.youtube.com/watch?v=LDnBWYJIeQk)
+
+*Bấm vào ảnh trên để xem video hướng dẫn cách sử dụng chi tiết trên YouTube.*
 
 ## Devcove mang lại gì
 

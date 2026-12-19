@@ -6,10 +6,17 @@
 
 [![GitHub release](https://img.shields.io/github/v/release/hailong289/devcove)](https://github.com/hailong289/devcove/releases)
 [![License: MIT](https://img.shields.io/github/license/hailong289/devcove)](LICENSE)
+[![Video Guide on YouTube](https://img.shields.io/badge/YouTube-Video%20Guide-red?logo=youtube&logoColor=white)](https://www.youtube.com/watch?v=LDnBWYJIeQk)
 
 Most PHP developers know the routine. One project still runs on PHP 7.4, another needs 8.3, and the new one wants 8.6. One talks to MySQL, another to PostgreSQL, and a third needs Redis and a queue worker. Installing all of that on one machine, and keeping the pieces from stepping on each other, costs hours you would rather spend writing code.
 
 Devcove moves the whole stack into Docker and hands you the controls. Point it at the folder where your projects live, and each project gets its own PHP version, a local domain such as `my-app.test` with HTTPS, and only the services it needs. You run everything from a web interface, a desktop app, or one command-line tool. Devcove works on macOS, Windows, and Linux, and the only thing it needs from your machine is Docker.
+
+## Video Guide
+
+[![How to use Devcove on YouTube](https://img.youtube.com/vi/LDnBWYJIeQk/hqdefault.jpg)](https://www.youtube.com/watch?v=LDnBWYJIeQk)
+
+*Click the thumbnail above to watch the step-by-step usage guide on YouTube.*
 
 ## What you get
 
