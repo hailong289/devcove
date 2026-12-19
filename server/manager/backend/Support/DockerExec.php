@@ -652,7 +652,7 @@ PHP;
         $inspect = self::inspectNamedContainer('manager_container');
         $image = is_array($inspect) ? (string) ($inspect['Config']['Image'] ?? '') : '';
 
-        return $image !== '' ? $image : 'long301001/devcove:manager';
+        return $image !== '' ? $image : 'ghcr.io/hailong289/devcove:manager';
     }
 
     public static function mountSource(string $containerName, string $destination): ?string

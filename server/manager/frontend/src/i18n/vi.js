@@ -2229,6 +2229,7 @@ export const vi = {
   'wizard.step_label.directory': 'Thư mục project',
   'wizard.step_label.site': 'Cấu hình site & domain',
   'wizard.step_label.env_file': 'File cấu hình .env',
+  'wizard.step_label.database': 'Cơ sở dữ liệu (Database)',
   'wizard.step_label.worker': 'Supervisor worker',
   'wizard.step_label.scaffold': 'Tải mã nguồn (Terminal)',
   'wizard.plan_action.create': 'Tạo mới',

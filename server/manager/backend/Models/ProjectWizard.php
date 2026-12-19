@@ -153,6 +153,15 @@ final class ProjectWizard
             ];
         }
 
+        if ($spec['database'] === 'mysql' || $spec['database'] === 'postgres') {
+            $steps[] = [
+                'id' => 'database',
+                'action' => 'create',
+                'target' => $spec['database'] . ' / ' . $spec['db_name'],
+                'network' => false,
+            ];
+        }
+
         if ($spec['enable_worker'] && $preset['supports_worker']) {
             $steps[] = [
                 'id' => 'worker',
@@ -297,6 +306,11 @@ final class ProjectWizard
                     $steps[] = ['id' => 'env_file', 'status' => 'failed', 'target' => $envFileRel, 'detail' => $e->getMessage()];
                 }
             }
+        }
+
+        // Step 3b: Create MySQL / PostgreSQL database when the DB container is running.
+        if (!$failed && ($spec['database'] === 'mysql' || $spec['database'] === 'postgres')) {
+            $steps[] = $this->ensureDatabase($spec, $reloadWeb);
         }
 
         // Step 4: Supervisor worker config (never overwrite existing conf).
@@ -698,7 +712,9 @@ final class ProjectWizard
             return $base;
         }
 
-        $afterRestore = ($preset['id'] ?? '') === 'laravel' ? ' && php artisan key:generate --force' : '';
+        $afterRestore = ($preset['id'] ?? '') === 'laravel'
+            ? ' && php artisan key:generate --force && (php artisan migrate --force || true)'
+            : '';
 
         return sprintf(
             'if [ -f .env ]; then mv .env /tmp/.devcove-env.$$ && (%s && mv -f /tmp/.devcove-env.$$ .env%s || { [ -f .env ] || mv /tmp/.devcove-env.$$ .env; exit 1; }); else %s; fi',
@@ -823,6 +839,93 @@ final class ProjectWizard
             'stdout_logfile_backups=2',
             'stopwaitsecs=30',
         ]) . "\n";
+    }
+
+    /**
+     * Create the configured MySQL or PostgreSQL database if its container is running.
+     * Non-fatal when the DB container is not started yet so project setup still succeeds.
+     *
+     * @param array<string, mixed> $spec
+     * @return array{id: string, status: string, target: string, detail: string}
+     */
+    private function ensureDatabase(array $spec, bool $allowDocker): array
+    {
+        $dbType = (string) ($spec['database'] ?? 'none');
+        $dbName = (string) ($spec['db_name'] ?? '');
+        $target = $dbType . ' / ' . $dbName;
+
+        if (!$allowDocker) {
+            return ['id' => 'database', 'status' => 'skipped', 'target' => $target, 'detail' => 'docker_skipped'];
+        }
+        if (preg_match('/^[a-zA-Z0-9_]+$/', $dbName) !== 1) {
+            return ['id' => 'database', 'status' => 'skipped', 'target' => $target, 'detail' => 'invalid_name'];
+        }
+
+        $container = $dbType === 'postgres' ? 'postgres_container' : 'mysql_container';
+        try {
+            $containerId = DockerExec::containerIdByName($container);
+            $inspect = $containerId !== null ? DockerExec::inspectNamedContainer($container) : null;
+            if ($containerId === null || !is_array($inspect) || empty($inspect['State']['Running'])) {
+                return ['id' => 'database', 'status' => 'skipped', 'target' => $target, 'detail' => 'database_not_running'];
+            }
+
+            $envList = is_array($inspect['Config']['Env'] ?? null) ? $inspect['Config']['Env'] : [];
+            if ($dbType === 'postgres') {
+                $pgUser = $this->containerEnvValue($envList, 'POSTGRES_USER') ?? 'postgres';
+                $check = DockerExec::run(
+                    $containerId,
+                    ['psql', '-U', $pgUser, '-d', 'postgres', '-tAc', sprintf("SELECT 1 FROM pg_database WHERE datname='%s'", $dbName)],
+                    '',
+                    10,
+                    1024,
+                );
+                if (trim((string) ($check['stdout'] ?? '')) === '1') {
+                    return ['id' => 'database', 'status' => 'skipped', 'target' => $target, 'detail' => 'already_exists'];
+                }
+                $res = DockerExec::run(
+                    $containerId,
+                    ['psql', '-U', $pgUser, '-d', 'postgres', '-c', sprintf('CREATE DATABASE "%s";', $dbName)],
+                    '',
+                    10,
+                    4096,
+                );
+            } else {
+                $mysqlPass = $this->containerEnvValue($envList, 'MYSQL_ROOT_PASSWORD') ?? '1';
+                $sql = sprintf(
+                    'CREATE DATABASE IF NOT EXISTS `%s` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;',
+                    $dbName,
+                );
+                $cmd = $mysqlPass !== ''
+                    ? 'MYSQL_PWD=' . escapeshellarg($mysqlPass) . ' mysql -uroot -e ' . escapeshellarg($sql)
+                    : 'mysql -uroot -e ' . escapeshellarg($sql);
+                $res = DockerExec::run($containerId, ['sh', '-c', $cmd], '', 10, 4096);
+            }
+
+            if ((int) ($res['exit_code'] ?? 1) === 0) {
+                return ['id' => 'database', 'status' => 'ok', 'target' => $target, 'detail' => ''];
+            }
+
+            $err = trim((string) ($res['stderr'] ?? $res['stdout'] ?? 'create_failed'));
+
+            return ['id' => 'database', 'status' => 'skipped', 'target' => $target, 'detail' => $err !== '' ? $err : 'create_failed'];
+        } catch (\Throwable $e) {
+            return ['id' => 'database', 'status' => 'skipped', 'target' => $target, 'detail' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * @param list<mixed> $envList
+     */
+    private function containerEnvValue(array $envList, string $key): ?string
+    {
+        $prefix = $key . '=';
+        foreach ($envList as $entry) {
+            if (is_string($entry) && str_starts_with($entry, $prefix)) {
+                return substr($entry, strlen($prefix));
+            }
+        }
+
+        return null;
     }
 
     private function isDirectoryNonEmpty(string $dir): bool

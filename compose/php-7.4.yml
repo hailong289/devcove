@@ -1,7 +1,7 @@
 services:
   php-7.4:
     profiles: ["php-7.4"]
-    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:php-7.4
+    image: ${DEVCOVE_IMAGE_REPO:-ghcr.io/hailong289/devcove}:php-7.4
     pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
     build:
       context: ./docker_files
@@ -35,7 +35,7 @@ services:
 
   supervisor-7.4:
     profiles: ["supervisor-7.4"]
-    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:php-7.4
+    image: ${DEVCOVE_IMAGE_REPO:-ghcr.io/hailong289/devcove}:php-7.4
     pull_policy: missing
     container_name: supervisor74_container
     logging:
