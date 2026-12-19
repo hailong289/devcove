@@ -2631,11 +2631,32 @@ $wizPlan = $wizard->plan([
 assert_true(
     $wizPlan['valid'] === true
         && $wizPlan['requires_network'] === true
+        && str_contains($wizPlan['env_preview'], 'APP_KEY=')
         && str_contains($wizPlan['env_preview'], 'DB_HOST=mysql_container')
         && str_contains($wizPlan['scaffold_command'], 'mv .env /tmp/.devcove-env')
         && str_contains($wizPlan['scaffold_command'], 'php artisan key:generate'),
     'wizard: plans laravel setup with network flag, env preview, and .env-safe scaffold command',
 );
+
+// Fresh Laravel apply generates a valid base64 APP_KEY immediately
+$freshLaravel = $wizard->apply([
+    'preset' => 'laravel',
+    'app_name' => 'fresh-laravel',
+    'domain_name' => 'fresh-laravel.test',
+    'folder' => 'fresh-laravel',
+    'php_service' => 'php-8.3',
+    'database' => 'mysql',
+    'create_env' => true,
+    'enable_worker' => false,
+    'download_source' => false,
+], false);
+$freshLaravelEnv = (string) @file_get_contents($rmTmp . '/project/server/source/fresh-laravel/.env');
+assert_true(
+    $freshLaravel['status'] === 'success'
+        && preg_match('/^APP_KEY=base64:[A-Za-z0-9+\/=]{40,}$/m', $freshLaravelEnv) === 1,
+    'wizard: laravel .env includes a generated base64 APP_KEY',
+);
+$wizard->cleanup($freshLaravel['created_resources']);
 
 // Pre-existing .env must never be overwritten
 mkdir($rmTmp . '/project/server/source/existing-app', 0775, true);

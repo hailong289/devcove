@@ -6,9 +6,21 @@
 services:
   env-init:
     pull_policy: build
+    build:
+      context: .
+      dockerfile: ./docker_files/env-init.Dockerfile
   dns:
     pull_policy: build
+    build:
+      context: .
+      dockerfile: ./docker_files/dns.Dockerfile
   nginx:
     pull_policy: build
+    build:
+      context: .
+      dockerfile: ./docker_files/nginx.Dockerfile
   manager:
     pull_policy: build
+    build:
+      context: .
+      dockerfile: ./docker_files/manager.Dockerfile

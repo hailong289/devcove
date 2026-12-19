@@ -217,6 +217,9 @@ prepare_compose_tmp() {
             "$1"
     }
     rewrite_compose_paths /project/docker-compose.yml > "$tmp_dir/docker-compose.yml"
+    if [ -f /project/docker-compose.dev.yml ]; then
+        rewrite_compose_paths /project/docker-compose.dev.yml > "$tmp_dir/docker-compose.dev.yml"
+    fi
     for f in /project/compose/*.yml; do
         [ -f "$f" ] || continue
         rewrite_compose_paths "$f" > "$tmp_dir/compose/$(basename "$f")"
@@ -300,45 +303,72 @@ resolve_host_project() {
     fi
 }
 
+is_dev_build_env() {
+    [ -f /project/.env ] && grep -Eq '^[[:space:]]*(DEVCOVE_IMAGE_REPO=["'\'']?devcove-local["'\'']?|DEVCOVE_PULL_POLICY=["'\'']?build["'\'']?)[[:space:]]*$' /project/.env
+}
+
+is_local_build_only() {
+    _lbo_compose_file="$1"
+    _lbo_service="$2"
+    _lbo_service_file="$(dirname "$_lbo_compose_file")/compose/${_lbo_service}.yml"
+    if [ -f "$_lbo_service_file" ] && grep -q 'image: devcove-local:' "$_lbo_service_file"; then
+        return 0
+    fi
+    is_dev_build_env
+}
+
+service_has_build_definition() {
+    _sbd_compose_file="$1"
+    _sbd_service="$2"
+    _sbd_service_file="$(dirname "$_sbd_compose_file")/compose/${_sbd_service}.yml"
+    if [ -f "$_sbd_service_file" ] && grep -Eq '^[[:space:]]+build:[[:space:]]*$' "$_sbd_service_file"; then
+        return 0
+    fi
+    if is_dev_build_env && [ -f "$(dirname "$_sbd_compose_file")/docker-compose.dev.yml" ]; then
+        return 0
+    fi
+    return 1
+}
+
 run_compose_create() {
     project_name="$1"
     compose_file="$2"
     profile="$3"
     service="$4"
+    dev_compose="$(dirname "$compose_file")/docker-compose.dev.yml"
 
-    # Generated PHP images are not published; build before create.
     set -- docker compose -p "$project_name"
     if [ -f /project/.env ]; then
         set -- "$@" --env-file /project/.env
     fi
-    set -- "$@" -f "$compose_file" --profile "$profile" build --progress=plain "$service"
+    set -- "$@" -f "$compose_file"
+    if is_dev_build_env && [ -f "$dev_compose" ]; then
+        set -- "$@" -f "$dev_compose"
+    fi
+    set -- "$@" --profile "$profile" build --progress=plain "$service"
     run_retrying_hub "$@" || return 1
 
     set -- docker compose -p "$project_name"
     if [ -f /project/.env ]; then
         set -- "$@" --env-file /project/.env
     fi
-    set -- "$@" -f "$compose_file" --profile "$profile" create "$service"
+    set -- "$@" -f "$compose_file"
+    if is_dev_build_env && [ -f "$dev_compose" ]; then
+        set -- "$@" -f "$dev_compose"
+    fi
+    set -- "$@" --profile "$profile" create "$service"
     "$@"
 }
 
-# Hub images (MySQL/Redis/RabbitMQ/Kafka): prefer pull, then create.
-# devcove-local:* is built on this machine. Pulling that name from Hub always
-# fails, and a multi-arch build then has to reach auth.docker.io for every platform.
+# Pre-built Hub images (PHP, Nginx, MySQL, Redis, RabbitMQ, Kafka, etc.): prefer pull, then create.
+# devcove-local:* or DEVCOVE_PULL_POLICY=build is built locally on this machine.
 run_compose_pull_create() {
     project_name="$1"
     compose_file="$2"
     profile="$3"
     service="$4"
 
-    service_file="$(dirname "$compose_file")/compose/${service}.yml"
-    local_build_only=0
-    if [ -f "$service_file" ] && grep -q 'image: devcove-local:' "$service_file"; then
-        local_build_only=1
-    elif [ -f /project/.env ] && grep -Eq '^[[:space:]]*(DEVCOVE_IMAGE_REPO=["'\'']?devcove-local["'\'']?|DEVCOVE_PULL_POLICY=["'\'']?build["'\'']?)[[:space:]]*$' /project/.env; then
-        local_build_only=1
-    fi
-    if [ "$local_build_only" -eq 1 ]; then
+    if is_local_build_only "$compose_file" "$service"; then
         run_compose_create "$project_name" "$compose_file" "$profile" "$service"
         return $?
     fi
@@ -354,9 +384,13 @@ run_compose_pull_create() {
     if [ -f /project/.env ]; then
         set -- "$@" --env-file /project/.env
     fi
-    set -- "$@" -f "$compose_file" --profile "$profile" create "$service"
+    set -- "$@" -f "$compose_file" --profile "$profile" create --no-build "$service"
     if "$@"; then
         return 0
+    fi
+
+    if ! service_has_build_definition "$compose_file" "$service"; then
+        return 1
     fi
 
     set -- docker compose -p "$project_name"
@@ -385,7 +419,7 @@ run_compose_create_or_pull() {
     if [ -f /project/.env ]; then
         set -- "$@" --env-file /project/.env
     fi
-    set -- "$@" -f "$compose_file" --profile "$profile" create "$service"
+    set -- "$@" -f "$compose_file" --profile "$profile" create --no-build "$service"
     if "$@"; then
         return 0
     fi
@@ -394,6 +428,28 @@ run_compose_create_or_pull() {
 }
 
 run_compose_recreate_start() {
+    project_name="$1"
+    compose_file="$2"
+    profile="$3"
+    service="$4"
+    dev_compose="$(dirname "$compose_file")/docker-compose.dev.yml"
+
+    set -- docker compose -p "$project_name"
+    if [ -f /project/.env ]; then
+        set -- "$@" --env-file /project/.env
+    fi
+    set -- "$@" -f "$compose_file"
+    if is_dev_build_env && [ -f "$dev_compose" ]; then
+        set -- "$@" -f "$dev_compose"
+    fi
+    if [ -n "$profile" ]; then
+        set -- "$@" --profile "$profile"
+    fi
+    set -- "$@" up -d --no-deps --force-recreate "$service"
+    "$@"
+}
+
+run_compose_recreate_start_no_build() {
     project_name="$1"
     compose_file="$2"
     profile="$3"
@@ -407,7 +463,7 @@ run_compose_recreate_start() {
     if [ -n "$profile" ]; then
         set -- "$@" --profile "$profile"
     fi
-    set -- "$@" up -d --no-deps --force-recreate "$service"
+    set -- "$@" up -d --no-deps --no-build --force-recreate "$service"
     "$@"
 }
 
@@ -483,12 +539,16 @@ run_compose_file_build() {
     compose_yml="$2"
     profile="$3"
     service="$4"
+    dev_compose="$(dirname "$compose_yml")/docker-compose.dev.yml"
 
     set -- docker compose -p "$project_name"
     if [ -f /project/.env ]; then
         set -- "$@" --env-file /project/.env
     fi
     set -- "$@" -f "$compose_yml"
+    if is_dev_build_env && [ -f "$dev_compose" ]; then
+        set -- "$@" -f "$dev_compose"
+    fi
     if [ -n "$profile" ]; then
         set -- "$@" --profile "$profile"
     fi
@@ -511,6 +571,24 @@ run_compose_file_create() {
         set -- "$@" --profile "$profile"
     fi
     set -- "$@" create "$service"
+    "$@"
+}
+
+run_compose_file_create_no_build() {
+    project_name="$1"
+    compose_yml="$2"
+    profile="$3"
+    service="$4"
+
+    set -- docker compose -p "$project_name"
+    if [ -f /project/.env ]; then
+        set -- "$@" --env-file /project/.env
+    fi
+    set -- "$@" -f "$compose_yml"
+    if [ -n "$profile" ]; then
+        set -- "$@" --profile "$profile"
+    fi
+    set -- "$@" create --no-build "$service"
     "$@"
 }
 
@@ -578,32 +656,38 @@ handle_compose_file_request() {
         prepare_compose_tmp "$host_project" "$tmp_dir"
         log_file="$STATUS_DIR/$queue_key.last-$action.log"
         : >"$log_file"
-        while IFS='|' read -r service profile container has_build; do
+        while IFS='|' read -r service profile container has_build can_build; do
             [ -n "$service" ] || continue
             case "$action" in
                 create)
-                    if [ "$has_build" = "1" ]; then
+                    if [ "$has_build" = "1" ] || { [ "$can_build" = "1" ] && is_dev_build_env; }; then
                         if run_compose_file_build "$project_name" "$tmp_dir/docker-compose.yml" "$profile" "$service" >>"$log_file" 2>&1 \
                             && run_compose_file_create "$project_name" "$tmp_dir/docker-compose.yml" "$profile" "$service" >>"$log_file" 2>&1; then
                             ok=1
                         fi
-                    elif run_compose_file_create "$project_name" "$tmp_dir/docker-compose.yml" "$profile" "$service" >>"$log_file" 2>&1; then
+                    elif run_compose_file_create_no_build "$project_name" "$tmp_dir/docker-compose.yml" "$profile" "$service" >>"$log_file" 2>&1; then
                         ok=1
-                    else
-                        if run_compose_file_pull "$project_name" "$tmp_dir/docker-compose.yml" "$profile" "$service" >>"$log_file" 2>&1 \
-                            && run_compose_file_create "$project_name" "$tmp_dir/docker-compose.yml" "$profile" "$service" >>"$log_file" 2>&1; then
-                            ok=1
-                        fi
+                    elif run_compose_file_pull "$project_name" "$tmp_dir/docker-compose.yml" "$profile" "$service" >>"$log_file" 2>&1 \
+                        && run_compose_file_create_no_build "$project_name" "$tmp_dir/docker-compose.yml" "$profile" "$service" >>"$log_file" 2>&1; then
+                        ok=1
+                    elif [ "$can_build" = "1" ] \
+                        && run_compose_file_build "$project_name" "$tmp_dir/docker-compose.yml" "$profile" "$service" >>"$log_file" 2>&1 \
+                        && run_compose_file_create "$project_name" "$tmp_dir/docker-compose.yml" "$profile" "$service" >>"$log_file" 2>&1; then
+                        ok=1
                     fi
                     ;;
                 recreate)
                     run_compose_file_rm "$project_name" "$tmp_dir/docker-compose.yml" "$profile" "$service" >>"$log_file" 2>&1 || true
-                    if [ "$has_build" = "1" ]; then
+                    if [ "$has_build" = "1" ] || { [ "$can_build" = "1" ] && is_dev_build_env; }; then
                         if run_compose_file_build "$project_name" "$tmp_dir/docker-compose.yml" "$profile" "$service" >>"$log_file" 2>&1 \
                             && run_compose_recreate_start "$project_name" "$tmp_dir/docker-compose.yml" "$profile" "$service" >>"$log_file" 2>&1; then
                             ok=1
                         fi
                     elif run_compose_file_pull "$project_name" "$tmp_dir/docker-compose.yml" "$profile" "$service" >>"$log_file" 2>&1 \
+                        && run_compose_recreate_start_no_build "$project_name" "$tmp_dir/docker-compose.yml" "$profile" "$service" >>"$log_file" 2>&1; then
+                        ok=1
+                    elif [ "$can_build" = "1" ] \
+                        && run_compose_file_build "$project_name" "$tmp_dir/docker-compose.yml" "$profile" "$service" >>"$log_file" 2>&1 \
                         && run_compose_recreate_start "$project_name" "$tmp_dir/docker-compose.yml" "$profile" "$service" >>"$log_file" 2>&1; then
                         ok=1
                     fi
@@ -638,7 +722,7 @@ BEGIN { svc=""; profile=""; container=""; has_build="0"; has_image="0" }
 /^services:[[:space:]]*$/ { in_services=1; next }
 in_services && /^[^ #]/ && !/^  / { exit }
 in_services && /^  [a-zA-Z0-9][a-zA-Z0-9._-]*:[[:space:]]*$/ {
-    if (svc != "") print svc "|" profile "|" container "|" (has_build == "1" && has_image != "1" ? "1" : "0")
+    if (svc != "") print svc "|" profile "|" container "|" (has_build == "1" && has_image != "1" ? "1" : "0") "|" has_build
     svc=$1
     sub(/:$/, "", svc)
     profile=""
@@ -660,7 +744,7 @@ in_services && /^    container_name:/ {
 }
 in_services && /^    image:/ { has_image="1" }
 in_services && /^    build:/ { has_build="1" }
-END { if (svc != "") print svc "|" profile "|" container "|" (has_build == "1" && has_image != "1" ? "1" : "0") }
+END { if (svc != "") print svc "|" profile "|" container "|" (has_build == "1" && has_image != "1" ? "1" : "0") "|" has_build }
 ' "/project/compose/$target_compose_file")
 EOF
         rm -rf "$tmp_dir"
@@ -669,7 +753,7 @@ EOF
     final_state="error"
     if [ "$ok" -eq 1 ]; then
         final_state="not_created"
-        while IFS='|' read -r _svc _profile container _has_build; do
+        while IFS='|' read -r _svc _profile container _has_build _can_build; do
             [ -n "$container" ] || continue
             s=$(container_state "$container")
             if [ "$s" = "running" ]; then
@@ -685,7 +769,7 @@ BEGIN { svc=""; profile=""; container=""; has_build="0"; has_image="0" }
 /^services:[[:space:]]*$/ { in_services=1; next }
 in_services && /^[^ #]/ && !/^  / { exit }
 in_services && /^  [a-zA-Z0-9][a-zA-Z0-9._-]*:[[:space:]]*$/ {
-    if (svc != "") print svc "|" profile "|" container "|" (has_build == "1" && has_image != "1" ? "1" : "0")
+    if (svc != "") print svc "|" profile "|" container "|" (has_build == "1" && has_image != "1" ? "1" : "0") "|" has_build
     svc=$1
     sub(/:$/, "", svc)
     profile=""
@@ -707,7 +791,7 @@ in_services && /^    container_name:/ {
 }
 in_services && /^    image:/ { has_image="1" }
 in_services && /^    build:/ { has_build="1" }
-END { if (svc != "") print svc "|" profile "|" container "|" (has_build == "1" && has_image != "1" ? "1" : "0") }
+END { if (svc != "") print svc "|" profile "|" container "|" (has_build == "1" && has_image != "1" ? "1" : "0") "|" has_build }
 ' "/project/compose/$target_compose_file")
 EOF2
         write_compose_file_status "$queue_key" "$final_state" "php_controller.action_success" "$request_id" "$target_compose_file"
@@ -987,7 +1071,16 @@ if [ "$action" = "pull-recreate" ]; then
 elif [ "$action" = "recreate" ]; then
     log_file="$STATUS_DIR/$service.last-recreate.log"
     : >"$log_file"
-    if run_compose_file_build "$project_name" "$tmp_dir/docker-compose.yml" "$profile" "$service" >>"$log_file" 2>&1 \
+    if { [ "$service" = "nginx" ] || is_infra_service "$service"; } && ! is_dev_build_env; then
+        if run_compose_recreate_start_no_build "$project_name" "$tmp_dir/docker-compose.yml" "$profile" "$service" >>"$log_file" 2>&1; then
+            ok=1
+        elif run_compose_file_pull "$project_name" "$tmp_dir/docker-compose.yml" "$profile" "$service" >>"$log_file" 2>&1 \
+            && run_compose_recreate_start_no_build "$project_name" "$tmp_dir/docker-compose.yml" "$profile" "$service" >>"$log_file" 2>&1; then
+            ok=1
+        else
+            cp "$log_file" "$STATUS_DIR/last-recreate-error.log" 2>/dev/null || true
+        fi
+    elif run_compose_file_build "$project_name" "$tmp_dir/docker-compose.yml" "$profile" "$service" >>"$log_file" 2>&1 \
         && run_compose_recreate_start "$project_name" "$tmp_dir/docker-compose.yml" "$profile" "$service" >>"$log_file" 2>&1; then
         ok=1
     else
@@ -1021,7 +1114,7 @@ elif is_supervisor_service "$service"; then
 else
     log_file="$STATUS_DIR/$service.last-create.log"
     : >"$log_file"
-    if run_compose_create "$project_name" "$tmp_dir/docker-compose.yml" \
+    if run_compose_pull_create "$project_name" "$tmp_dir/docker-compose.yml" \
         "$profile" "$service" >>"$log_file" 2>&1; then
         ok=1
     else
