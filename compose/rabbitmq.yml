@@ -1,7 +1,7 @@
 services:
   rabbitmq:
     profiles: ["rabbitmq"]
-    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:rabbitmq-3-management
+    image: ${DEVCOVE_IMAGE_REPO:-ghcr.io/hailong289/devcove}:rabbitmq-3-management
     pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
     build:
       context: ./docker_files

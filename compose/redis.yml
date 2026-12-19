@@ -1,7 +1,7 @@
 services:
   redis:
     profiles: ["redis"]
-    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:redis-alpine
+    image: ${DEVCOVE_IMAGE_REPO:-ghcr.io/hailong289/devcove}:redis-alpine
     pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
     build:
       context: ./docker_files

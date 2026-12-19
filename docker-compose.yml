@@ -34,7 +34,7 @@ include:
 
 services:
   env-init:
-    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:env-init
+    image: ${DEVCOVE_IMAGE_REPO:-ghcr.io/hailong289/devcove}:env-init
     pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
     container_name: env_init_container
     logging:
@@ -76,7 +76,7 @@ services:
     restart: "no"
 
   nginx:
-    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:nginx
+    image: ${DEVCOVE_IMAGE_REPO:-ghcr.io/hailong289/devcove}:nginx
     pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
     container_name: nginx_container
     logging:
@@ -111,7 +111,7 @@ services:
       - app-network
 
   dns:
-    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:dns
+    image: ${DEVCOVE_IMAGE_REPO:-ghcr.io/hailong289/devcove}:dns
     pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
     container_name: dns_container
     logging:
@@ -134,7 +134,7 @@ services:
         ipv4_address: ${APP_DNS_IP:-10.213.53.53}
 
   manager:
-    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:manager
+    image: ${DEVCOVE_IMAGE_REPO:-ghcr.io/hailong289/devcove}:manager
     pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
     container_name: manager_container
     logging:

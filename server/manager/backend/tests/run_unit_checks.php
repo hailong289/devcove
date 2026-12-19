@@ -528,12 +528,12 @@ try {
 
 $parsedImage = ComposeFileParser::services("services:\n  mysql:\n    image: mysql:8.4\n");
 assert_true(($parsedImage[0]['image'] ?? '') === 'mysql:8.4', 'compose parser image field');
-$parsedInterpolated = ComposeFileParser::services("services:\n  mysql:\n    image: \${DEVCOVE_IMAGE_REPO:-long301001/devcove}:mysql\n");
-assert_true(($parsedInterpolated[0]['image'] ?? '') === 'long301001/devcove:mysql', 'compose parser interpolates image default');
+$parsedInterpolated = ComposeFileParser::services("services:\n  mysql:\n    image: \${DEVCOVE_IMAGE_REPO:-ghcr.io/hailong289/devcove}:mysql\n");
+assert_true(($parsedInterpolated[0]['image'] ?? '') === 'ghcr.io/hailong289/devcove:mysql', 'compose parser interpolates image default');
 $envTmp = sys_get_temp_dir() . '/mpd-interp-' . uniqid('', true) . '.env';
 file_put_contents($envTmp, "DEVCOVE_IMAGE_REPO=devcove-local\n");
 assert_true(
-    ComposeFileParser::interpolateEnv('${DEVCOVE_IMAGE_REPO:-long301001/devcove}:mysql', $envTmp) === 'devcove-local:mysql',
+    ComposeFileParser::interpolateEnv('${DEVCOVE_IMAGE_REPO:-ghcr.io/hailong289/devcove}:mysql', $envTmp) === 'devcove-local:mysql',
     'compose parser interpolates image from .env',
 );
 @unlink($envTmp);
@@ -2634,8 +2634,10 @@ assert_true(
         && str_contains($wizPlan['env_preview'], 'APP_KEY=')
         && str_contains($wizPlan['env_preview'], 'DB_HOST=mysql_container')
         && str_contains($wizPlan['scaffold_command'], 'mv .env /tmp/.devcove-env')
-        && str_contains($wizPlan['scaffold_command'], 'php artisan key:generate'),
-    'wizard: plans laravel setup with network flag, env preview, and .env-safe scaffold command',
+        && str_contains($wizPlan['scaffold_command'], 'php artisan key:generate')
+        && str_contains($wizPlan['scaffold_command'], 'php artisan migrate --force')
+        && in_array('database', array_column($wizPlan['steps'], 'id'), true),
+    'wizard: plans laravel setup with network flag, database step, env preview, and .env-safe scaffold command',
 );
 
 // Fresh Laravel apply generates a valid base64 APP_KEY immediately
