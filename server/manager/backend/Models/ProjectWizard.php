@@ -698,10 +698,10 @@ final class ProjectWizard
             return $base;
         }
 
-        $afterRestore = ($preset['id'] ?? '') === 'laravel' ? ' && php artisan key:generate' : '';
+        $afterRestore = ($preset['id'] ?? '') === 'laravel' ? ' && php artisan key:generate --force' : '';
 
         return sprintf(
-            'if [ -f .env ]; then mv .env /tmp/.devcove-env && (%s && mv -f /tmp/.devcove-env .env%s || { [ -f .env ] || mv /tmp/.devcove-env .env; exit 1; }); else %s; fi',
+            'if [ -f .env ]; then mv .env /tmp/.devcove-env.$$ && (%s && mv -f /tmp/.devcove-env.$$ .env%s || { [ -f .env ] || mv /tmp/.devcove-env.$$ .env; exit 1; }); else %s; fi',
             $base,
             $afterRestore,
             $base,
@@ -759,10 +759,12 @@ final class ProjectWizard
             return implode("\n", $lines) . "\n";
         }
 
-        // Laravel default
+        // Laravel default — include APP_KEY so Laravel boots immediately and `php artisan key:generate` can replace it.
+        $appKey = $preview ? '' : ('base64:' . base64_encode(random_bytes(32)));
         $lines = [
             'APP_NAME="' . $spec['app_name'] . '"',
             'APP_ENV=local',
+            'APP_KEY=' . $appKey,
             'APP_DEBUG=true',
             'APP_URL=' . $appUrl,
         ];
