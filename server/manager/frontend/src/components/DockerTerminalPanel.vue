@@ -597,7 +597,7 @@ onMounted(async () => {
   }
 })
 
-// A hidden tab releases its php -S worker; `since=offset` resumes without losing output.
+// A hidden tab releases its php-fpm worker; `since=offset` resumes without losing output.
 onDeactivated(stopOutputStream)
 onActivated(startOutputStream)
 

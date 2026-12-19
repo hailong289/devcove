@@ -6,7 +6,7 @@ namespace Manager\Support;
 
 /**
  * Exclusive status locks for compose helpers and in-container extension execs.
- * fopen mode "x" is the O_EXCL create; two php -S workers cannot both win.
+ * fopen mode "x" is the O_EXCL create; two php-fpm workers cannot both win.
  */
 final class JobLock
 {
@@ -136,6 +136,9 @@ final class JobLock
             AtomicFile::write($statusPath, json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n");
         } elseif (!is_file($statusPath)) {
             AtomicFile::write($statusPath, json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n");
+        }
+        if ($requestId !== '') {
+            ActivityLog::completeSafe($requestId, 'failed', 'php_controller.action_failed');
         }
     }
 }

@@ -5,11 +5,13 @@ import { useI18n } from 'vue-i18n'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
+import Select from 'primevue/select'
 import Message from 'primevue/message'
-import Tag from 'primevue/tag'
 import { apiGet, apiSend } from '../api'
 import { useManager } from '../composables/useManager'
 import { confirmDialog } from '../lib/confirm'
+import ActionMenu from '../components/ActionMenu.vue'
+import { handOffToDataTools, takePhpRunHandOff } from '../lib/dataTools'
 import { useTabActive } from '../lib/routeTabs'
 
 const MonacoEditor = defineAsyncComponent(() => import('../components/MonacoEditor.vue'))
@@ -25,6 +27,9 @@ const {
   showToast,
   translateApiError,
   phpServiceState,
+  phpAction,
+  phpActionEnabled,
+  isPending,
   loadBootstrap,
   data,
 } = useManager()
@@ -47,21 +52,83 @@ const nameInput = ref(null)
 const importInput = ref(null)
 const code = ref(DEFAULT_CODE)
 const result = ref(null)
+// Full screen: the whole run page covers the window.
+const expanded = ref(false)
+const outputView = ref('text')
+// Pretty JSON when stdout is a JSON object or array; scalars stay plain text.
+const outputJson = computed(() => {
+  const text = result.value?.stdout?.trim()
+  if (!text || !/^[[{]/.test(text)) return null
+  try {
+    return JSON.stringify(JSON.parse(text), null, 2)
+  } catch {
+    return null
+  }
+})
+const outputViews = computed(() => (outputJson.value ? ['text', 'html', 'json'] : ['text', 'html']))
+watch(outputJson, (json) => {
+  if (!json && outputView.value === 'json') outputView.value = 'text'
+})
+const JSON_TOKEN = /("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g
+const outputJsonHtml = computed(() =>
+  (outputJson.value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(JSON_TOKEN, (match, str, colon, literal, num) => {
+      if (str) return colon ? `<span class="json-key">${str}</span>${colon}` : `<span class="json-string">${str}</span>`
+      if (literal) return `<span class="json-literal">${literal}</span>`
+      return `<span class="json-number">${num}</span>`
+    }),
+)
+
+async function copyOutput() {
+  const text = [result.value?.stdout, result.value?.stderr].filter(Boolean).join('\n')
+  try {
+    await navigator.clipboard.writeText(text)
+    showToast('success', t('php_controller.run_copied'))
+  } catch {
+    showToast('failure', t('php_controller.run_copy_failed'))
+  }
+}
+watch(expanded, (value) => {
+  document.body.style.overflow = value ? 'hidden' : ''
+})
 const updatedAt = ref('')
 const lastSavedCode = ref('')
 let saveTimer = null
 let skipWatch = false
 
 const target = computed(() => data.php_controllers?.targets?.[service.value] || {})
-const label = computed(() => {
-  const named = target.value.label
-  if (named) return named
-  const id = service.value
-  if (/^php-/.test(id)) return id.replace(/^php-/, 'PHP ')
-  return id
-})
 const running = computed(() => phpServiceState(service.value) === 'running')
-const title = computed(() => t('php_controller.run_title', { version: label.value }))
+const SITE_KEY_PREFIX = 'php-run-site:'
+// Sites on this PHP container; picking one runs snippets in its folder with Composer and Laravel loaded.
+const siteKey = ref('')
+const siteOptions = computed(() => {
+  const container = target.value.container
+  const sites = Object.entries(data.servers || {})
+    .filter(([, server]) => container && server?.CONTAINER_PHP_VERSION === container)
+    .map(([key, server]) => ({ value: key, label: server.DOMAIN_NAME || server.APP_NAME || key }))
+  return [{ value: '', label: t('php_controller.run_site_none') }, ...sites]
+})
+watch(
+  service,
+  (id) => {
+    try {
+      siteKey.value = (id && localStorage.getItem(SITE_KEY_PREFIX + id)) || ''
+    } catch {
+      siteKey.value = ''
+    }
+  },
+  { immediate: true },
+)
+watch(siteKey, (key) => {
+  try {
+    if (service.value) localStorage.setItem(SITE_KEY_PREFIX + service.value, key)
+  } catch {
+    /* private window */
+  }
+})
 const canRun = computed(() => running.value && !pending.value && code.value.trim() !== '')
 const dirty = computed(() => code.value !== lastSavedCode.value)
 const exitClass = computed(() => {
@@ -395,7 +462,8 @@ async function exportSessions() {
   link.href = url
   link.download = `${service.value}-sessions.json`
   link.click()
-  URL.revokeObjectURL(url)
+  // The desktop app saves downloads asynchronously; keep the blob alive until it has read it.
+  setTimeout(() => URL.revokeObjectURL(url), 60000)
 }
 
 async function importSessions(event) {
@@ -434,7 +502,11 @@ async function runCode() {
     const payload = await apiSend(
       'POST',
       `/api/php-controllers/${service.value}/run`,
-      { code: code.value, session_id: sessionId.value || undefined },
+      {
+        code: code.value,
+        session_id: sessionId.value || undefined,
+        site: siteOptions.value.some((option) => option.value && option.value === siteKey.value) ? siteKey.value : undefined,
+      },
       { timeout: 25000 },
     )
     result.value = payload.php_run || null
@@ -454,22 +526,57 @@ async function runCode() {
   }
 }
 
-function goBack() {
-  router.push({ name: 'php-versions' })
+const serviceOptions = computed(() =>
+  Object.entries(data.php_controllers?.targets || {}).map(([value, item]) => ({
+    value,
+    label: phpServiceState(value) === 'running' ? `${item.label || value} · ${t('php_controller.state_running')}` : item.label || value,
+  })),
+)
+// Container not running: start (or create) it here, or jump to a version that already runs.
+const startAction = computed(() => ['start', 'create'].find((action) => phpActionEnabled(service.value, action)) || '')
+const runningAlternative = computed(() => serviceOptions.value.find((option) => option.value !== service.value && phpServiceState(option.value) === 'running'))
+function switchService(next) {
+  if (next && next !== service.value) router.push({ name: 'php-version-run', params: { service: next } })
 }
+
+const sessionMenu = computed(() => [
+  { id: 'rename', label: t('php_controller.session_rename'), disabled: !!mutating.value || !sessionId.value, run: () => openRenameModal() },
+  { id: 'import', label: t('php_controller.session_import'), disabled: !!mutating.value || loading.value, run: () => importInput.value?.click() },
+  { id: 'export', label: t('php_controller.session_export'), disabled: !!mutating.value || loading.value || !sessions.value.length, run: exportSessions },
+  { id: 'delete', label: t('action.delete'), danger: true, disabled: !!mutating.value || !sessionId.value, loading: mutating.value === 'delete', run: () => deleteSession() },
+])
 
 const tabActive = useTabActive()
 
 function onKeydown(event) {
   // Hidden run tabs keep their listener; only the visible one may run code.
   if (nameModalOpen.value || !tabActive.value) return
+  // Monaco claims Esc (closing suggestions, find, …) with preventDefault; only an unclaimed Esc collapses.
+  if (event.key === 'Escape' && expanded.value && !event.defaultPrevented) {
+    expanded.value = false
+    return
+  }
   if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
     event.preventDefault()
     runCode()
   }
 }
 
+/** Data tools queued a snippet: put it right after the opening tag of the open session. */
+function insertHandOff() {
+  const snippet = takePhpRunHandOff()
+  if (!snippet) return
+  const opening = code.value.match(/^\s*<\?php[^\n]*\n?/)?.[0] ?? ''
+  code.value = `${opening || '<?php\n'}${snippet}\n${code.value.slice(opening.length)}`
+}
+
 watch(code, () => scheduleSave())
+watch(
+  () => route.query.insert,
+  (value, old) => {
+    if (value && value !== old && !loading.value) insertHandOff()
+  },
+)
 watch(service, async (next, prev) => {
   if (saveTimer) {
     clearTimeout(saveTimer)
@@ -491,6 +598,7 @@ onMounted(async () => {
   window.addEventListener('keydown', onKeydown)
   window.addEventListener('beforeunload', onBeforeUnload)
   await loadScratch()
+  insertHandOff()
 })
 
 function onBeforeUnload() {
@@ -503,6 +611,7 @@ function onBeforeUnload() {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeydown)
+  document.body.style.overflow = ''
   window.removeEventListener('beforeunload', onBeforeUnload)
   if (saveTimer) {
     clearTimeout(saveTimer)
@@ -513,199 +622,211 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section class="panel php-run-page" data-tour="php-run-panel">
-    <div class="panel-heading">
-      <div class="panel-heading-row">
-        <div class="php-detail-heading">
-          <Button
-            type="button"
-            class="icon-back"
-            icon="pi pi-arrow-left"
-            severity="secondary"
-            text
-            rounded
-            :aria-label="t('php_controller.back')"
-            :title="t('php_controller.back')"
-            @click="goBack"
-          />
-          <div>
-            <h2>{{ title }}</h2>
-            <p>{{ t('php_controller.run_subtitle') }}</p>
-          </div>
-        </div>
-        <div class="panel-heading-actions">
-          <input
-            ref="importInput"
-            type="file"
-            accept=".json,application/json"
-            hidden
-            @change="importSessions"
-          />
-          <Button
-            type="button"
-            severity="secondary"
-            outlined
-            icon="pi pi-upload"
-            :label="mutating === 'import' ? t('action.working') : t('php_controller.session_import')"
-            :loading="mutating === 'import'"
-            :disabled="!!mutating || loading"
-            @click="importInput?.click()"
-          />
-          <Button
-            type="button"
-            severity="secondary"
-            outlined
-            icon="pi pi-download"
-            :label="t('php_controller.session_export')"
-            :disabled="!!mutating || loading || !sessions.length"
-            @click="exportSessions"
-          />
-          <Button
-            type="button"
-            data-tour="php-run-session-add"
-            icon="pi pi-plus"
-            :label="mutating === 'create' ? t('action.working') : t('php_controller.session_add')"
-            :loading="mutating === 'create'"
-            :disabled="!!mutating || loading"
-            @click="openCreateModal"
-          />
-        </div>
-      </div>
-    </div>
-
-    <p v-if="loading" class="panel-body">{{ t('loading') }}</p>
-    <div v-else class="php-run-layout">
-      <aside class="php-run-sessions" data-tour="php-run-sessions" :aria-label="t('php_controller.session_name')">
-        <div class="php-run-sessions-head">
-          <span>{{ t('php_controller.session_name') }}</span>
-          <span class="php-run-sessions-count">{{ sessions.length }}</span>
-        </div>
-        <ul>
-          <li
+  <section class="panel php-run-page" :class="{ 'is-expanded': expanded }" data-tour="php-run-panel">
+    <input
+      ref="importInput"
+      type="file"
+      accept=".json,application/json"
+      hidden
+      @change="importSessions"
+    />
+    <div class="php-run-toolbar">
+      <Select
+        :model-value="service"
+        :options="serviceOptions"
+        option-label="label"
+        option-value="value"
+        size="small"
+        :aria-label="t('nav.php_versions')"
+        :disabled="!!mutating || pending"
+        @update:model-value="switchService"
+      />
+      <span class="php-run-site">
+        <span id="php-run-site-label">{{ t('php_controller.run_site') }}</span>
+        <Select
+          v-model="siteKey"
+          aria-labelledby="php-run-site-label"
+          :options="siteOptions"
+          option-label="label"
+          option-value="value"
+          size="small"
+          :disabled="pending"
+          :title="siteKey ? t('php_controller.run_site_hint') : undefined"
+        />
+      </span>
+      <div class="php-run-tabs" data-tour="php-run-sessions">
+        <div role="tablist" :aria-label="t('php_controller.session_name')" class="php-run-tablist">
+          <button
             v-for="item in sessions"
             :key="item.id"
-            :class="{ 'is-selected': item.id === sessionId }"
-            @click="selectSession(item.id)"
-          >
-            <div class="php-run-session-copy">
-              <strong :title="item.name">{{ item.name }}</strong>
-              <span v-if="item.updated_at" class="php-run-session-meta">{{
-                formatSavedAt(item.updated_at)
-              }}</span>
-            </div>
-            <div class="php-run-session-actions">
-              <Button
-                type="button"
-                size="small"
-                severity="secondary"
-                text
-                rounded
-                icon="pi pi-pencil"
-                :aria-label="t('php_controller.session_rename')"
-                :title="t('php_controller.session_rename')"
-                :disabled="!!mutating"
-                @click.stop="openRenameModal(item)"
-              />
-              <Button
-                type="button"
-                size="small"
-                severity="danger"
-                text
-                rounded
-                icon="pi pi-trash"
-                :aria-label="t('action.delete')"
-                :title="t('action.delete')"
-                :disabled="!!mutating"
-                @click.stop="deleteSession(item)"
-              />
-            </div>
-          </li>
-        </ul>
-      </aside>
-
-      <div class="panel-body php-run-editor-pane">
-        <Message
-          v-if="!running"
-          severity="warn"
-          :closable="false"
-          class="php-run-need-running"
-        >
-          {{ t('php_controller.run_need_running') }}
-        </Message>
-        <div class="nginx-template-editor-head">
-          <div class="nginx-template-title">
-            <strong :title="sessionName">{{ sessionName }}</strong>
-            <Tag
-              v-if="dirty"
-              class="home-inline-tag"
-              :value="t('php_controller.run_unsaved')"
-              severity="secondary"
-              rounded
-            />
-          </div>
-          <div class="actions">
-            <Button
-              type="button"
-              size="small"
-              severity="secondary"
-              outlined
-              icon="pi pi-pencil"
-              :label="t('php_controller.session_rename')"
-              :disabled="!!mutating || !sessionId"
-              @click="openRenameModal()"
-            />
-            <Button
-              type="button"
-              size="small"
-              severity="danger"
-              outlined
-              icon="pi pi-trash"
-              :label="mutating === 'delete' ? t('action.working') : t('action.delete')"
-              :loading="mutating === 'delete'"
-              :disabled="!!mutating || !sessionId"
-              @click="deleteSession()"
-            />
-          </div>
-        </div>
-        <div class="php-run-editor" data-tour="php-run-editor">
-          <MonacoEditor
-            v-model="code"
-            language="php"
-            min-height="360px"
-            :read-only="pending"
-            @ready="(editor) => editor?.focus()"
-          />
-        </div>
-        <div class="form-actions php-run-actions" data-tour="php-run-actions">
-          <Button
             type="button"
-            icon="pi pi-play"
-            :label="pending ? t('php_controller.run_running') : t('php_controller.run')"
-            :loading="pending"
-            :disabled="!canRun"
-            @click="runCode"
-          />
-          <span class="php-run-hint">{{ t('php_controller.run_shortcut') }}</span>
-          <span class="php-run-save-status" :class="{ 'is-dirty': dirty }">{{ savedLabel }}</span>
+            role="tab"
+            class="php-run-tab"
+            :aria-selected="item.id === sessionId"
+            :title="item.updated_at ? `${item.name} · ${formatSavedAt(item.updated_at)}` : item.name"
+            :disabled="loading"
+            @click="selectSession(item.id)"
+            @dblclick="openRenameModal(item)"
+          >
+            <span class="php-run-tab-name">{{ item.name }}</span>
+            <span
+              v-if="item.id === sessionId && dirty"
+              class="php-run-tab-dirty"
+              :aria-label="t('php_controller.run_unsaved')"
+            />
+          </button>
         </div>
-        <div v-if="result" class="php-run-output" :class="exitClass" data-tour="php-run-output">
-          <div class="php-run-output-meta">
-            <span v-if="result.timed_out">{{ t('php_controller.run_timed_out') }}</span>
-            <span v-else>
-              {{
-                t('php_controller.run_meta', {
-                  code: result.exit_code,
-                  ms: result.duration_ms,
-                })
-              }}
+        <Button
+          type="button"
+          data-tour="php-run-session-add"
+          size="small"
+          severity="secondary"
+          text
+          rounded
+          icon="pi pi-plus"
+          :aria-label="t('php_controller.session_add')"
+          :title="t('php_controller.session_add')"
+          :loading="mutating === 'create'"
+          :disabled="!!mutating || loading"
+          @click="openCreateModal"
+        />
+      </div>
+      <span class="php-run-save-status" :class="{ 'is-dirty': dirty }">{{ savedLabel }}</span>
+      <ActionMenu compact :items="sessionMenu" />
+      <Button
+        type="button"
+        size="small"
+        severity="secondary"
+        text
+        rounded
+        :icon="expanded ? 'pi pi-window-minimize' : 'pi pi-window-maximize'"
+        :aria-label="expanded ? t('editor.collapse') : t('editor.expand')"
+        :title="expanded ? t('editor.collapse') : t('editor.expand')"
+        @click="expanded = !expanded"
+      />
+      <Button
+        type="button"
+        size="small"
+        data-tour="php-run-actions"
+        icon="pi pi-play"
+        :label="pending ? t('php_controller.run_running') : t('php_controller.run')"
+        :title="t('php_controller.run_shortcut')"
+        :loading="pending"
+        :disabled="!canRun"
+        @click="runCode"
+      />
+    </div>
+
+    <Message v-if="!running" severity="warn" :closable="false" class="php-run-need-running">
+      <div class="php-run-need-running-row">
+        <span>{{ t('php_controller.run_need_running', { version: target.label || service }) }}</span>
+        <Button
+          v-if="startAction"
+          type="button"
+          size="small"
+          :label="t(`php_controller.${startAction}`)"
+          :loading="isPending('php', { service })"
+          @click="phpAction(service, startAction)"
+        />
+        <Button
+          v-if="runningAlternative"
+          type="button"
+          size="small"
+          severity="secondary"
+          outlined
+          :label="t('php_controller.run_switch_to', { version: data.php_controllers.targets[runningAlternative.value]?.label || runningAlternative.value })"
+          @click="switchService(runningAlternative.value)"
+        />
+      </div>
+    </Message>
+
+    <p v-if="loading" class="panel-body">{{ t('loading') }}</p>
+    <div v-else class="php-run-split">
+      <div class="php-run-editor" data-tour="php-run-editor">
+        <MonacoEditor
+          v-model="code"
+          language="php"
+          min-height="0"
+          :read-only="pending"
+          @ready="(editor) => editor?.focus()"
+        />
+      </div>
+      <div
+        class="php-run-output"
+        :class="[exitClass, { 'is-pending': pending }]"
+        data-tour="php-run-output"
+      >
+        <div class="php-run-output-head">
+          <span class="php-run-status">
+            <span class="php-run-status-dot" aria-hidden="true" />
+            <template v-if="pending">{{ t('php_controller.run_running') }}</template>
+            <template v-else-if="!result">{{ t('php_controller.run_output') }}</template>
+            <span v-else-if="result.timed_out" :title="t('php_controller.run_timed_out')">{{ t('php_controller.run_status_timeout') }}</span>
+            <template v-else-if="(result.exit_code ?? 0) !== 0">{{ t('php_controller.run_status_error', { code: result.exit_code }) }}</template>
+            <template v-else>{{ t('php_controller.run_status_ok') }}</template>
+          </span>
+          <span v-if="result && !result.timed_out" class="php-run-duration">{{ result.duration_ms }} ms</span>
+          <span v-if="result?.truncated" class="php-run-truncated" :title="t('php_controller.run_truncated')">{{ t('php_controller.run_truncated_short') }}</span>
+          <span class="php-run-output-tools">
+            <span v-if="result?.stdout" class="php-run-output-view" role="group" :aria-label="t('php_controller.run_output')">
+              <button
+                v-for="view in outputViews"
+                :key="view"
+                type="button"
+                class="php-run-view-btn"
+                :aria-pressed="outputView === view"
+                @click="outputView = view"
+              >
+                {{ t(`php_controller.run_view_${view}`) }}
+              </button>
             </span>
-            <span v-if="result.truncated">{{ t('php_controller.run_truncated') }}</span>
-          </div>
-          <pre v-if="result.stdout" class="php-run-stdout">{{ result.stdout }}</pre>
-          <pre v-if="result.stderr" class="php-run-stderr">{{ result.stderr }}</pre>
-          <p v-if="!result.stdout && !result.stderr" class="php-run-empty">
-            {{ t('php_controller.run_no_output') }}
-          </p>
+            <button
+              v-if="outputJson"
+              type="button"
+              class="php-run-output-icon"
+              :aria-label="t('data_tools.open_in_tools')"
+              :title="t('data_tools.open_in_tools')"
+              @click="router.push(handOffToDataTools('json-tree', result.stdout))"
+            >
+              <i class="pi pi-objects-column" aria-hidden="true"></i>
+            </button>
+            <button
+              v-if="result?.stdout || result?.stderr"
+              type="button"
+              class="php-run-output-icon"
+              :aria-label="t('php_controller.run_copy')"
+              :title="t('php_controller.run_copy')"
+              @click="copyOutput"
+            >
+              <i class="pi pi-copy" aria-hidden="true"></i>
+            </button>
+          </span>
+        </div>
+        <div class="php-run-output-body">
+          <template v-if="result">
+            <!-- Empty sandbox: the output's HTML renders but its scripts, forms and links stay inert. -->
+            <iframe
+              v-if="result.stdout && outputView === 'html'"
+              class="php-run-html"
+              sandbox=""
+              :srcdoc="result.stdout"
+              :title="t('php_controller.run_view_html')"
+            ></iframe>
+            <pre
+              v-else-if="result.stdout && outputView === 'json' && outputJson"
+              class="php-run-json"
+              v-html="outputJsonHtml"
+            />
+            <pre v-else-if="result.stdout" class="php-run-stdout">{{ result.stdout }}</pre>
+            <section v-if="result.stderr" class="php-run-stderr">
+              <span class="php-run-stream-label">stderr</span>
+              <pre>{{ result.stderr }}</pre>
+            </section>
+            <p v-if="!result.stdout && !result.stderr" class="php-run-empty">
+              {{ t('php_controller.run_no_output') }}
+            </p>
+          </template>
+          <p v-else class="php-run-empty">{{ t('php_controller.run_output_placeholder') }}</p>
         </div>
       </div>
     </div>

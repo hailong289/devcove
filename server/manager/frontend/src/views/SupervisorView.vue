@@ -496,7 +496,6 @@ onUnmounted(stopFollow)
         />
         <div>
           <h2>{{ t('supervisor.title_for', { version: phpLabel }) }}</h2>
-          <p>{{ t('supervisor.subtitle_single') }}</p>
         </div>
       </div>
       <Button

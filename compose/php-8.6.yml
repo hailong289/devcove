@@ -1,0 +1,85 @@
+services:
+  php-8.6:
+    profiles: ["php-8.6"]
+    build:
+      context: ./docker_files
+      dockerfile: php8.6.Dockerfile
+    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:php-8.6
+    pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
+    container_name: php8.6_container
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    volumes:
+      - ${SOURCE_DIR:-./server/source}:/var/www/source
+      - ./scripts:/var/scripts
+      - ./nginx/ssl:/var/nginx-ssl:ro
+      - ./runtime/composer:/opt/composer:ro
+      - ./scripts/composer/bin/composer:/usr/local/sbin/composer:ro
+      - ./configs/php8.6/php.ini:/usr/local/etc/php/php.ini
+      - ./configs/php-fpm-dev.conf:/usr/local/etc/php-fpm.d/zzz-devcove.conf:ro
+      - ./configs/supervisord.conf:/etc/supervisord.conf
+    working_dir: /var/www/source
+    command: ["sh", "-c", "/var/scripts/docker/trust-local-certs.sh; exec php-fpm -R"]
+    environment:
+      COMPOSER_PHP_SERVICE: php-8.6
+    depends_on:
+      dns:
+        condition: service_started
+        required: false
+    dns:
+      - ${APP_DNS_IP:-10.213.53.53}
+    networks:
+      - app-network
+
+  supervisor-8.6:
+    profiles: ["supervisor-8.6"]
+    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:php-8.6
+    pull_policy: missing
+    container_name: supervisor86_container
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    volumes:
+      - ${SOURCE_DIR:-./server/source}:/var/www/source
+      - ./scripts:/var/scripts
+      - ./nginx/ssl:/var/nginx-ssl:ro
+      - ./configs/php8.6/php.ini:/usr/local/etc/php/php.ini
+      - ./configs/supervisord.conf:/etc/supervisord.conf:ro
+      - ./configs/supervisor.d/php8.6:/etc/supervisor/conf.d:ro
+      - ./logs/supervisor-8.6:/var/log/supervisor
+    working_dir: /var/www/source
+    command: ["/var/scripts/docker/supervisord.sh"]
+    depends_on:
+      dns:
+        condition: service_started
+        required: false
+      mysql:
+        condition: service_started
+        required: false
+      postgres:
+        condition: service_started
+        required: false
+      redis:
+        condition: service_started
+        required: false
+      rabbitmq:
+        condition: service_started
+        required: false
+      kafka:
+        condition: service_started
+        required: false
+      mailpit:
+        condition: service_started
+        required: false
+      minio:
+        condition: service_started
+        required: false
+    dns:
+      - ${APP_DNS_IP:-10.213.53.53}
+    networks:
+      - app-network

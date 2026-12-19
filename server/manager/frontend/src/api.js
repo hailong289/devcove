@@ -58,6 +58,24 @@ export async function apiGet(path, options = {}) {
   }
 }
 
+let csrfRefreshPromise = null
+
+async function refreshCsrfToken() {
+  if (!csrfRefreshPromise) {
+    csrfRefreshPromise = http
+      .get(withApiPrefix('/api/session'))
+      .then((response) => {
+        const token = response?.data?.csrf_token || ''
+        if (token) setCsrfToken(token)
+        return token
+      })
+      .finally(() => {
+        csrfRefreshPromise = null
+      })
+  }
+  return csrfRefreshPromise
+}
+
 export async function apiSend(method, path, body, options = {}) {
   try {
     const response = await http.request({
@@ -73,6 +91,18 @@ export async function apiSend(method, path, body, options = {}) {
     })
     return response.data
   } catch (error) {
+    // When manager_container restarts/rebuilds, PHP's /tmp session resets and the open tab holds a stale CSRF token.
+    // Refresh once from same-origin /api/session and replay the request transparently.
+    if (
+      !options._csrfRetried &&
+      error?.response?.status === 403 &&
+      error?.response?.data?.error?.key === 'error.invalid_csrf'
+    ) {
+      const fresh = await refreshCsrfToken().catch(() => '')
+      if (fresh) {
+        return apiSend(method, path, body, { ...options, _csrfRetried: true })
+      }
+    }
     normalizeError(error)
   }
 }

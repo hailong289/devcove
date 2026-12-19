@@ -40,6 +40,16 @@ final class Response
         return new self($status, ['error' => $error]);
     }
 
+    public function status(): int
+    {
+        return $this->status;
+    }
+
+    public function data(): array
+    {
+        return $this->data;
+    }
+
     public function send(): void
     {
         if (is_callable($this->streamer)) {

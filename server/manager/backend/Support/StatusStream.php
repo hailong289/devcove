@@ -44,7 +44,7 @@ final class StatusStream
 
     /**
      * One connection, many named SSE events (event: servers|nginx|...).
-     * Avoids exhausting php -S workers when many subsystems are live.
+     * Avoids exhausting php-fpm workers when many subsystems are live.
      *
      * @param array<string, array{
      *     factory: callable(): array<string, mixed>,

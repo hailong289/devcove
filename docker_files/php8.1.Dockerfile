@@ -1,7 +1,7 @@
-FROM php:8.1-fpm-alpine
+FROM public.ecr.aws/docker/library/php:8.1-fpm-alpine
 
 # Composer from the official image: cached as its own layer, no installer download.
-COPY --from=composer:2 /usr/bin/composer /usr/local/bin/composer
+COPY --from=public.ecr.aws/docker/library/composer:2 /usr/bin/composer /usr/local/bin/composer
 
 # Runtime libraries stay. Compilers are installed in a virtual package and removed
 # in this same layer, so they are not part of the image.

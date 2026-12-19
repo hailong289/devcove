@@ -6,6 +6,7 @@ on:
     paths:
       - "server/manager/**"
       - "docker_files/manager.Dockerfile"
+      - "docker_files/manager/**"
       - ".dockerignore"
       - "!**.md"
   workflow_dispatch:

@@ -4,7 +4,7 @@
 declare(strict_types=1);
 
 /**
- * Background loop started next to php -S (see the manager command in docker-compose.yml):
+ * Background loop started next to nginx + php-fpm (see CMD in docker_files/manager.Dockerfile):
  * stops public tunnels whose nginx/Apache container stopped and samples CPU/RAM history of the stack's containers (Dashboard).
  */
 

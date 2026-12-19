@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
+use tauri::webview::DownloadEvent;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::{ManagerExt as _, MacosLauncher};
 use tauri_plugin_dialog::DialogExt;
@@ -225,6 +226,18 @@ fn is_launcher_url(url: &Url) -> bool {
 #[cfg(test)]
 mod navigation_tests {
     use super::*;
+
+    #[test]
+    fn download_path_never_overwrites() {
+        let dir = std::env::temp_dir().join(format!("devcove-dl-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(download_path(&dir, "a.json"), dir.join("a.json"));
+        std::fs::write(dir.join("a.json"), "").unwrap();
+        assert_eq!(download_path(&dir, "a.json"), dir.join("a (1).json"));
+        std::fs::write(dir.join("a (1).json"), "").unwrap();
+        assert_eq!(download_path(&dir, "a.json"), dir.join("a (2).json"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn dev_manager_url_is_not_saved_as_launcher() {
@@ -585,8 +598,24 @@ document.addEventListener('click', (event) => {
 }, true);
 "#;
 
+/// `dir/name`, or `dir/stem (n).ext` when that file already exists, like a browser does.
+fn download_path(dir: &std::path::Path, name: &str) -> PathBuf {
+    let first = dir.join(name);
+    if !first.exists() {
+        return first;
+    }
+    let path = std::path::Path::new(name);
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or(name);
+    let ext = path.extension().and_then(|s| s.to_str()).map(|e| format!(".{e}")).unwrap_or_default();
+    (1..)
+        .map(|n| dir.join(format!("{stem} ({n}){ext}")))
+        .find(|candidate| !candidate.exists())
+        .unwrap()
+}
+
 fn build_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let opener = app.clone();
+    let downloader = app.clone();
     let opener_new = app.clone();
     let launcher_state = app.clone();
     WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
@@ -615,6 +644,25 @@ fn build_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
                 url.set_query(None);
                 *launcher_state.state::<AppState>().launcher_url.lock().unwrap() = Some(url);
             }
+        })
+        // WKWebView cancels every download without a handler: Manager exports (blob: links) land in Downloads,
+        // then Finder shows the file.
+        .on_download(move |_webview, event| match event {
+            DownloadEvent::Requested { destination, .. } => {
+                let Ok(dir) = downloader.path().download_dir() else {
+                    return false;
+                };
+                let name = destination.file_name().and_then(|n| n.to_str()).unwrap_or("download").to_string();
+                *destination = download_path(&dir, &name);
+                true
+            }
+            DownloadEvent::Finished { path, success, .. } => {
+                if let (true, Some(path)) = (success, path) {
+                    let _ = downloader.opener().reveal_item_in_dir(&path);
+                }
+                true
+            }
+            _ => true,
         })
         .on_new_window(move |url, _features| {
             open_external_url(&opener_new, &url);

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Manager\Models;
 
 use Manager\Http\HttpException;
+use Manager\Support\AtomicFile;
 use Manager\Support\Config;
 use Manager\Support\JsonFile;
 
@@ -194,6 +195,49 @@ final class HostsSync
         return str_contains($domain, '.') && in_array(substr($domain, strrpos($domain, '.') + 1), $this->wildcardTlds(), true);
     }
 
+    /** Hosts-only domains that nginx proxies to a URL (rendered by scripts/nginx/auto-add-template.sh). */
+    public function proxyPath(): string
+    {
+        return $this->runtimePath . '/hosts.proxy.json';
+    }
+
+    /** @return array<string, string> domain => URL */
+    public function proxies(): array
+    {
+        $proxies = [];
+        foreach (JsonFile::readObject($this->proxyPath()) ?? [] as $domain => $url) {
+            if (is_string($domain) && is_string($url) && EnvConfig::isProxyUrl($url)) {
+                $proxies[strtolower($domain)] = $url;
+            }
+        }
+        ksort($proxies);
+
+        return $proxies;
+    }
+
+    /** Point $domain at $url; '' stops proxying it. */
+    public function saveProxy(string $domain, string $url): void
+    {
+        $proxies = $this->proxies();
+        unset($proxies[$domain]);
+        if ($url !== '') {
+            $proxies[$domain] = $url;
+        }
+        ksort($proxies);
+        $json = json_encode((object) $proxies, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        if (!AtomicFile::write($this->proxyPath(), $json . PHP_EOL)) {
+            throw new HttpException('error.hosts_extra_write', 500);
+        }
+    }
+
+    /** Lower-cased, trailing slash dropped; null when it is not a plain http(s)://host[:port]. */
+    public static function normalizeProxyUrl(string $url): ?string
+    {
+        $url = strtolower(rtrim(trim($url), '/'));
+
+        return $url === '' || EnvConfig::isProxyUrl($url) ? $url : null;
+    }
+
     public function extraPath(): string
     {
         return $this->runtimePath . '/hosts.extra.json';
@@ -342,11 +386,13 @@ final class HostsSync
             ];
         }
 
+        $proxies = $this->proxies();
         foreach ($this->extras() as $domainName) {
             if (isset($seen[$domainName])) {
                 continue;
             }
             $domains[] = [
+                'proxy_url' => $proxies[$domainName] ?? '',
                 'key' => 'hosts:' . $domainName,
                 'source' => 'hosts',
                 'app_name' => '',
