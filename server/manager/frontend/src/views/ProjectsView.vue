@@ -17,7 +17,8 @@ const router = useRouter()
 const { data, applyBootstrap, showToast, translateApiError, siteUrl } = useManager()
 
 const projects = ref([])
-const sourceRoot = ref('server/source')
+const sourceRoot = ref('')
+const displaySourceRoot = computed(() => sourceRoot.value || data.source_dir || './server/source')
 const loading = ref(true)
 const measuringFolders = ref(new Set())
 const searchQuery = ref('')
@@ -254,6 +255,7 @@ async function submitDelete() {
       { timeout: 120000 },
     )
     projects.value = res.projects || []
+    if (res.source_root) sourceRoot.value = res.source_root
     if (res.bootstrap) applyBootstrap(res.bootstrap)
     deleteDialogOpen.value = false
     deletingProject.value = null
@@ -293,9 +295,9 @@ onUnmounted(() => abortSizeHydration())
         <div>
           <div class="projects-title-row">
             <h2>{{ t('projects.title') }}</h2>
-            <Tag :value="`./${sourceRoot}`" severity="secondary" rounded />
+            <Tag :value="displaySourceRoot" severity="secondary" rounded />
           </div>
-          <p class="workspaces-subtitle">{{ t('projects.subtitle') }}</p>
+          <p class="workspaces-subtitle">{{ t('projects.subtitle', { root: displaySourceRoot }) }}</p>
         </div>
         <div class="panel-heading-actions">
           <Button
@@ -416,7 +418,7 @@ onUnmounted(() => abortSizeHydration())
           <i class="pi pi-folder-open" />
         </span>
         <h3>{{ t('projects.empty_title') }}</h3>
-        <p>{{ t('projects.empty') }}</p>
+        <p>{{ t('projects.empty', { root: displaySourceRoot }) }}</p>
         <div class="home-empty-actions">
           <Button
             type="button"
