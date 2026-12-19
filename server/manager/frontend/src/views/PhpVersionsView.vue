@@ -29,13 +29,52 @@ const { isPinned, togglePin } = usePinnedContainers()
 
 const menuCtx = computed(() => ({ t, router, mgr }))
 
-function phpMenuItems(service) {
+const ACTION_ICONS = {
+  create: 'pi pi-download',
+  start: 'pi pi-play',
+  stop: 'pi pi-stop',
+  restart: 'pi pi-refresh',
+  logs: 'pi pi-file',
+  details: 'pi pi-sliders-h',
+}
+
+function quickActionIds(service) {
+  const state = phpServiceState(service)
+  if (state === 'running') return ['stop', 'restart', 'details']
+  if (state === 'stopped') return ['start', 'details']
+  if (state === 'error') return ['create', 'logs', 'details']
+  if (state === 'not_created') return ['create', 'details']
+  return ['details']
+}
+
+function allPhpMenuItems(service) {
   const pinItem = buildPinMenuItem('php', service, {
     t,
     pinned: isPinned('php', service),
     toggle: togglePin,
   })
   return [...buildPhpMenuItems(service, menuCtx.value), pinItem]
+}
+
+function quickActions(service) {
+  const ids = quickActionIds(service)
+  const items = new Map(allPhpMenuItems(service).map((item) => [item.id, item]))
+  return ids
+    .map((id) => items.get(id))
+    .filter((item) => item && item.hidden !== true)
+}
+
+function phpMenuItems(service) {
+  const ids = new Set(quickActionIds(service))
+  return allPhpMenuItems(service).filter((item) => !ids.has(item.id))
+}
+
+function isPrimaryQuickAction(action) {
+  return action.id === 'create' || action.id === 'start'
+}
+
+function isIconOnlyQuickAction(action) {
+  return action.id === 'restart'
 }
 
 const phpRows = computed(() => {
@@ -192,10 +231,27 @@ const { stats: containerStats } = useContainerStats(computed(() => phpRows.value
             />
           </p>
 
-          <div class="resource-card-footer">
+          <div class="resource-card-footer service-card-footer php-version-card-footer">
+            <div class="card-quick-actions">
+              <Button
+                v-for="action in quickActions(row.service)"
+                :key="action.id"
+                type="button"
+                size="small"
+                :icon="ACTION_ICONS[action.id]"
+                :severity="isPrimaryQuickAction(action) ? undefined : 'secondary'"
+                :outlined="!isPrimaryQuickAction(action)"
+                :label="isIconOnlyQuickAction(action) ? undefined : (action.loading ? t('action.working') : action.label)"
+                :aria-label="action.label"
+                :title="isIconOnlyQuickAction(action) ? action.label : undefined"
+                :loading="action.loading"
+                :disabled="action.disabled"
+                @click="action.run()"
+              />
+            </div>
             <div class="row-actions">
               <PinButton kind="php" :id="row.service" />
-              <ActionMenu :items="phpMenuItems(row.service)" />
+              <ActionMenu :items="phpMenuItems(row.service)" compact />
             </div>
           </div>
         </article>

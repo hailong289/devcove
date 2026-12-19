@@ -62,24 +62,48 @@ function pinKindId(row) {
   return { kind: 'infra', id: row.service }
 }
 
-// Lifecycle actions shown as card buttons for the current state; the rest stay in the menu.
+const ACTION_ICONS = {
+  create: 'pi pi-download',
+  start: 'pi pi-play',
+  stop: 'pi pi-stop',
+  restart: 'pi pi-refresh',
+  logs: 'pi pi-file',
+  details: 'pi pi-sliders-h',
+}
+
+// Lifecycle + primary actions shown as card buttons for the current state; the rest stay in the menu.
 function quickActionIds(row) {
   const state = rowState(row)
-  if (state === 'running') return ['restart', 'stop', 'logs']
-  if (state === 'stopped') return ['start', 'logs']
-  if (state === 'error') return ['create', 'logs']
-  if (state === 'not_created') return ['create']
-  return []
+  const secondary = row.kind === 'infra' ? 'details' : 'logs'
+  if (state === 'running') return ['stop', 'restart', secondary]
+  if (state === 'stopped') return ['start', secondary]
+  if (state === 'error') return row.kind === 'infra' ? ['create', 'logs', 'details'] : ['create', 'logs']
+  if (state === 'not_created') return row.kind === 'infra' ? ['create', 'details'] : ['create']
+  return row.kind === 'infra' ? ['details'] : []
 }
 
 function quickActions(row) {
   const ids = quickActionIds(row)
-  return rowMenuItems(row).filter((item) => ids.includes(item.id))
+  const items = new Map(rowMenuItems(row).map((item) => [item.id, item]))
+  return ids
+    .map((id) => items.get(id))
+    .filter((item) => item && item.hidden !== true && !(item.id === 'details' && item.disabled))
 }
 
 function menuItems(row) {
-  const ids = quickActionIds(row)
-  return rowMenuItems(row).filter((item) => !ids.includes(item.id))
+  const shown = new Set(quickActions(row).map((item) => item.id))
+  if (canOpenWeb(row)) shown.add('open-web')
+  return rowMenuItems(row).filter((item) => !shown.has(item.id))
+}
+
+function isPrimaryQuickAction(action) {
+  return action.id === 'create' || action.id === 'start'
+}
+
+function isIconOnlyQuickAction(action, row) {
+  if (action.id === 'restart') return true
+  if (action.id === 'details' && canOpenWeb(row)) return true
+  return false
 }
 
 function rowMenuItems(row) {
@@ -281,36 +305,39 @@ function rowDescription(row) {
           </p>
 
           <div class="resource-card-footer service-card-footer">
-            <Button
-              v-for="action in quickActions(row)"
-              :key="action.id"
-              type="button"
-              size="small"
-              severity="secondary"
-              outlined
-              :label="action.loading ? t('action.working') : action.label"
-              :loading="action.loading"
-              :disabled="action.disabled"
-              @click="action.run()"
-            />
-            <Button
-              v-if="rowWebUrl(row)"
-              type="button"
-              size="small"
-              outlined
-              icon="pi pi-external-link"
-              :label="t('services.open_web')"
-              :disabled="!canOpenWeb(row)"
-              :title="rowWebUrl(row)"
-              data-tour="service-open-web"
-              @click="openInfraWeb(row.kind === 'infra' ? row.service : row.item?.service)"
-            />
+            <div class="card-quick-actions">
+              <Button
+                v-if="canOpenWeb(row)"
+                type="button"
+                size="small"
+                icon="pi pi-external-link"
+                :label="t('services.open_web')"
+                :title="rowWebUrl(row)"
+                data-tour="service-open-web"
+                @click="openInfraWeb(row.kind === 'infra' ? row.service : row.item?.service)"
+              />
+              <Button
+                v-for="action in quickActions(row)"
+                :key="action.id"
+                type="button"
+                size="small"
+                :icon="ACTION_ICONS[action.id]"
+                :severity="isPrimaryQuickAction(action) ? undefined : 'secondary'"
+                :outlined="!isPrimaryQuickAction(action)"
+                :label="isIconOnlyQuickAction(action, row) ? undefined : (action.loading ? t('action.working') : action.label)"
+                :aria-label="action.label"
+                :title="isIconOnlyQuickAction(action, row) ? action.label : undefined"
+                :loading="action.loading"
+                :disabled="action.disabled"
+                @click="action.run()"
+              />
+            </div>
             <div class="row-actions">
               <PinButton
                 :kind="pinKindId(row).kind"
                 :id="pinKindId(row).id"
               />
-              <ActionMenu :items="menuItems(row)" />
+              <ActionMenu :items="menuItems(row)" compact />
             </div>
           </div>
         </article>

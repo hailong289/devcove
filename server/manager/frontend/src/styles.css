@@ -1596,7 +1596,7 @@ button.action-menu-item.is-accent:focus-visible:not(:disabled),
   }
 }
 
-button:not([class*='p-']):not(.appearance-swatch):not(.route-tab-close):not(.workspace-tab-btn):not(.home-site-filter):not([class*='driver-']):not([class*='server-form-']):not(.home-kpi-button):not(.home-view-btn):not(.ws-console-log-tab):not(.mail-item):not([class*='data-tools-']):not([class*='json-tree-']),
+button:not([class*='p-']):not(.appearance-swatch):not(.route-tab-close):not(.workspace-tab-btn):not(.home-site-filter):not([class*='driver-']):not([class*='server-form-']):not(.home-kpi-button):not(.home-view-btn):not(.ws-console-log-tab):not(.mail-item):not([class*='data-tools-']):not([class*='json-tree-']):not([class*='php-detail-']),
 .button,
 select:not([class*='p-']) {
   appearance: none;
@@ -5456,15 +5456,6 @@ select:focus:not([class*='p-']) {
   gap: 4px 8px;
 }
 
-.resource-card-footer.service-card-footer {
-  flex-wrap: wrap;
-  justify-content: flex-start;
-}
-
-.service-card-footer .row-actions {
-  margin-left: auto;
-}
-
 .resource-card .create-hint {
   margin: 0;
   display: -webkit-box;
@@ -5479,12 +5470,44 @@ select:focus:not([class*='p-']) {
   justify-content: flex-end;
   gap: 0.5rem;
   margin-top: auto;
-  padding-top: 0.35rem;
+  padding-top: 0.45rem;
   border-top: 1px solid color-mix(in srgb, var(--p-content-border-color, var(--line)) 70%, transparent);
 }
 
 .resource-card-footer:has(> .p-button) {
   justify-content: space-between;
+}
+
+.resource-card-footer.service-card-footer {
+  flex-wrap: nowrap;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.card-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.card-quick-actions .p-button.p-button-sm {
+  padding: 0.32rem 0.62rem;
+  font-size: 0.8rem;
+  gap: 0.35rem;
+}
+
+.card-quick-actions .p-button.p-button-sm.p-button-icon-only {
+  width: 1.95rem;
+  height: 1.95rem;
+  padding: 0;
+}
+
+.service-card-footer .row-actions {
+  margin-left: auto;
+  flex-shrink: 0;
+  gap: 0.15rem;
 }
 
 .resource-card-skeleton {
@@ -10712,6 +10735,831 @@ summary.workspace-last-run-head::-webkit-details-marker {
   font-size: 0.76rem;
   color: var(--muted);
   overflow-wrap: anywhere;
+}
+
+/* ===== PHP Version Detail (Redesigned) ===== */
+.php-detail-topbar {
+  gap: 12px;
+}
+
+.php-detail-title-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.php-detail-switcher {
+  min-width: 132px;
+}
+
+.php-detail-switcher-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.php-detail-switcher-opt .state-dot.is-running {
+  background: var(--success-line);
+}
+
+.php-detail-switcher-opt .state-dot.is-stopped {
+  background: var(--muted);
+}
+
+.php-detail-switcher-opt .state-dot.is-not_created {
+  background: var(--line);
+}
+
+.php-detail-switcher-opt .state-dot.is-busy {
+  background: var(--warning-line);
+}
+
+.php-detail-switcher-opt .state-dot.is-error {
+  background: var(--failure-line);
+}
+
+.php-detail-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--primary) 5%, var(--panel)) 0%,
+    var(--panel) 100%
+  );
+}
+
+.php-detail-hero-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 18px;
+}
+
+.php-detail-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.php-detail-identity-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.php-detail-variant-tag {
+  font-size: 0.72rem;
+  text-transform: lowercase;
+}
+
+.php-detail-identity-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.php-detail-image {
+  font-size: 0.76rem;
+  color: var(--muted);
+  background: var(--panel-strong);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 2px 7px;
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.php-detail-actions-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.php-detail-action-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.php-detail-action-sep {
+  width: 1px;
+  height: 22px;
+  background: var(--line);
+  margin: 0 4px;
+}
+
+/* Metrics strip */
+.php-detail-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+}
+
+.php-detail-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-strong);
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  min-width: 0;
+}
+
+.php-detail-metric.is-clickable {
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.12s ease;
+}
+
+.php-detail-metric.is-clickable:hover {
+  border-color: color-mix(in srgb, var(--primary) 50%, var(--line));
+  background: color-mix(in srgb, var(--primary) 6%, var(--panel-strong));
+}
+
+.php-detail-metric-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.php-detail-metric-label .pi {
+  font-size: 0.78rem;
+}
+
+.php-detail-metric-val {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.php-detail-metric-val strong {
+  font-size: 1.08rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.php-detail-metric-sub {
+  font-size: 0.76rem;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* Tab labels & indicators */
+.php-detail-tab-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.php-detail-tab-label .pi {
+  font-size: 0.85rem;
+}
+
+.php-detail-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: var(--panel-strong);
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.php-detail-tab-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--warning-line);
+}
+
+.php-detail-xdebug-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+}
+
+.php-detail-xdebug-dot.is-on {
+  background: var(--success-line);
+}
+
+.php-detail-xdebug-dot.is-off {
+  background: var(--warning-line);
+}
+
+.php-detail-xdebug-dot.is-missing {
+  background: var(--line);
+}
+
+.php-detail-inline-msg {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  width: 100%;
+}
+
+/* Sub-cards inside Extensions tab */
+.php-detail-subcard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 15px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel-strong);
+}
+
+.php-detail-subcard.is-warn {
+  border-color: var(--warning-line);
+  background: color-mix(in srgb, var(--warning-bg) 45%, var(--panel-strong));
+}
+
+.php-detail-subcard-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.php-detail-subcard-head h3 {
+  margin: 0 0 2px;
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+
+.php-detail-subcard-head p {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.php-saved-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.php-saved-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.php-saved-item.is-pending {
+  border-color: color-mix(in srgb, var(--primary) 50%, var(--line));
+}
+
+.php-saved-item-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Loaded modules expandable drawer */
+.php-modules-card {
+  padding: 10px 14px;
+}
+
+.php-modules-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.php-modules-search {
+  max-width: 280px;
+}
+
+.php-modules-cloud {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.php-module-pill {
+  font-size: 0.75rem;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--code);
+}
+
+/* Unified Extensions Toolbar */
+.php-ext-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel-strong);
+}
+
+.php-ext-toolbar-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.php-detail-search-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 200px;
+  flex: 0 1 240px;
+}
+
+.php-detail-search-wrap .pi {
+  position: absolute;
+  left: 10px;
+  font-size: 0.82rem;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.php-detail-search-wrap .p-inputtext {
+  width: 100%;
+  padding-left: 30px;
+}
+
+.php-detail-filter-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.php-detail-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+}
+
+.php-detail-pill:hover {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--line));
+}
+
+.php-detail-pill.is-active {
+  background: color-mix(in srgb, var(--primary) 14%, var(--panel));
+  border-color: var(--primary);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.php-detail-pill span {
+  font-size: 0.72rem;
+  opacity: 0.8;
+}
+
+.php-ext-quick-install {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.php-ext-quick-install .p-inputtext {
+  width: 210px;
+}
+
+.php-ext-name-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.php-ext-micro-tag {
+  font-size: 0.68rem;
+}
+
+.php-ext-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 20px 12px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.php-ext-footnote {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+/* Dockerfile Build Tab refinements */
+.php-ext-build-card {
+  margin-top: 0;
+  padding: 16px;
+  border-radius: 12px;
+  gap: 14px;
+}
+
+.php-ext-build-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.php-ext-build-title-row h3 {
+  margin: 0;
+}
+
+.php-ext-build-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.php-ext-build-grid {
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.php-ext-build-item {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--panel);
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.php-ext-build-item:not(.is-disabled):hover {
+  border-color: color-mix(in srgb, var(--primary) 50%, var(--line));
+}
+
+.php-ext-build-item.is-selected {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 9%, var(--panel));
+}
+
+.php-ext-build-item-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.php-ext-type-chip {
+  margin-left: auto;
+  font-size: 0.68rem;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  border-radius: 999px;
+  padding: 1px 7px;
+  white-space: nowrap;
+}
+
+.php-ext-build-item-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.php-ext-build-item-tags:empty {
+  display: none;
+}
+
+.php-ext-build-reason {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  color: var(--failure-text);
+}
+
+/* php.ini Tab */
+.php-ini-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.php-ini-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+
+.php-ini-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.php-ini-path-chip {
+  font-size: 0.8rem;
+  padding: 4px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  color: var(--code);
+}
+
+.php-ini-shortcut {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.php-ini-toolbar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.php-ini-highlights {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.php-ini-kv {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel-strong);
+  font-size: 0.76rem;
+}
+
+.php-ini-k {
+  color: var(--muted);
+}
+
+.php-ini-kv code {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Xdebug Tab */
+.php-xdebug-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.php-xdebug-card,
+.php-xdebug-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel-strong);
+  min-width: 0;
+}
+
+.php-xdebug-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.php-xdebug-title-row h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.php-xdebug-head p,
+.php-xdebug-guide p {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--muted);
+  overflow-wrap: break-word;
+}
+
+.php-xdebug-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.php-xdebug-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  min-width: 0;
+}
+
+.php-xdebug-row-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.php-xdebug-row-copy label {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.php-xdebug-row-copy small {
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.php-xdebug-port-input {
+  flex: 0 0 auto;
+}
+
+.php-xdebug-port-input .p-inputnumber-input {
+  width: 6.5rem;
+  min-width: 0;
+  text-align: right;
+}
+
+.php-xdebug-footer {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.php-xdebug-guide h4 {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.php-xdebug-kv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.php-xdebug-kv-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  min-width: 0;
+}
+
+.php-xdebug-kv-grid span {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.php-xdebug-kv-grid code {
+  font-size: 0.78rem;
+  color: var(--code);
+  overflow-wrap: anywhere;
+}
+
+/* Loading skeleton */
+.php-detail-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.php-detail-skel-bar,
+.php-detail-skel-card,
+.php-detail-skel-body {
+  border-radius: 10px;
+  background: linear-gradient(
+    90deg,
+    var(--panel-strong) 25%,
+    color-mix(in srgb, var(--line) 45%, var(--panel-strong)) 50%,
+    var(--panel-strong) 75%
+  );
+  background-size: 200% 100%;
+  animation: php-detail-shimmer 1.4s infinite linear;
+}
+
+.php-detail-skel-bar {
+  height: 54px;
+}
+
+.php-detail-skel-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.php-detail-skel-card {
+  height: 68px;
+}
+
+.php-detail-skel-body {
+  height: 260px;
+}
+
+@keyframes php-detail-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@media (max-width: 900px) {
+  .php-xdebug-panel {
+    grid-template-columns: 1fr;
+  }
+
+  .php-detail-action-sep {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .php-detail-skel-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .php-ext-quick-install {
+    width: 100%;
+  }
+
+  .php-ext-quick-install .p-inputtext {
+    flex: 1 1 auto;
+    width: auto;
+  }
 }
 
 
