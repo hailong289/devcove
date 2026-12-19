@@ -31,32 +31,16 @@ on:
       - "!**.md"
   workflow_dispatch:
     inputs:
-      image:
-        description: Hub tag to publish, or all
+      images:
+        description: "Tags/groups (comma or space separated): all | core | php | infra | nginx,apache,env-init,dns,php-8.6..7.4,mysql,postgres,redis-alpine,rabbitmq-3-management,kafka,mailpit,minio"
         required: true
         default: all
-        type: choice
-        options:
-          - all
-          - nginx
-          - apache
-          - env-init
-          - dns
-          - php-8.6
-          - php-8.5
-          - php-8.4
-          - php-8.3
-          - php-8.2
-          - php-8.1
-          - php-8.0
-          - php-7.4
-          - mysql
-          - postgres
-          - redis-alpine
-          - rabbitmq-3-management
-          - kafka
-          - mailpit
-          - minio
+        type: string
+      no_cache:
+        description: "Force rebuild without Docker layer cache"
+        required: false
+        default: false
+        type: boolean
 
 # Only keep the latest push build; cancel older in-progress runs on the same branch.
 concurrency:
@@ -82,11 +66,11 @@ jobs:
         id: set
         env:
           EVENT_NAME: ${{ github.event_name }}
-          IMAGE_CHOICE: ${{ inputs.image }}
+          IMAGE_CHOICES: ${{ inputs.images }}
           BEFORE_SHA: ${{ github.event.before }}
         run: |
           python3 - <<'PY'
-          import json, os, subprocess
+          import json, os, re, subprocess, sys
 
           catalog = [
               {"tag": "nginx", "file": "./docker_files/nginx.Dockerfile", "watch": ["docker_files/nginx.Dockerfile", "nginx/examples/", "scripts/", "env.example.json", ".dockerignore"]},
@@ -110,14 +94,38 @@ jobs:
               {"tag": "minio", "file": "./docker_files/minio.Dockerfile", "watch": ["docker_files/minio.Dockerfile"]},
           ]
 
+          groups = {
+              "all": [item["tag"] for item in catalog],
+              "core": ["nginx", "apache", "env-init", "dns"],
+              "php": [item["tag"] for item in catalog if item["tag"].startswith("php-")],
+              "infra": ["mysql", "postgres", "redis-alpine", "rabbitmq-3-management", "kafka", "mailpit", "minio"],
+          }
+          known_tags = {item["tag"] for item in catalog}
+
           def matches(watch, path):
               return path == watch or (watch.endswith("/") and path.startswith(watch))
 
           event = os.environ["EVENT_NAME"]
-          choice = os.environ.get("IMAGE_CHOICE") or "all"
+          raw_choices = (os.environ.get("IMAGE_CHOICES") or "all").strip()
           before = os.environ.get("BEFORE_SHA") or ""
           if event == "workflow_dispatch":
-              selected = catalog if choice == "all" else [item for item in catalog if item["tag"] == choice]
+              tokens = [t.strip().lower() for t in re.split(r"[\s,;]+", raw_choices) if t.strip()]
+              if not tokens:
+                  tokens = ["all"]
+              wanted = set()
+              unknown = []
+              for tok in tokens:
+                  if tok in groups:
+                      wanted.update(groups[tok])
+                  elif tok in known_tags:
+                      wanted.add(tok)
+                  else:
+                      unknown.append(tok)
+              if unknown:
+                  valid = ", ".join(sorted(groups.keys()) + [item["tag"] for item in catalog])
+                  print(f"Unknown image tag(s): {', '.join(unknown)}\nValid values: {valid}", file=sys.stderr)
+                  sys.exit(1)
+              selected = [item for item in catalog if item["tag"] in wanted]
           elif not before or set(before) == {"0"}:
               print("Previous commit is unknown; skip automatic builds.")
               selected = []
@@ -200,6 +208,7 @@ jobs:
           push: true
           build-args: |
             BASE_REGISTRY=${{ steps.registries.outputs.base_registry }}
+          no-cache: ${{ github.event_name == 'workflow_dispatch' && inputs.no_cache == true }}
           tags: ${{ steps.registries.outputs.tags }}
           labels: |
             org.opencontainers.image.source=https://github.com/hailong289/devcove
