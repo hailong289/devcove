@@ -1,6 +1,6 @@
 services:
   apache:
-    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:apache
+    image: ${DEVCOVE_IMAGE_REPO:-ghcr.io/hailong289/devcove}:apache
     pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
     profiles: ["apache"]
     build:

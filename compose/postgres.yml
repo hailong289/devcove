@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:postgres
+    image: ${DEVCOVE_IMAGE_REPO:-ghcr.io/hailong289/devcove}:postgres
     pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
     profiles: ["postgres"]
     build:

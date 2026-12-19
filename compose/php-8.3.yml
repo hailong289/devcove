@@ -4,7 +4,7 @@ services:
     build:
       context: ./docker_files
       dockerfile: php8.3.Dockerfile
-    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:php-8.3
+    image: ${DEVCOVE_IMAGE_REPO:-ghcr.io/hailong289/devcove}:php-8.3
     pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
     container_name: php8.3_container
     logging:
@@ -36,7 +36,7 @@ services:
 
   supervisor-8.3:
     profiles: ["supervisor-8.3"]
-    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:php-8.3
+    image: ${DEVCOVE_IMAGE_REPO:-ghcr.io/hailong289/devcove}:php-8.3
     pull_policy: missing
     container_name: supervisor83_container
     logging:

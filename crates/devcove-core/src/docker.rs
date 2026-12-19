@@ -225,6 +225,10 @@ pub fn service_args(action: &str) -> Option<&'static str> {
 /// Starts `docker …args` in `dir` with stdout and stderr piped.
 /// If `args` starts with `"compose"`, uses `compose_command` so standalone `docker-compose` fallback works too.
 fn spawn_piped(dir: Option<&Path>, args: &[&str]) -> Result<Child, String> {
+    spawn_piped_with_config(dir, args, None)
+}
+
+fn spawn_piped_with_config(dir: Option<&Path>, args: &[&str], docker_config: Option<&Path>) -> Result<Child, String> {
     let mut cmd = if let Some(sub) = args.strip_prefix(&["compose"]) {
         compose_command(dir, sub).ok_or("docker not found")?
     } else {
@@ -232,12 +236,24 @@ fn spawn_piped(dir: Option<&Path>, args: &[&str]) -> Result<Child, String> {
         c.args(args);
         c
     };
+    if let Some(cfg_dir) = docker_config {
+        cmd.env("DOCKER_CONFIG", cfg_dir);
+    }
     cmd.env("COMPOSE_ANSI", "never")
         .env("COMPOSE_PROGRESS", "plain")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| e.to_string())
+}
+
+fn looks_like_registry_auth_error(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    lower.contains("401 unauthorized")
+        || lower.contains("403 forbidden")
+        || lower.contains("failed to authorize")
+        || lower.contains("failed to fetch oauth token")
+        || (lower.contains("unauthorized") && (lower.contains("registry") || lower.contains("token") || lower.contains("pull") || lower.contains("denied")))
 }
 
 /// Sends every stdout/stderr line of `child` to `on_line` from two background threads (they end at EOF).
@@ -263,9 +279,50 @@ pub fn run_streaming(dir: Option<&Path>, args: &[&str], on_line: impl Fn(String)
 }
 
 /// Runs `docker compose …` in `dir` for one of the fixed actions. Returns the exit code.
+/// When `up` or `pull` fails due to stale/expired local Docker credentials (401/403), retries once
+/// with a clean temporary `DOCKER_CONFIG` so public images can be pulled anonymously.
 pub fn run_compose(dir: &Path, action: &str, on_line: impl Fn(String) + Send + Sync + 'static) -> Result<i32, String> {
     let args = compose_args(action).ok_or_else(|| format!("unknown action: {action}"))?;
-    run_streaming(Some(dir), args, on_line)
+    if !matches!(action, "up" | "pull") {
+        return run_streaming(Some(dir), args, on_line);
+    }
+
+    let on_line = std::sync::Arc::new(on_line);
+    let auth_error = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let cb = on_line.clone();
+    let flag = auth_error.clone();
+    let code = run_streaming(Some(dir), args, move |line| {
+        if looks_like_registry_auth_error(&line) {
+            flag.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        cb(line);
+    })?;
+
+    if code == 0 || !auth_error.load(std::sync::atomic::Ordering::Relaxed) {
+        return Ok(code);
+    }
+
+    let anon_dir = std::env::temp_dir().join(format!(
+        "devcove-anon-docker-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0),
+    ));
+    if std::fs::create_dir_all(&anon_dir).is_err() {
+        return Ok(code);
+    }
+
+    on_line("Registry auth failed with local Docker credentials; retrying anonymous pull...".to_string());
+    let mut child = spawn_piped_with_config(Some(dir), args, Some(&anon_dir))?;
+    let retry_cb = on_line.clone();
+    for reader in pipe_lines(&mut child, move |line| retry_cb(line)) {
+        let _ = reader.join();
+    }
+    let status = child.wait().map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_dir_all(&anon_dir);
+    Ok(status.code().unwrap_or(-1))
 }
 
 /// Explicit CLI-only `docker compose down` (keeps volumes; never exposed to the Desktop webview).
@@ -893,6 +950,20 @@ mod tests {
             Some(PathBuf::from(r"D:\Tools\Docker\Docker"))
         );
         assert_eq!(parse_reg_install_location("ERROR: The system was unable to find the specified registry key."), None);
+    }
+
+    #[test]
+    fn registry_auth_error_detection() {
+        assert!(looks_like_registry_auth_error(
+            "failed to fetch oauth token: unexpected status from GET request to https://auth.docker.io/token: 401 Unauthorized"
+        ));
+        assert!(looks_like_registry_auth_error(
+            "Error response from daemon: Head https://ghcr.io/v2/hailong289/devcove/manifests/manager: 403 Forbidden"
+        ));
+        assert!(looks_like_registry_auth_error(
+            "failed to authorize: failed to fetch anonymous token"
+        ));
+        assert!(!looks_like_registry_auth_error("Pulling manager ... done"));
     }
 
     #[test]

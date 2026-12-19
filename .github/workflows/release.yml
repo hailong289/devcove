@@ -192,7 +192,7 @@ jobs:
           releaseDraft: true
           prerelease: false
           releaseBody: |
-            **Devcove __VERSION__** — Local PHP development environment powered by Docker (pulls pre-built images from `long301001/devcove`).
+            **Devcove __VERSION__** — Local PHP development environment powered by Docker (pulls pre-built images from `ghcr.io/hailong289/devcove`).
 
             ### Quick install (recommended)
             - **Homebrew (macOS / Linux):**
