@@ -45,15 +45,31 @@ pkg_install() {
     fi
 }
 
+pie_package_for() {
+    case "$1" in
+        redis) printf '%s' 'phpredis/phpredis:^6.4@RC' ;;
+        mongodb) printf '%s' 'mongodb/mongodb-extension' ;;
+        xdebug) printf '%s' 'xdebug/xdebug' ;;
+        imagick) printf '%s' 'imagick/imagick' ;;
+        apcu) printf '%s' 'apcu/apcu' ;;
+        igbinary) printf '%s' 'igbinary/igbinary' ;;
+        yaml) printf '%s' 'pecl/yaml' ;;
+        *) printf 'pecl/%s' "$1" ;;
+    esac
+}
+
 install_pecl() {
     name="$1"
     if run "command -v pecl >/dev/null 2>&1"; then
         ensure_build_deps
         run "pecl install -f $name && docker-php-ext-enable $name"
-    elif run "command -v install-php-extensions >/dev/null 2>&1"; then
-        run "install-php-extensions $name"
+    elif run "command -v pie >/dev/null 2>&1"; then
+        ensure_build_deps
+        pkg_install "libtool" "libtool"
+        pkg="$(pie_package_for "$name")"
+        run "pie install -n '$pkg' && rm -rf /root/.pie /root/.composer"
     else
-        echo "neither pecl nor install-php-extensions is available in this container" >&2
+        echo "neither pecl nor pie is available in this container" >&2
         return 1
     fi
 }

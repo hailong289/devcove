@@ -90,13 +90,14 @@ final class PhpVersionInstaller
 FROM public.ecr.aws/docker/library/php:{$tag}
 
 COPY --from=public.ecr.aws/docker/library/composer:2 /usr/bin/composer /usr/local/bin/composer
-COPY --from=ghcr.io/mlocati/php-extension-installer /usr/bin/install-php-extensions /usr/local/bin/
+COPY --from=ghcr.io/php/pie:bin /pie /usr/local/bin/pie
 
 RUN apk add --no-cache \\
         bash git curl unzip supervisor \\
         freetype libjpeg-turbo libpng libzip libxml2 oniguruma libpq \\
     && apk add --no-cache --virtual .php-build \\
         \$PHPIZE_DEPS \\
+        libtool \\
         freetype-dev \\
         libjpeg-turbo-dev \\
         libpng-dev \\
@@ -107,9 +108,9 @@ RUN apk add --no-cache \\
         postgresql-dev \\
     && docker-php-ext-configure gd --with-freetype --with-jpeg \\
     && docker-php-ext-install -j"\$(nproc)" pdo_mysql pdo_pgsql pgsql mysqli gd zip sockets pcntl mbstring \\
+    && pie install -n phpredis/phpredis:^6.4@RC \\
     && apk del .php-build \\
-    && install-php-extensions redis \\
-    && rm -rf /tmp/pear \\
+    && rm -rf /tmp/pear /root/.pie /root/.composer \\
     && docker-php-source delete
 
 EXPOSE 9000
@@ -152,18 +153,18 @@ DOCKER;
 FROM public.ecr.aws/docker/library/php:{$tag}
 
 COPY --from=public.ecr.aws/docker/library/composer:2 /usr/bin/composer /usr/local/bin/composer
-COPY --from=ghcr.io/mlocati/php-extension-installer /usr/bin/install-php-extensions /usr/local/bin/
+COPY --from=ghcr.io/php/pie:bin /pie /usr/local/bin/pie
 
 RUN set -eux; \\
     apt-get update; \\
     apt-get install -y --no-install-recommends \\
-        git unzip curl supervisor \\
+        git unzip curl supervisor libtool \\
         libfreetype6-dev libjpeg-dev libpng-dev libzip-dev libxml2-dev libz-dev libpq-dev libonig-dev \\
         \$PHPIZE_DEPS; \\
     docker-php-ext-configure gd --with-freetype --with-jpeg; \\
     docker-php-ext-install -j"\$(nproc)" pdo_mysql pdo_pgsql pgsql mysqli gd zip sockets pcntl mbstring; \\
-    install-php-extensions redis; \\
-    rm -rf /tmp/pear; \\
+    pie install -n phpredis/phpredis:^6.4@RC; \\
+    rm -rf /tmp/pear /root/.pie /root/.composer; \\
     ext_dir="\$(php -d display_errors=0 -r 'echo ini_get("extension_dir");')"; \\
     { for so in "\$ext_dir"/*.so; do ldd "\$so"; done; } \\
         | awk '/=> \\// { print \$3 }' \\
@@ -175,7 +176,7 @@ RUN set -eux; \\
         | sort -u \\
         | xargs -r apt-mark manual; \\
     devpkgs=""; \\
-    for pkg in \$PHPIZE_DEPS libc6-dev libfreetype6-dev libfreetype-dev libjpeg-dev libjpeg62-turbo-dev libpng-dev libzip-dev libxml2-dev zlib1g-dev libpq-dev libonig-dev; do \\
+    for pkg in \$PHPIZE_DEPS libtool libc6-dev libfreetype6-dev libfreetype-dev libjpeg-dev libjpeg62-turbo-dev libpng-dev libzip-dev libxml2-dev zlib1g-dev libpq-dev libonig-dev; do \\
         if dpkg-query -W -f='\${Status}' "\$pkg" 2>/dev/null | grep -q 'install ok installed'; then \\
             devpkgs="\$devpkgs \$pkg"; \\
         fi; \\

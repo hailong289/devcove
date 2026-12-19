@@ -18,12 +18,12 @@ final class PhpExtensionBuildConfig
 
     public const MARKER_END = '# <<< devcove:managed-extensions:end';
 
-    /** @var array<string, array{type: 'builtin'|'pecl', apt?: list<string>, apk?: list<string>, pecl?: string, pecl_php74?: string}> */
+    /** @var array<string, array{type: 'builtin'|'pecl', apt?: list<string>, apk?: list<string>, pecl?: string, pecl_php74?: string, pie?: string}> */
     private const RECIPES = [
-        'redis' => ['type' => 'pecl', 'pecl' => 'redis'],
-        'mongodb' => ['type' => 'pecl', 'pecl' => 'mongodb'],
-        'xdebug' => ['type' => 'pecl', 'pecl' => 'xdebug', 'pecl_php74' => 'xdebug-3.1.6'],
-        'imagick' => ['type' => 'pecl', 'pecl' => 'imagick', 'apt' => ['libmagickwand-dev'], 'apk' => ['imagemagick-dev', 'imagemagick']],
+        'redis' => ['type' => 'pecl', 'pecl' => 'redis', 'pie' => 'phpredis/phpredis:^6.4@RC'],
+        'mongodb' => ['type' => 'pecl', 'pecl' => 'mongodb', 'pie' => 'mongodb/mongodb-extension'],
+        'xdebug' => ['type' => 'pecl', 'pecl' => 'xdebug', 'pecl_php74' => 'xdebug-3.1.6', 'pie' => 'xdebug/xdebug'],
+        'imagick' => ['type' => 'pecl', 'pecl' => 'imagick', 'pie' => 'imagick/imagick', 'apt' => ['libmagickwand-dev'], 'apk' => ['imagemagick-dev', 'imagemagick']],
         'bcmath' => ['type' => 'builtin'],
         'exif' => ['type' => 'builtin'],
         'opcache' => ['type' => 'builtin'],
@@ -38,9 +38,9 @@ final class PhpExtensionBuildConfig
         'zip' => ['type' => 'builtin', 'apt' => ['libzip-dev'], 'apk' => ['libzip-dev']],
         'pdo_mysql' => ['type' => 'builtin'],
         'mysqli' => ['type' => 'builtin'],
-        'apcu' => ['type' => 'pecl', 'pecl' => 'apcu'],
-        'igbinary' => ['type' => 'pecl', 'pecl' => 'igbinary'],
-        'yaml' => ['type' => 'pecl', 'pecl' => 'yaml', 'apt' => ['libyaml-dev'], 'apk' => ['yaml-dev']],
+        'apcu' => ['type' => 'pecl', 'pecl' => 'apcu', 'pie' => 'apcu/apcu'],
+        'igbinary' => ['type' => 'pecl', 'pecl' => 'igbinary', 'pie' => 'igbinary/igbinary'],
+        'yaml' => ['type' => 'pecl', 'pecl' => 'yaml', 'pie' => 'pecl/yaml', 'apt' => ['libyaml-dev'], 'apk' => ['yaml-dev']],
     ];
 
     private readonly string $projectPath;
@@ -364,22 +364,8 @@ final class PhpExtensionBuildConfig
     private static function renderManagedBlock(array $extensions, string $service, string $variant): string
     {
         $mm = self::majorMinor($service);
-        if ($mm !== '' && version_compare($mm, '8.6', '>=')) {
-            // PHP 8.6+ official images dropped PEAR/PECL; delegate build installs to install-php-extensions.
-            $validExts = array_values(array_filter(
-                $extensions,
-                static fn (string $ext): bool => isset(self::RECIPES[$ext]),
-            ));
-
-            return implode("\n", [
-                self::MARKER_START,
-                '# extensions: ' . implode(', ', $extensions),
-                'RUN install-php-extensions ' . implode(' ', $validExts),
-                self::MARKER_END,
-            ]);
-        }
-
         $isPhp74 = $mm !== '' && version_compare($mm, '8.0', '<');
+        $isPhp86Plus = $mm !== '' && version_compare($mm, '8.6', '>=');
         $pkgs = [];
         $pecls = [];
         $builtins = [];
@@ -399,7 +385,8 @@ final class PhpExtensionBuildConfig
                 $peclSpec = ($isPhp74 && isset($recipe['pecl_php74']))
                     ? $recipe['pecl_php74']
                     : ($recipe['pecl'] ?? $ext);
-                $pecls[] = ['name' => $ext, 'spec' => $peclSpec];
+                $pieSpec = $recipe['pie'] ?? ('pecl/' . $ext);
+                $pecls[] = ['name' => $ext, 'spec' => $peclSpec, 'pie' => $pieSpec];
             } else {
                 $builtins[] = $ext;
             }
@@ -411,12 +398,16 @@ final class PhpExtensionBuildConfig
                 $commands[] = 'apk add --no-cache ' . implode(' ', $pkgs);
             }
             if ($pecls !== []) {
-                $commands[] = 'apk add --no-cache --virtual .devcove-ext-build $PHPIZE_DEPS';
+                $buildTools = $isPhp86Plus ? '$PHPIZE_DEPS libtool' : '$PHPIZE_DEPS';
+                $commands[] = 'apk add --no-cache --virtual .devcove-ext-build ' . $buildTools;
             }
         } else {
             $aptPkgs = $pkgs;
             if ($pecls !== [] && !in_array('$PHPIZE_DEPS', $aptPkgs, true)) {
                 $aptPkgs[] = '$PHPIZE_DEPS';
+            }
+            if ($pecls !== [] && $isPhp86Plus && !in_array('libtool', $aptPkgs, true)) {
+                $aptPkgs[] = 'libtool';
             }
             if ($aptPkgs !== []) {
                 $commands[] = 'apt-get update && apt-get install -y --no-install-recommends ' . implode(' ', $aptPkgs);
@@ -425,13 +416,20 @@ final class PhpExtensionBuildConfig
 
         foreach ($pecls as $pecl) {
             $name = $pecl['name'];
-            $spec = $pecl['spec'];
-            $commands[] = sprintf(
-                '(php -m | grep -iq "^%s$" || (pecl install -f %s && docker-php-ext-enable %s))',
-                $name,
-                $spec,
-                $name,
-            );
+            if ($isPhp86Plus) {
+                $commands[] = sprintf(
+                    '(php -m | grep -iq "^%s$" || pie install -n %s)',
+                    $name,
+                    $pecl['pie'],
+                );
+            } else {
+                $commands[] = sprintf(
+                    '(php -m | grep -iq "^%s$" || (pecl install -f %s && docker-php-ext-enable %s))',
+                    $name,
+                    $pecl['spec'],
+                    $name,
+                );
+            }
         }
 
         if ($builtins !== []) {
@@ -443,7 +441,7 @@ final class PhpExtensionBuildConfig
         } elseif ($variant !== 'alpine' && ($pkgs !== [] || $pecls !== [])) {
             $commands[] = 'rm -rf /var/lib/apt/lists/*';
         }
-        $commands[] = 'rm -rf /tmp/pear';
+        $commands[] = $isPhp86Plus ? 'rm -rf /tmp/pear /root/.pie /root/.composer' : 'rm -rf /tmp/pear';
 
         $runLine = "RUN " . implode(" \\\n    && ", $commands);
 

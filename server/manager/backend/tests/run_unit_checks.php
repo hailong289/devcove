@@ -708,10 +708,10 @@ assert_true((glob($installStoppedProj . '/requests/*.json') ?: []) === [], 'PHP 
 assert_true(PhpVersionInstaller::isRemovable('php-8.6', $installStoppedProj), 'generated PHP version is removable');
 $installedDockerfile86 = (string) file_get_contents($installStoppedProj . '/docker_files/generated/php-8.6.Dockerfile');
 assert_true(
-    str_contains($installedDockerfile86, 'install-php-extensions redis')
+    str_contains($installedDockerfile86, 'pie install -n phpredis/phpredis:^6.4@RC')
         && str_contains($installedDockerfile86, 'mbstring')
         && !str_contains($installedDockerfile86, 'pecl install'),
-    'generated PHP 8.6 Dockerfile uses install-php-extensions and includes mbstring',
+    'generated PHP 8.6 Dockerfile uses PIE and includes mbstring',
 );
 $shippedRoot = dirname(__DIR__, 4);
 assert_true(!PhpVersionInstaller::isRemovable('php-8.5', $shippedRoot), 'shipped PHP version is not removable');
@@ -2514,9 +2514,10 @@ $df86Block = PhpExtensionBuildConfig::applyManagedBlock(
     'alpine',
 );
 assert_true(
-    str_contains($df86Block, 'RUN install-php-extensions intl xdebug')
+    str_contains($df86Block, 'pie install -n xdebug/xdebug')
+        && str_contains($df86Block, 'docker-php-ext-install -j"$(nproc)" intl')
         && !str_contains($df86Block, 'pecl install'),
-    'build ext: PHP 8.6 managed block uses install-php-extensions instead of pecl',
+    'build ext: PHP 8.6 managed block uses PIE instead of pecl',
 );
 $savedBuild = $extBuild->save('php-8.3', ['intl', 'bcmath']);
 $dfText = (string) file_get_contents($rmTmp . '/project/docker_files/php8.3.Dockerfile');
