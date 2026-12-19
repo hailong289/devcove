@@ -41,6 +41,7 @@ jobs:
         run: |
           if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
             echo "dockerhub=true" >> "$GITHUB_OUTPUT"
+            echo "base_registry=docker.io/library" >> "$GITHUB_OUTPUT"
             {
               echo "tags<<EOF"
               echo "ghcr.io/hailong289/devcove:manager"
@@ -49,6 +50,7 @@ jobs:
             } >> "$GITHUB_OUTPUT"
           else
             echo "dockerhub=false" >> "$GITHUB_OUTPUT"
+            echo "base_registry=public.ecr.aws/docker/library" >> "$GITHUB_OUTPUT"
             echo "tags=ghcr.io/hailong289/devcove:manager" >> "$GITHUB_OUTPUT"
           fi
 
@@ -73,6 +75,8 @@ jobs:
           file: ./docker_files/manager.Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
+          build-args: |
+            BASE_REGISTRY=${{ steps.registries.outputs.base_registry }}
           tags: ${{ steps.registries.outputs.tags }}
           labels: |
             org.opencontainers.image.source=https://github.com/hailong289/devcove

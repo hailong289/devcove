@@ -1,6 +1,7 @@
 # Static Vite output. Build on the runner CPU so npm never runs under QEMU:
 # arm64 emulation hits "Illegal instruction" inside npm ci and the step hangs.
-FROM --platform=$BUILDPLATFORM public.ecr.aws/docker/library/node:22-alpine AS frontend
+ARG BASE_REGISTRY=public.ecr.aws/docker/library
+FROM --platform=$BUILDPLATFORM ${BASE_REGISTRY}/node:22-alpine AS frontend
 
 WORKDIR /frontend
 COPY server/manager/frontend/package.json server/manager/frontend/package-lock.json ./
@@ -9,9 +10,9 @@ COPY server/manager/frontend/ ./
 # vite.config.js writes to ../public → /public
 RUN npm run build
 
-FROM public.ecr.aws/docker/library/docker:cli AS dockercli
+FROM ${BASE_REGISTRY}/docker:cli AS dockercli
 
-FROM public.ecr.aws/docker/library/php:8.5-fpm-alpine
+FROM ${BASE_REGISTRY}/php:8.5-fpm-alpine
 
 RUN apk add --no-cache nginx
 

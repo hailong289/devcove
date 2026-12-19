@@ -1,7 +1,9 @@
-FROM public.ecr.aws/docker/library/php:8.6-fpm-alpine
+ARG BASE_REGISTRY=public.ecr.aws/docker/library
+FROM ${BASE_REGISTRY}/composer:2 AS composer
+FROM ${BASE_REGISTRY}/php:8.6-fpm-alpine
 
 # Composer from the official image: cached as its own layer, no installer download.
-COPY --from=public.ecr.aws/docker/library/composer:2 /usr/bin/composer /usr/local/bin/composer
+COPY --from=composer /usr/bin/composer /usr/local/bin/composer
 
 # PHP 8.6 official images dropped PEAR/PECL; bundle PIE (PHP Installer for Extensions)
 # both for this build and for runtime extension installs in Manager.
