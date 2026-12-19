@@ -717,6 +717,37 @@ onUnmounted(() => {
           </div>
         </div>
 
+        <!-- Outdated container config / image notice -->
+        <Message
+          v-if="(details.status?.config_outdated || details.status?.image_outdated) && state !== 'busy'"
+          severity="warn"
+          :closable="false"
+        >
+          <div class="php-detail-inline-msg">
+            <span>
+              {{
+                details.status?.config_outdated
+                  ? t('php_controller.config_outdated')
+                  : t('php_controller.image_outdated')
+              }}
+            </span>
+            <Button
+              type="button"
+              size="small"
+              severity="warn"
+              icon="pi pi-refresh"
+              :label="
+                isPending('php', { service, action: 'recreate' })
+                  ? t('action.working')
+                  : t('services.recreate')
+              "
+              :loading="isPending('php', { service, action: 'recreate' })"
+              :disabled="!phpActionEnabled(service, 'recreate') || !!pending"
+              @click="runLifecycle('recreate')"
+            />
+          </div>
+        </Message>
+
         <!-- Compact Context Metrics Strip -->
         <div class="php-detail-metrics">
           <div class="php-detail-metric">
