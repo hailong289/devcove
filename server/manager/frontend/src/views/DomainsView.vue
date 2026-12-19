@@ -13,7 +13,7 @@ import DomainForwardsPanel from '../components/DomainForwardsPanel.vue'
 import LocalDomainInput from '../components/LocalDomainInput.vue'
 import { useManager } from '../composables/useManager'
 import { authState } from '../lib/authState'
-import { HOSTS_PROTOCOL_WINDOW, hostsProtocolUrl } from '../lib/hostsProtocol'
+import { HOSTS_PROTOCOL_WINDOW, hostsProtocolUrl, hostsSetupCommand } from '../lib/hostsProtocol'
 
 const { t } = useI18n()
 
@@ -48,6 +48,7 @@ const hostsWriteEnabled = computed(
   () => data.hosts_write_enabled !== false && authState.hosts_write_enabled !== false,
 )
 const hostsWriterHref = hostsProtocolUrl()
+const hostsSetupCmd = computed(() => hostsSetupCommand(window, data.host_project_path))
 
 function hostsSeverity(state) {
   if (state === 'synced' || state === 'wildcard') return 'success'
@@ -116,7 +117,7 @@ async function copyManualLines() {
         :closable="false"
         class="domains-status-msg"
       >
-        {{ t('hosts.watch_required') }}
+        {{ t('hosts.watch_required', { cmd: hostsSetupCmd }) }}
         <a
           v-if="hostsWriteEnabled"
           :href="hostsWriterHref"

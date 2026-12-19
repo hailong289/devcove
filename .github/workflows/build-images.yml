@@ -28,6 +28,7 @@ on:
       - "scripts/**"
       - "env.example.json"
       - ".dockerignore"
+      - "!**.md"
   workflow_dispatch:
     inputs:
       image:

@@ -187,7 +187,7 @@ Windows: build trên máy Windows (cần Rust + Visual Studio Build Tools + WebV
 
 ## CI/CD và phát hành
 
-Workflow phát hành thống nhất: [`.github/workflows/release.yml`](../.github/workflows/release.yml) (tag `vX.Y.Z`, build cả CLI + Desktop + `checksums.txt` + Homebrew Formula/Cask) và [`.github/workflows/build-desktop.yml`](../.github/workflows/build-desktop.yml) (CI kiểm tra khi push lên `master`/`main` hoặc tag `desktop-v*`).
+Workflow phát hành thống nhất: [`.github/workflows/release.yml`](../.github/workflows/release.yml) (tag `vX.Y.Z`, build cả CLI + Desktop + `checksums.txt` + Homebrew Formula/Cask) và [`.github/workflows/build-desktop.yml`](../.github/workflows/build-desktop.yml) (chỉ chạy khi đẩy tag `desktop-v*` hoặc bấm chạy tay `workflow_dispatch`).
 
 Phát hành bản mới:
 
@@ -199,7 +199,7 @@ Phát hành bản mới:
    git push origin v0.2.0
    ```
 
-3. File tải (Desktop App, CLI binaries, `checksums.txt`, `latest.json`) nằm ở trang **Releases** của repo, và file Homebrew Formula/Cask được tự động commit vào `Formula/` và `Casks/` của repo này (xem [`packaging/homebrew/README.md`](../packaging/homebrew/README.md)).
+3. File tải (Desktop App, CLI binaries, `checksums.txt`, `latest.json`) nằm ở trang **Releases** của repo, và file Homebrew Formula/Cask được tự động đẩy sang repo tap `hailong289/homebrew-devcove` khi đã cấu hình secret `HOMEBREW_TAP_TOKEN` (xem [`packaging/homebrew/README.md`](../packaging/homebrew/README.md)).
 
 ### Tự cập nhật: khoá ký
 

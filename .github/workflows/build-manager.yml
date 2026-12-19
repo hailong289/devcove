@@ -8,6 +8,7 @@ on:
       - "docker_files/manager.Dockerfile"
       - "docker_files/manager/**"
       - ".dockerignore"
+      - "!**.md"
   workflow_dispatch:
 
 # Only keep the latest push build; cancel older in-progress runs on the same branch.

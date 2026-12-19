@@ -8,8 +8,7 @@ import Message from 'primevue/message'
 import Tag from 'primevue/tag'
 import { apiGet, apiSend } from '../api'
 import { useManager } from '../composables/useManager'
-import { shellQuote } from '../lib/artisanCommand'
-import { HOSTS_PROTOCOL_SCHEME, HOSTS_PROTOCOL_WINDOW } from '../lib/hostsProtocol'
+import { HOSTS_PROTOCOL_SCHEME, HOSTS_PROTOCOL_WINDOW, wildcardDnsCommand } from '../lib/hostsProtocol'
 
 const props = defineProps({
   domains: { type: Array, default: () => [] },
@@ -33,11 +32,8 @@ const running = computed(() => dns.value.state === 'running')
 const hostIsMac = /mac/i.test(navigator.userAgentData?.platform || navigator.platform || '')
 const hostIsWindows = /win/i.test(navigator.userAgentData?.platform || navigator.platform || '')
 const hostWildcard = computed(() => data.hosts_wildcard_tlds || [])
-// Absolute path so the command runs from any folder; relative only when the host path is unknown.
-const wildcardScript = computed(() => {
-  const root = data.host_project_path || ''
-  return root.startsWith('/') && root !== '/project' ? shellQuote(`${root.replace(/\/+$/, '')}/scripts/hosts/wildcard_dns.sh`) : './scripts/hosts/wildcard_dns.sh'
-})
+const wildcardInstallCmd = computed(() => wildcardDnsCommand('install test', data.host_project_path))
+const wildcardRemoveCmd = computed(() => wildcardDnsCommand('remove', data.host_project_path))
 const settings = ref({ query_log: false, upstream: '' })
 const savingSettings = ref(false)
 
@@ -264,7 +260,7 @@ watch(() => props.domains.join(','), load)
             rel="noopener"
             class="p-button p-component p-button-secondary p-button-text p-button-sm"
           >{{ t('dns.host.remove_button') }}</a>
-          <template v-else>{{ t('dns.host.remove_hint') }} <code>{{ wildcardScript }} remove</code></template>
+          <template v-else>{{ t('dns.host.remove_hint') }} <code>{{ wildcardRemoveCmd }}</code></template>
         </p>
         <p v-else-if="hostIsWindows" class="status-line">{{ t('dns.host.windows') }}</p>
         <template v-else>
@@ -278,7 +274,7 @@ watch(() => props.domains.join(','), load)
             >{{ t('dns.host.install_button') }}</a>
           </p>
           <small v-if="hostIsMac">{{ t('dns.host.manual_hint') }}</small>
-          <pre class="manual-lines">{{ wildcardScript }} install test</pre>
+          <pre class="manual-lines">{{ wildcardInstallCmd }}</pre>
         </template>
 
         <h3 class="dns-section-title dns-section">{{ t('dns.settings.title') }}</h3>
