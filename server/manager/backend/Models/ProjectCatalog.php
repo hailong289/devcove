@@ -6,6 +6,7 @@ namespace Manager\Models;
 
 use Manager\Http\HttpException;
 use Manager\Support\AtomicFile;
+use Manager\Support\ComposeEnv;
 use Manager\Support\Config;
 use Manager\Support\DockerLiveState;
 use Manager\Support\JsonFile;
@@ -53,6 +54,20 @@ final class ProjectCatalog
     }
 
     /**
+     * Host-facing source directory configured via SOURCE_DIR in .env (fallback: ./server/source).
+     */
+    public function displaySourceRoot(): string
+    {
+        $configured = ComposeEnv::get('SOURCE_DIR', $this->projectPath . '/.env');
+        $raw = is_string($configured) ? trim($configured) : '';
+        if ($raw === '') {
+            return './server/source';
+        }
+
+        return rtrim($raw, '/\\') ?: $raw;
+    }
+
+    /**
      * List all project folders under server/source/ enriched with framework, size, linked sites, workspaces, and workers.
      *
      * @return list<array<string, mixed>>
@@ -81,6 +96,7 @@ final class ProjectCatalog
             return [];
         }
 
+        $displayRoot = $this->displaySourceRoot();
         $projects = [];
         foreach ($entries as $entry) {
             if ($entry === '.' || $entry === '..' || str_starts_with($entry, '.')) {
@@ -134,7 +150,7 @@ final class ProjectCatalog
 
             $projects[] = [
                 'folder' => $entry,
-                'path' => 'server/source/' . $entry,
+                'path' => $displayRoot . '/' . $entry,
                 'framework' => $framework,
                 'marker' => $detected['marker'],
                 'has_env' => is_file($real . '/.env'),

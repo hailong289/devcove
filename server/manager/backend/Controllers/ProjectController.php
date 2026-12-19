@@ -15,7 +15,7 @@ final class ProjectController extends Controller
         $catalog = new ProjectCatalog();
 
         return Response::json([
-            'source_root' => 'server/source',
+            'source_root' => $catalog->displaySourceRoot(),
             'projects' => $catalog->list(),
         ]);
     }
@@ -37,6 +37,7 @@ final class ProjectController extends Controller
 
         return Response::json([
             'deleted' => $deleted,
+            'source_root' => $catalog->displaySourceRoot(),
             'projects' => $catalog->list(),
             'bootstrap' => $this->bootstrapPayload(),
             'message_key' => 'projects.deleted',
