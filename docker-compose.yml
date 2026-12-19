@@ -36,9 +36,6 @@ services:
   env-init:
     image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:env-init
     pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
-    build:
-      context: .
-      dockerfile: ./docker_files/env-init.Dockerfile
     container_name: env_init_container
     logging:
       driver: json-file
@@ -81,9 +78,6 @@ services:
   nginx:
     image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:nginx
     pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
-    build:
-      context: .
-      dockerfile: ./docker_files/nginx.Dockerfile
     container_name: nginx_container
     logging:
       driver: json-file
@@ -119,9 +113,6 @@ services:
   dns:
     image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:dns
     pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
-    build:
-      context: .
-      dockerfile: ./docker_files/dns.Dockerfile
     container_name: dns_container
     logging:
       driver: json-file
@@ -145,9 +136,6 @@ services:
   manager:
     image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:manager
     pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
-    build:
-      context: .
-      dockerfile: ./docker_files/manager.Dockerfile
     container_name: manager_container
     logging:
       driver: json-file
