@@ -2731,6 +2731,8 @@ $projCatalog = new ProjectCatalog($projTmp . '/project', $projTmp . '/runtime', 
 $projListed = array_column($projCatalog->list(), null, 'folder');
 assert_true(
     isset($projListed['shop-demo'], $projListed['orphan-lib'])
+        && $projCatalog->displaySourceRoot() === './server/source'
+        && $projListed['shop-demo']['path'] === './server/source/shop-demo'
         && $projListed['shop-demo']['framework'] === 'laravel'
         && $projListed['shop-demo']['has_env'] === true
         && $projListed['shop-demo']['orphan'] === false
@@ -2741,6 +2743,14 @@ assert_true(
         && $projListed['orphan-lib']['framework'] === 'php',
     'projects: catalog lists linked laravel project and orphan php folder without blocking size walk',
 );
+file_put_contents($projTmp . '/project/.env', "SOURCE_DIR=D:/Workspace/sites/\n");
+$projCustomListed = array_column($projCatalog->list(), null, 'folder');
+assert_true(
+    $projCatalog->displaySourceRoot() === 'D:/Workspace/sites'
+        && ($projCustomListed['shop-demo']['path'] ?? '') === 'D:/Workspace/sites/shop-demo',
+    'projects: displaySourceRoot and project paths reflect SOURCE_DIR from .env',
+);
+@unlink($projTmp . '/project/.env');
 $projSized = $projCatalog->measureSize('shop-demo');
 $projListedAfterSize = array_column($projCatalog->list(), null, 'folder');
 assert_true(
