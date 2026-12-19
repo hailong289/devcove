@@ -2634,8 +2634,10 @@ assert_true(
         && str_contains($wizPlan['env_preview'], 'APP_KEY=')
         && str_contains($wizPlan['env_preview'], 'DB_HOST=mysql_container')
         && str_contains($wizPlan['scaffold_command'], 'mv .env /tmp/.devcove-env')
-        && str_contains($wizPlan['scaffold_command'], 'php artisan key:generate'),
-    'wizard: plans laravel setup with network flag, env preview, and .env-safe scaffold command',
+        && str_contains($wizPlan['scaffold_command'], 'php artisan key:generate')
+        && str_contains($wizPlan['scaffold_command'], 'php artisan migrate --force')
+        && in_array('database', array_column($wizPlan['steps'], 'id'), true),
+    'wizard: plans laravel setup with network flag, database step, env preview, and .env-safe scaffold command',
 );
 
 // Fresh Laravel apply generates a valid base64 APP_KEY immediately

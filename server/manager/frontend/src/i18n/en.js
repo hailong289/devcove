@@ -2229,6 +2229,7 @@ export const en = {
   'wizard.step_label.directory': 'Project directory',
   'wizard.step_label.site': 'Site & domain config',
   'wizard.step_label.env_file': 'Environment file (.env)',
+  'wizard.step_label.database': 'Database',
   'wizard.step_label.worker': 'Supervisor worker',
   'wizard.step_label.scaffold': 'Source scaffold (Terminal)',
   'wizard.plan_action.create': 'Create',
