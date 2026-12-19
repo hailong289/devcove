@@ -706,8 +706,16 @@ $installedCompose = (string) file_get_contents($installStoppedProj . '/compose/p
 assert_true(str_contains($installedCompose, '- ./runtime/composer:/opt/composer:ro') && str_contains($installedCompose, 'COMPOSER_PHP_SERVICE: php-8.6'), 'PHP install mounts the shared composer library');
 assert_true((glob($installStoppedProj . '/requests/*.json') ?: []) === [], 'PHP install wrote no request files');
 assert_true(PhpVersionInstaller::isRemovable('php-8.6', $installStoppedProj), 'generated PHP version is removable');
+$installedDockerfile86 = (string) file_get_contents($installStoppedProj . '/docker_files/generated/php-8.6.Dockerfile');
+assert_true(
+    str_contains($installedDockerfile86, 'install-php-extensions redis')
+        && str_contains($installedDockerfile86, 'mbstring')
+        && !str_contains($installedDockerfile86, 'pecl install'),
+    'generated PHP 8.6 Dockerfile uses install-php-extensions and includes mbstring',
+);
 $shippedRoot = dirname(__DIR__, 4);
 assert_true(!PhpVersionInstaller::isRemovable('php-8.5', $shippedRoot), 'shipped PHP version is not removable');
+assert_true(!PhpVersionInstaller::isRemovable('php-8.6', $shippedRoot), 'shipped PHP 8.6 version is not removable');
 
 $removeProj = sys_get_temp_dir() . '/php-remove-' . bin2hex(random_bytes(4));
 mkdir($removeProj . '/compose', 0775, true);
@@ -2497,6 +2505,19 @@ $incompatPreview = $extBuild->preview('php-8.3', ['mcrypt']);
 assert_true($incompatPreview['valid'] === false && isset($incompatPreview['errors']['mcrypt']), 'build ext: rejects removed mcrypt extension');
 $opcache85 = PhpExtensionBuildConfig::incompatibilityReason('php-8.5', 'opcache', 'alpine');
 assert_true($opcache85 !== null, 'build ext: rejects opcache on PHP 8.5+');
+$opcache86 = PhpExtensionBuildConfig::incompatibilityReason('php-8.6', 'opcache', 'alpine');
+assert_true($opcache86 !== null, 'build ext: rejects opcache on PHP 8.6+');
+$df86Block = PhpExtensionBuildConfig::applyManagedBlock(
+    "FROM public.ecr.aws/docker/library/php:8.6-fpm-alpine\n\nEXPOSE 9000\n",
+    ['intl', 'xdebug'],
+    'php-8.6',
+    'alpine',
+);
+assert_true(
+    str_contains($df86Block, 'RUN install-php-extensions intl xdebug')
+        && !str_contains($df86Block, 'pecl install'),
+    'build ext: PHP 8.6 managed block uses install-php-extensions instead of pecl',
+);
 $savedBuild = $extBuild->save('php-8.3', ['intl', 'bcmath']);
 $dfText = (string) file_get_contents($rmTmp . '/project/docker_files/php8.3.Dockerfile');
 assert_true(

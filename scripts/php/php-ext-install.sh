@@ -47,8 +47,15 @@ pkg_install() {
 
 install_pecl() {
     name="$1"
-    ensure_build_deps
-    run "pecl install -f $name && docker-php-ext-enable $name"
+    if run "command -v pecl >/dev/null 2>&1"; then
+        ensure_build_deps
+        run "pecl install -f $name && docker-php-ext-enable $name"
+    elif run "command -v install-php-extensions >/dev/null 2>&1"; then
+        run "install-php-extensions $name"
+    else
+        echo "neither pecl nor install-php-extensions is available in this container" >&2
+        return 1
+    fi
 }
 
 install_builtin() {

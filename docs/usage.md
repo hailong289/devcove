@@ -9,7 +9,7 @@ Server Manager can:
 - List the virtual servers currently stored in `env.json`.
 - Add, edit, and delete servers.
 - Open an inline **Terminal** on Home for a shell inside that server’s PHP container (container must be running; Manager needs read-write Docker socket access).
-- Select PHP 7.4, 8.0, 8.1, 8.2, 8.3, 8.4, or 8.5.
+- Select PHP 7.4, 8.0, 8.1, 8.2, 8.3, 8.4, 8.5, or 8.6.
 - Reject duplicate application names and domains.
 - Restrict document roots to the selected PHP version's source directory.
 - Display the profiles and commands required to apply the configuration.
@@ -37,7 +37,7 @@ docker compose --profile php-8.1 create php-8.1
 ```
 
 **Add version** opens the Hub catalog. Installing a catalog tag (for example alpine) scaffolds Compose/Dockerfile files and **builds** a local image; on Windows, Docker Desktop DNS can interrupt that build — see **Troubleshooting → Windows: Install / Create PHP version**.
-Then refresh Server Manager to use the controls. The controller accepts PHP 8.5–7.4 (`php-8.x` compose services) plus Create, Start, Stop, and Restart; it does not delete containers. The controller infers the repository path on the Docker host from the `/project` mount; `HOST_PROJECT_PATH` in `.env` is only a backward-compatible override.
+Then refresh Server Manager to use the controls. The controller accepts PHP 8.6–7.4 (`php-8.x` compose services) plus Create, Start, Stop, and Restart; it does not delete containers. The controller infers the repository path on the Docker host from the `/project` mount; `HOST_PROJECT_PATH` in `.env` is only a backward-compatible override.
 
 ### PHP extensions from Manager
 
@@ -103,7 +103,7 @@ Each project uses one `SERVER_NAME<N>` entry:
 | `APP_NAME` | Project name and generated Nginx configuration filename |
 | `DOMAIN_NAME` | Domain used on the local machine |
 | `SERVER_PATH` | Absolute document-root path **inside the container** |
-| `CONTAINER_PHP_VERSION` | `php8.5_container` … `php8.0_container`, or `php7.4_container` |
+| `CONTAINER_PHP_VERSION` | `php8.6_container` … `php8.0_container`, or `php7.4_container` |
 | `ENABLED` | When `false`, the site is skipped by Nginx generation |
 | `SSL_ENABLED` | When `true`, Nginx also listens on 443 if `nginx/ssl/<APP_NAME>/{cert,key}.pem` exist |
 | `SSL_MODE` | `generated` (self-signed) or `uploaded`; only stored when SSL is on |
@@ -140,10 +140,11 @@ The script reads every `DOMAIN_NAME` in `env.json` (plus `runtime/hosts.extra.js
 
 ### PHP, MySQL, PostgreSQL, Redis, RabbitMQ, Kafka, Mailpit, MinIO, and Supervisor profiles
 
-Nginx starts with `docker compose up -d`. Every PHP version has a Compose profile with the same name (`php-8.5`, `php-8.4`, `php-8.3`, `php-8.2`, `php-8.1`, `php-8.0`, `php-7.4`):
+Nginx starts with `docker compose up -d`. Every PHP version has a Compose profile with the same name (`php-8.6`, `php-8.5`, `php-8.4`, `php-8.3`, `php-8.2`, `php-8.1`, `php-8.0`, `php-7.4`):
 
 ```bash
 docker compose up -d nginx
+docker compose --profile php-8.6 up -d php-8.6
 docker compose --profile php-8.5 up -d php-8.5
 docker compose --profile php-8.4 up -d
 docker compose --profile php-8.3 up -d
@@ -254,7 +255,7 @@ docker compose build <service-name>
 docker compose up -d <service-name>
 ```
 
-Valid service names: `env-init`, `nginx`, `php-8.5`, `php-8.4`, `php-8.3`, `php-8.2`, `php-8.1`, `php-8.0`, `php-7.4`, `supervisor-8.5`, `supervisor-8.4`, `supervisor-8.3`, `supervisor-8.2`, `supervisor-8.1`, `supervisor-8.0`, `supervisor-7.4`, `manager`, `php-controller`, `mysql`, `postgres`, `redis`, `rabbitmq`, `kafka`, `mailpit`, and `minio`.
+Valid service names: `env-init`, `nginx`, `php-8.6`, `php-8.5`, `php-8.4`, `php-8.3`, `php-8.2`, `php-8.1`, `php-8.0`, `php-7.4`, `supervisor-8.6`, `supervisor-8.5`, `supervisor-8.4`, `supervisor-8.3`, `supervisor-8.2`, `supervisor-8.1`, `supervisor-8.0`, `supervisor-7.4`, `manager`, `php-controller`, `mysql`, `postgres`, `redis`, `rabbitmq`, `kafka`, `mailpit`, and `minio`.
 
 ## Adding or changing a project
 
@@ -315,6 +316,7 @@ docker compose start mysql
 | Service | Container | Host ports | Default configuration |
 | --- | --- | --- | --- |
 | Nginx | `nginx_container` | `80`, `443` (configurable) | Serves domains defined in `env.json` |
+| PHP 8.6 | `php8.6_container` | Not published | PHP-FPM on port `9000` inside the Docker network (profile) |
 | PHP 8.5 | `php8.5_container` | Not published | PHP-FPM on port `9000` inside the Docker network |
 | PHP 8.4 | `php8.4_container` | Not published | PHP-FPM on port `9000` inside the Docker network (profile) |
 | PHP 8.3 | `php8.3_container` | Not published | PHP-FPM on port `9000` inside the Docker network (profile) |

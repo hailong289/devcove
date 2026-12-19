@@ -141,7 +141,7 @@ final class PhpExtensionBuildConfig
         }
 
         if ($ext === 'imagick' && $mm !== '' && version_compare($mm, '8.5', '>=')) {
-            return 'PECL imagick does not yet ship stable releases for PHP 8.5.';
+            return 'PECL imagick does not yet ship stable releases for PHP 8.5+.';
         }
 
         if (!isset(self::RECIPES[$ext])) {
@@ -364,6 +364,21 @@ final class PhpExtensionBuildConfig
     private static function renderManagedBlock(array $extensions, string $service, string $variant): string
     {
         $mm = self::majorMinor($service);
+        if ($mm !== '' && version_compare($mm, '8.6', '>=')) {
+            // PHP 8.6+ official images dropped PEAR/PECL; delegate build installs to install-php-extensions.
+            $validExts = array_values(array_filter(
+                $extensions,
+                static fn (string $ext): bool => isset(self::RECIPES[$ext]),
+            ));
+
+            return implode("\n", [
+                self::MARKER_START,
+                '# extensions: ' . implode(', ', $extensions),
+                'RUN install-php-extensions ' . implode(' ', $validExts),
+                self::MARKER_END,
+            ]);
+        }
+
         $isPhp74 = $mm !== '' && version_compare($mm, '8.0', '<');
         $pkgs = [];
         $pecls = [];

@@ -1,4 +1,6 @@
 include:
+  - path: compose/php-8.6.yml
+    project_directory: .
   - path: compose/php-8.5.yml
     project_directory: .
   - path: compose/php-8.4.yml

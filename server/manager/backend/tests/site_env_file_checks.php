@@ -64,7 +64,7 @@ assert_true(manager_load_env_file("$root/proj/config.php", 'fpm-fcgi', '', $root
 assert_true(manager_load_env_file("$root/proj/.env.nope", 'fpm-fcgi', '', $root) === false, 'missing → false');
 assert_true(manager_load_env_file('proj/.env.cum1', 'fpm-fcgi', '', $root) === false, 'relative → false');
 
-foreach (['php7.4', 'php8', 'php8.0', 'php8.1', 'php8.3', 'php8.4', 'php8.5'] as $v) {
+foreach (['php7.4', 'php8', 'php8.0', 'php8.1', 'php8.3', 'php8.4', 'php8.5', 'php8.6'] as $v) {
     $ini = (string) file_get_contents("$hostProject/configs/$v/php.ini");
     assert_true(
         preg_match('~^auto_prepend_file\s*=\s*/var/scripts/php/env-prepend\.php\s*$~m', $ini) === 1,

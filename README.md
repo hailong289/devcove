@@ -7,13 +7,13 @@
 [![GitHub release](https://img.shields.io/github/v/release/hailong289/multi-php-docker)](https://github.com/hailong289/multi-php-docker/releases)
 [![License: MIT](https://img.shields.io/github/license/hailong289/multi-php-docker)](LICENSE)
 
-Most PHP developers know the routine. One project still runs on PHP 7.4, another needs 8.3, and the new one wants 8.5. One talks to MySQL, another to PostgreSQL, and a third needs Redis and a queue worker. Installing all of that on one machine, and keeping the pieces from stepping on each other, costs hours you would rather spend writing code.
+Most PHP developers know the routine. One project still runs on PHP 7.4, another needs 8.3, and the new one wants 8.6. One talks to MySQL, another to PostgreSQL, and a third needs Redis and a queue worker. Installing all of that on one machine, and keeping the pieces from stepping on each other, costs hours you would rather spend writing code.
 
 Devcove moves the whole stack into Docker and hands you the controls. Point it at the folder where your projects live, and each project gets its own PHP version, a local domain such as `my-app.test` with HTTPS, and only the services it needs. You run everything from a web interface, a desktop app, or one command-line tool. Devcove works on macOS, Windows, and Linux, and the only thing it needs from your machine is Docker.
 
 ## What you get
 
-- **Every PHP version at once.** PHP 7.4 and 8.0 through 8.5 run side by side, so an old Laravel app and a brand-new one can be open in the same afternoon.
+- **Every PHP version at once.** PHP 7.4 and 8.0 through 8.6 run side by side, so an old Laravel app and a brand-new one can be open in the same afternoon.
 - **A control panel instead of config files.** Server Manager, a web interface, adds sites (including a guided Laravel/Symfony/WordPress project wizard), groups services into Workspaces, persists PHP extensions into Dockerfiles, tracks changes with Config History & Rollback and a centralized Activity Log, diagnoses stack issues with Doctor, and updates your `hosts` file for you.
 - **Services that wait until you need them.** MySQL, PostgreSQL, Redis, RabbitMQ, Kafka, Mailpit for catching outgoing email, and MinIO for S3-style storage all stay off until you switch them on.
 - **Real domains, real HTTPS.** Each site gets its own name, served by Nginx or Apache, with certificates your browser trusts through mkcert.

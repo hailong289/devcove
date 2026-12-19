@@ -132,6 +132,7 @@ Pre-built Docker Hub images (`${DEVCOVE_IMAGE_REPO:-long301001/devcove}`):
 | `nginx` | `long301001/devcove:nginx` |
 | `apache` | `long301001/devcove:apache` |
 | `manager` | `long301001/devcove:manager` |
+| `php-8.6`, `supervisor-8.6` | `long301001/devcove:php-8.6` |
 | `php-8.5`, `supervisor-8.5` | `long301001/devcove:php-8.5` |
 | `php-8.4`, `supervisor-8.4` | `long301001/devcove:php-8.4` |
 | `php-8.3`, `supervisor-8.3` | `long301001/devcove:php-8.3` |
@@ -151,29 +152,29 @@ Pre-built Docker Hub images (`${DEVCOVE_IMAGE_REPO:-long301001/devcove}`):
 
 ## Adding another PHP version
 
-PHP 7.4 and 8.0–8.5 are already shipped. Use this section for a newer release (for example 8.6) or a custom image. Check extension and system-package compatibility. You can copy `compose/php-8.5.yml` and `docker_files/php8.5.Dockerfile` as templates.
+PHP 7.4 and 8.0–8.6 are already shipped. Use this section for a newer release (for example 8.7) or a custom image. Check extension and system-package compatibility. You can copy `compose/php-8.6.yml` and `docker_files/php8.6.Dockerfile` as templates.
 
 ### 1. Create the Dockerfile
 
 ```bash
-cp docker_files/php8.5.Dockerfile docker_files/php8.6.Dockerfile
+cp docker_files/php8.6.Dockerfile docker_files/php8.7.Dockerfile
 ```
 
-Change the base image (for example `FROM php:8.6-fpm-alpine`). Keep or adjust packages and extensions; current 8.x images typically include `pdo_mysql`, `mysqli`, `gd`, `zip`, `sockets`, `pcntl`, and Redis. Install `pdo_pgsql` / `pgsql` from Server Manager when the project uses PostgreSQL.
+Change the base image (for example `FROM public.ecr.aws/docker/library/php:8.7-fpm-alpine`). Keep or adjust packages and extensions; current 8.x images typically include `pdo_mysql`, `mysqli`, `gd`, `zip`, `sockets`, `pcntl`, `mbstring` (installed explicitly on 8.6+), and Redis. Install `pdo_pgsql` / `pgsql` from Server Manager when the project uses PostgreSQL.
 
 ### 2. Create PHP config and Supervisor dirs
 
 ```bash
-mkdir -p configs/php8.6 configs/supervisor.d/php8.6 logs/supervisor-8.6
-cp configs/php8.5/php.ini configs/php8.6/php.ini
-cp configs/supervisor.d/worker.conf.example configs/supervisor.d/php8.6/worker.conf
+mkdir -p configs/php8.7 configs/supervisor.d/php8.7 logs/supervisor-8.7
+cp configs/php8.6/php.ini configs/php8.7/php.ini
+cp configs/supervisor.d/worker.conf.example configs/supervisor.d/php8.7/worker.conf
 ```
 
 ### 3. Add a Compose fragment and include
 
-Create `compose/php-8.6.yml` (PHP-FPM + Supervisor, profiles `php-8.6` / `supervisor-8.6`) from `compose/php-8.5.yml`, then add an `include` in `docker-compose.yml` with `project_directory: .`. Do not publish port `9000` to the host — Nginx reaches PHP-FPM on `app-network`.
+Create `compose/php-8.7.yml` (PHP-FPM + Supervisor, profiles `php-8.7` / `supervisor-8.7`) from `compose/php-8.6.yml`, then add an `include` in `docker-compose.yml` with `project_directory: .`. Do not publish port `9000` to the host — Nginx reaches PHP-FPM on `app-network`.
 
-For a custom Hub image instead of a local build: set `image: <registry>/<name>:php-8.6` and omit `build`. For a local build: declare `build` on the PHP service (Supervisor reuses the same image name).
+For a custom Hub image instead of a local build: set `image: <registry>/<name>:php-8.7` and omit `build`. For a local build: declare `build` on the PHP service (Supervisor reuses the same image name).
 
 ### 4. Declare the project and Controller allowlist
 
@@ -183,11 +184,11 @@ In `env.json`, `CONTAINER_PHP_VERSION` must match `container_name`. If you use S
 
 ```bash
 ./scripts/hosts/add_hostname.sh
-docker compose --profile php-8.6 pull php-8.6   # or: docker compose build php-8.6
-docker compose --profile php-8.6 up -d php-8.6
+docker compose --profile php-8.7 pull php-8.7   # or: docker compose build php-8.7
+docker compose --profile php-8.7 up -d php-8.7
 docker compose up -d --force-recreate nginx
 
-docker compose exec php-8.6 php -v
+docker compose exec php-8.7 php -v
 docker compose exec nginx nginx -t
 ```
 
@@ -327,11 +328,12 @@ Official references: [Docker Compose Build Specification](https://docs.docker.co
 │   ├── php-8.3.yml
 │   ├── php-8.4.yml
 │   ├── php-8.5.yml
+│   ├── php-8.6.yml
 │   ├── postgres.yml
 │   ├── rabbitmq.yml
 │   └── redis.yml
 ├── configs/                 # PHP and Supervisor configuration
-│   └── supervisor.d/        # Workers per version (php8.5/, php8.4/, …)
+│   └── supervisor.d/        # Workers per version (php8.6/, php8.5/, php8.4/, …)
 ├── docker_files/            # Dockerfiles used to build services
 ├── mysql/                   # MySQL configuration
 ├── nginx/
