@@ -16,6 +16,7 @@ import { apiGet, apiSend } from '../api'
 import { useManager } from '../composables/useManager'
 import { confirmDialog } from '../lib/confirm'
 import { confirmPublishedPorts } from '../lib/healthPorts'
+import { filterLog, highlightLog } from '../lib/logHighlight'
 import { useTabActive } from '../lib/routeTabs'
 import PinButton from '../components/PinButton.vue'
 import WebServerSwitch from '../components/WebServerSwitch.vue'
@@ -24,7 +25,15 @@ import DomainLogsPanel from '../components/DomainLogsPanel.vue'
 const MonacoEditor = defineAsyncComponent(() => import('../components/MonacoEditor.vue'))
 
 const { t } = useI18n()
-const { showToast, translateApiError, data, dockerStatusBusy } = useManager()
+const {
+  showToast,
+  translateApiError,
+  data,
+  dockerStatusBusy,
+  isServerEnabled,
+  phpServiceState,
+  stateLabel: serviceStateLabel,
+} = useManager()
 const tab = ref('control')
 const loading = ref(true)
 const pending = ref('')
@@ -72,6 +81,45 @@ const showStartFailureHint = computed(
     !!actionLogExcerpt.value &&
     /\[emerg\]|host not found|failed/i.test(actionLogExcerpt.value),
 )
+
+const LOG_NAMES = ['action', 'operation', 'error', 'access']
+const logName = ref('error')
+const logQuery = ref('')
+const logHtml = computed(() => {
+  const log = nginx.value.logs?.[logName.value]
+  if (!log?.available || !log.content) return highlightLog(t('nginx.log_empty'))
+  if (!logQuery.value.trim()) return highlightLog(log.content)
+  const filtered = filterLog(log.content, { query: logQuery.value })
+  return highlightLog(filtered.shown ? filtered.text : t('source_logs.filter_empty'))
+})
+const logErrorCounts = computed(() =>
+  Object.fromEntries(
+    LOG_NAMES.map((name) => {
+      const log = nginx.value.logs?.[name]
+      return [name, log?.available && log.content ? filterLog(log.content, { level: 'error' }).shown : 0]
+    }),
+  ),
+)
+
+// Enabled sites served by Nginx, grouped by the container Nginx proxies them to.
+const upstreams = computed(() => {
+  const groups = new Map()
+  for (const server of Object.values(data.servers || {})) {
+    const container = server?.CONTAINER_PHP_VERSION
+    if (!container || server.WEB_SERVER === 'apache' || !isServerEnabled(server)) continue
+    if (!groups.has(container)) {
+      const id = Object.keys(data.php_versions || {}).find((key) => data.php_versions[key]?.container === container)
+      groups.set(container, { container, state: id ? phpServiceState(id) : '', domains: [] })
+    }
+    groups.get(container).domains.push(server.DOMAIN_NAME || server.APP_NAME)
+  }
+  return [...groups.values()]
+})
+
+// A failed start is explained by the start/stop log, so show that one.
+watch(showStartFailureHint, (failed) => {
+  if (failed) logName.value = 'action'
+})
 
 function enabled(action) {
   if (pending.value || nginx.value.state === 'busy') return false
@@ -415,7 +463,6 @@ onUnmounted(() => {
       <div>
         <WebServerSwitch />
         <h2>{{ t('nginx.title') }}</h2>
-        <p>{{ t('nginx.subtitle') }}</p>
       </div>
       <div class="panel-heading-actions nginx-heading-actions">
         <Button
@@ -438,40 +485,85 @@ onUnmounted(() => {
           <TabPanel value="control">
             <div v-if="loading" class="nginx-tab-pad">{{ t('loading') }}</div>
             <template v-else>
-              <div class="nginx-control-stack">
-                <div class="nginx-status-bar">
-                  <dl class="ws-status-facts">
-                    <div>
-                      <dt>{{ t('ws.state') }}</dt>
-                      <dd><span class="state-word" :class="`is-${nginx.state}`"><span class="state-dot" aria-hidden="true" />{{ stateLabel }}</span></dd>
-                    </div>
-                    <div>
-                      <dt>{{ t('ws.container') }}</dt>
-                      <dd><code>{{ nginx.container }}</code></dd>
-                    </div>
-                    <div v-if="nginx.ip">
+              <div class="ws-console">
+                <aside class="ws-console-side">
+                  <dl class="ws-console-facts">
+                    <dt>{{ t('ws.state') }}</dt>
+                    <dd><span class="state-word" :class="`is-${nginx.state}`"><span class="state-dot" aria-hidden="true" />{{ stateLabel }}</span></dd>
+                    <dt>{{ t('ws.container') }}</dt>
+                    <dd><code>{{ nginx.container }}</code></dd>
+                    <template v-if="nginx.ip">
                       <dt>IP</dt>
                       <dd><code>{{ nginx.ip }}</code></dd>
-                    </div>
-                    <div>
-                      <dt>{{ t('ws.ports') }}</dt>
-                      <dd><code>{{ nginx.http_port ?? 80 }} / {{ nginx.https_port ?? 443 }}</code></dd>
-                    </div>
-                    <div class="ws-status-reload">
-                      <dt>{{ t('nginx.reload_result') }}</dt>
-                      <dd>
-                        <span v-if="pending === 'reload'" class="state-word is-busy"><span class="state-dot" aria-hidden="true" />{{ t('reload.waiting') }}</span>
-                        <span v-else class="state-word" :class="`is-${resultSeverity(nginx.reload_status)}`"><span class="state-dot" aria-hidden="true" />{{ statusText(nginx.reload_status) }}</span>
-                      </dd>
-                    </div>
+                    </template>
+                    <dt><label for="nginx-http-port">{{ t('nginx.http_port') }}</label></dt>
+                    <dd>
+                      <InputNumber
+                        v-model="portDraft.http"
+                        input-id="nginx-http-port"
+                        :min="1"
+                        :max="65535"
+                        :use-grouping="false"
+                        :disabled="!!pending || nginx.state === 'busy'"
+                        size="small"
+                      />
+                    </dd>
+                    <dt><label for="nginx-https-port">{{ t('nginx.https_port') }}</label></dt>
+                    <dd>
+                      <InputNumber
+                        v-model="portDraft.https"
+                        input-id="nginx-https-port"
+                        :min="1"
+                        :max="65535"
+                        :use-grouping="false"
+                        :disabled="!!pending || nginx.state === 'busy'"
+                        size="small"
+                      />
+                    </dd>
                   </dl>
-                  <div class="controller-actions" data-tour="nginx-actions">
+                  <div v-if="upstreams.length" class="ws-console-upstreams">
+                    <span class="ws-console-label">{{ t('nginx.upstreams') }}</span>
+                    <ul>
+                      <li v-for="up in upstreams" :key="up.container">
+                        <span class="state-word" :class="`is-${up.state}`">
+                          <span v-if="up.state" class="state-dot" aria-hidden="true" />
+                          <code>{{ up.container }}</code>
+                          <span v-if="up.state && up.state !== 'running'">{{ serviceStateLabel(up.state) }}</span>
+                        </span>
+                        <span class="ws-console-domains" :title="up.domains.join(', ')">{{ up.domains.join(', ') }}</span>
+                      </li>
+                    </ul>
+                  </div>
+                  <Button
+                    v-if="portsDirty"
+                    type="button"
+                    size="small"
+                    :label="pending === 'ports' ? t('action.working') : t('nginx.ports_save')"
+                    :loading="pending === 'ports'"
+                    :disabled="!enabled('ports')"
+                    @click="savePorts"
+                  />
+
+                  <div class="ws-console-reload">
+                    <span class="ws-console-label">{{ t('nginx.reload_result') }}</span>
+                    <span v-if="pending === 'reload'" class="state-word is-busy"><span class="state-dot" aria-hidden="true" />{{ t('reload.waiting') }}</span>
+                    <span v-else class="state-word" :class="`is-${resultSeverity(nginx.reload_status)}`"><span class="state-dot" aria-hidden="true" />{{ statusText(nginx.reload_status) }}</span>
+                  </div>
+
+                  <div class="ws-console-actions" data-tour="nginx-actions">
+                    <Button
+                      v-if="nginx.state === 'running' || pending === 'reload'"
+                      type="button"
+                      data-tour="nginx-apply-reload"
+                      :label="pending === 'reload' ? t('reload.waiting') : t('nginx.apply_reload')"
+                      :loading="pending === 'reload'"
+                      :disabled="!enabled('reload')"
+                      :title="t('nginx.apply_reload_hint')"
+                      @click="run('reload', '/api/nginx/reload')"
+                    />
                     <Button
                       v-if="nginx.state === 'not_created' || nginx.state === 'error'"
                       type="button"
-                      size="small"
-                      severity="secondary"
-                      outlined
                       :label="pending === 'create' ? t('action.working') : t('nginx.create')"
                       :loading="pending === 'create'"
                       :disabled="!enabled('create')"
@@ -481,9 +573,6 @@ onUnmounted(() => {
                     <Button
                       v-if="nginx.state === 'stopped'"
                       type="button"
-                      size="small"
-                      severity="secondary"
-                      outlined
                       :label="pending === 'start' ? t('action.working') : t('nginx.start')"
                       :loading="pending === 'start'"
                       :disabled="!enabled('start')"
@@ -491,7 +580,6 @@ onUnmounted(() => {
                     />
                     <Button
                       type="button"
-                      size="small"
                       severity="secondary"
                       outlined
                       :label="pending === 'restart' ? t('action.working') : t('nginx.restart')"
@@ -501,7 +589,6 @@ onUnmounted(() => {
                     />
                     <Button
                       type="button"
-                      size="small"
                       severity="secondary"
                       outlined
                       :label="pending === 'stop' ? t('action.working') : t('nginx.stop')"
@@ -509,94 +596,66 @@ onUnmounted(() => {
                       :disabled="!enabled('stop')"
                       @click="run('stop', '/api/nginx/actions/stop')"
                     />
-                    <Button
-                      type="button"
-                      size="small"
-                      data-tour="nginx-apply-reload"
-                      :label="pending === 'reload' ? t('reload.waiting') : t('nginx.apply_reload')"
-                      :loading="pending === 'reload'"
-                      :disabled="!enabled('reload')"
-                      @click="run('reload', '/api/nginx/reload')"
-                    />
                     <PinButton kind="nginx" id="nginx" />
                   </div>
-                </div>
+                </aside>
 
-                <form class="nginx-ports" @submit.prevent="savePorts">
-                  <label for="nginx-http-port">{{ t('nginx.http_port') }}</label>
-                  <InputNumber
-                    v-model="portDraft.http"
-                    input-id="nginx-http-port"
-                    :min="1"
-                    :max="65535"
-                    :use-grouping="false"
-                    :disabled="!!pending || nginx.state === 'busy'"
-                    size="small"
-                  />
-                  <label for="nginx-https-port">{{ t('nginx.https_port') }}</label>
-                  <InputNumber
-                    v-model="portDraft.https"
-                    input-id="nginx-https-port"
-                    :min="1"
-                    :max="65535"
-                    :use-grouping="false"
-                    :disabled="!!pending || nginx.state === 'busy'"
-                    size="small"
-                  />
-                  <Button
-                    type="submit"
-                    size="small"
-                    :label="pending === 'ports' ? t('action.working') : t('nginx.ports_save')"
-                    :loading="pending === 'ports'"
-                    :disabled="!enabled('ports')"
-                  />
-                </form>
-
-                <Message severity="info" :closable="false" class="nginx-apply-hint">
-                  {{ t('nginx.apply_reload_hint') }}
-                </Message>
-
-                <Message
-                  v-if="showStartFailureHint"
-                  severity="error"
-                  :closable="false"
-                  class="nginx-start-failure"
-                >
-                  <strong>{{ t('nginx.start_failed') }}</strong>
-                  <div class="nginx-start-failure-detail">{{ actionLogExcerpt }}</div>
-                  <div class="nginx-start-failure-hint">{{ t('nginx.start_failed_hint') }}</div>
-                </Message>
-
-                <div class="nginx-log-grid" data-tour="nginx-logs">
-                  <article
-                    v-for="name in ['action', 'operation', 'error', 'access']"
-                    :key="name"
-                    class="nginx-log-card"
-                    :class="{ 'nginx-log-card-alert': name === 'action' && showStartFailureHint }"
+                <div class="ws-console-main" data-tour="nginx-logs">
+                  <Message
+                    v-if="showStartFailureHint"
+                    severity="error"
+                    :closable="false"
+                    class="nginx-start-failure"
                   >
-                    <div class="nginx-log-card-head">
-                      <h3>{{ t(`nginx.log_${name}`) }}</h3>
-                      <Button
-                        type="button"
-                        size="small"
-                        severity="danger"
-                        outlined
-                        :label="
-                          pending === `clear-${name}`
-                            ? t('action.working')
-                            : t('nginx.global_log_clear')
-                        "
-                        :loading="pending === `clear-${name}`"
-                        :disabled="!!pending || loading"
-                        @click="clearGlobalLog(name)"
-                      />
+                    <strong>{{ t('nginx.start_failed') }}</strong>
+                    <div class="nginx-start-failure-detail">{{ actionLogExcerpt }}</div>
+                    <div class="nginx-start-failure-hint">{{ t('nginx.start_failed_hint') }}</div>
+                  </Message>
+
+                  <div class="ws-console-log">
+                    <div class="ws-console-log-bar">
+                      <div class="ws-console-log-tabs" role="tablist">
+                        <button
+                          v-for="name in LOG_NAMES"
+                          :key="name"
+                          type="button"
+                          class="ws-console-log-tab"
+                          role="tab"
+                          :aria-selected="logName === name"
+                          :class="{ 'is-alert': name === 'action' && showStartFailureHint }"
+                          @click="logName = name"
+                        >
+                          {{ t(`nginx.log_${name}`) }}
+                          <span
+                            v-if="logErrorCounts[name]"
+                            class="ws-console-log-count"
+                            :title="t('nginx.log_error_count', { n: logErrorCounts[name] })"
+                            :aria-label="t('nginx.log_error_count', { n: logErrorCounts[name] })"
+                          >{{ logErrorCounts[name] }}</span>
+                        </button>
+                      </div>
+                      <div class="ws-console-log-tools">
+                        <input
+                          v-model="logQuery"
+                          type="search"
+                          class="p-inputtext p-inputtext-sm"
+                          :placeholder="t('source_logs.search')"
+                          :aria-label="t('source_logs.search')"
+                        />
+                        <Button
+                          type="button"
+                          size="small"
+                          severity="danger"
+                          outlined
+                          :label="pending === `clear-${logName}` ? t('action.working') : t('nginx.global_log_clear')"
+                          :loading="pending === `clear-${logName}`"
+                          :disabled="!!pending || loading"
+                          @click="clearGlobalLog(logName)"
+                        />
+                      </div>
                     </div>
-                    <pre class="nginx-log-pre">{{
-                      nginx.logs?.[name]?.available
-                        ? nginx.logs[name].content
-                        : t('nginx.log_empty')
-                    }}</pre>
-                  </article>
+                    <pre class="ws-console-log-pre" v-html="logHtml" />
+                  </div>
                 </div>
               </div>
             </template>

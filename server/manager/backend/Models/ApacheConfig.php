@@ -6,6 +6,7 @@ namespace Manager\Models;
 
 use Manager\Http\HttpException;
 use Manager\Support\Config;
+use Manager\Support\ConfigHistory;
 use Manager\Support\DockerExec;
 use Manager\Support\DockerLiveState;
 use Manager\Support\HostPorts;
@@ -77,6 +78,7 @@ final class ApacheConfig
             file_put_contents($path, $old, LOCK_EX);
             throw new HttpException('apache.vhost_syntax', 422, [], ['output' => $error]);
         }
+        ConfigHistory::snapshotSafe('apache', 'apache/sites/' . basename($path), $old, $content, 'save', $this->runtimePath, $this->projectPath);
         $this->requestReload();
 
         return $error === '';

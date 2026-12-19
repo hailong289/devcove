@@ -7,14 +7,14 @@
 [![GitHub release](https://img.shields.io/github/v/release/hailong289/devcove)](https://github.com/hailong289/devcove/releases)
 [![License: MIT](https://img.shields.io/github/license/hailong289/devcove)](LICENSE)
 
-Dân PHP hẳn đã quá quen cảnh này. Project cũ vẫn chạy PHP 7.4, project khác cần 8.3, còn project mới thì đòi 8.5. Chỗ này dùng MySQL, chỗ kia dùng PostgreSQL, chỗ nọ lại cần thêm Redis và một queue worker. Cài hết chừng ấy thứ lên một máy mà không để chúng giẫm chân nhau là việc ngốn hàng giờ, trong khi bạn chỉ muốn ngồi viết code.
+Dân PHP hẳn đã quá quen cảnh này. Project cũ vẫn chạy PHP 7.4, project khác cần 8.3, còn project mới thì đòi 8.6. Chỗ này dùng MySQL, chỗ kia dùng PostgreSQL, chỗ nọ lại cần thêm Redis và một queue worker. Cài hết chừng ấy thứ lên một máy mà không để chúng giẫm chân nhau là việc ngốn hàng giờ, trong khi bạn chỉ muốn ngồi viết code.
 
 Devcove đưa toàn bộ những thứ đó vào Docker và trao quyền điều khiển cho bạn. Chỉ cần trỏ tới thư mục chứa các project, mỗi project sẽ có phiên bản PHP riêng, domain local kiểu `my-app.test` kèm HTTPS, và chỉ bật những dịch vụ mà nó thật sự cần. Bạn điều khiển mọi thứ qua giao diện web, ứng dụng desktop hoặc một công cụ dòng lệnh. Devcove chạy trên macOS, Windows và Linux, và thứ duy nhất nó cần ở máy bạn là Docker.
 
 ## Devcove mang lại gì
 
-- **Mọi phiên bản PHP cùng lúc.** PHP 7.4 và từ 8.0 đến 8.5 chạy song song, nên bạn có thể sửa app Laravel đời cũ buổi sáng và làm app mới toanh buổi chiều mà không phải cài lại gì.
-- **Bảng điều khiển thay cho file cấu hình.** Server Manager là giao diện web giúp bạn thêm site, bật phiên bản PHP và dịch vụ, cài PHP extension, và cập nhật file `hosts` thay bạn.
+- **Mọi phiên bản PHP cùng lúc.** PHP 7.4 và từ 8.0 đến 8.6 chạy song song, nên bạn có thể sửa app Laravel đời cũ buổi sáng và làm app mới toanh buổi chiều mà không phải cài lại gì.
+- **Bảng điều khiển thay cho file cấu hình.** Server Manager là giao diện web giúp bạn thêm site (kèm Wizard khởi tạo Laravel/Symfony/WordPress), gom dịch vụ theo Workspace, lưu extension PHP bền vững vào Dockerfile, theo dõi và khôi phục thay đổi qua Lịch sử cấu hình & Nhật ký thao tác tập trung, chẩn đoán lỗi bằng Doctor, và cập nhật file `hosts` thay bạn.
 - **Dịch vụ chỉ chạy khi bạn cần.** MySQL, PostgreSQL, Redis, RabbitMQ, Kafka, Mailpit để bắt email gửi đi, và MinIO làm kho lưu trữ kiểu S3 đều nằm yên cho tới khi bạn bật.
 - **Domain thật, HTTPS thật.** Mỗi site có tên riêng, chạy bằng Nginx hoặc Apache, với chứng chỉ được trình duyệt tin cậy nhờ mkcert.
 - **Việc chạy nền có người lo.** Queue worker và scheduler chạy dưới Supervisor, cài đặt và quản lý ngay trong Server Manager.

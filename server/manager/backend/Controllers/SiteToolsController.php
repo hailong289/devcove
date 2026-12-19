@@ -6,6 +6,7 @@ namespace Manager\Controllers;
 
 use Manager\Http\Request;
 use Manager\Http\Response;
+use Manager\Models\DataConvert;
 use Manager\Models\DockerDisk;
 use Manager\Models\SiteTools;
 
@@ -47,6 +48,15 @@ final class SiteToolsController extends Controller
     public function diskUsage(Request $request, array $params = []): Response
     {
         return Response::json((new DockerDisk())->usage());
+    }
+
+    public function convertData(Request $request, array $params = []): Response
+    {
+        return Response::json(['output' => (new DataConvert())->convert(
+            (string) $request->input('op', ''),
+            (string) $request->input('input', ''),
+            (string) $request->input('extra', ''),
+        )]);
     }
 
     public function prune(Request $request, array $params = []): Response

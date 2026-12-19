@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import HomeView from '../views/HomeView.vue'
 import { apiGet, setCsrfToken } from '../api'
 import { applySessionPayload, authState } from '../lib/authState'
+import { DATA_TOOLS, DATA_TOOLS_LAST_KEY } from '../lib/dataTools'
 
 // Home is the landing page; every other view loads on first visit.
 const CronView = () => import('../views/CronView.vue')
@@ -15,6 +16,13 @@ const NginxView = () => import('../views/NginxView.vue')
 const ApacheView = () => import('../views/ApacheView.vue')
 const AccessView = () => import('../views/AccessView.vue')
 const DashboardView = () => import('../views/DashboardView.vue')
+const ActivityLogView = () => import('../views/ActivityLogView.vue')
+const ConfigHistoryView = () => import('../views/ConfigHistoryView.vue')
+const DoctorView = () => import('../views/DoctorView.vue')
+const WorkspacesView = () => import('../views/WorkspacesView.vue')
+const ProjectsView = () => import('../views/ProjectsView.vue')
+const ProjectWizardView = () => import('../views/ProjectWizardView.vue')
+const MailView = () => import('../views/MailView.vue')
 const ServicesView = () => import('../views/ServicesView.vue')
 const ComposeYamlView = () => import('../views/ComposeYamlView.vue')
 const PhpComposeYamlView = () => import('../views/PhpComposeYamlView.vue')
@@ -24,6 +32,7 @@ const SourceLogsView = () => import('../views/SourceLogsView.vue')
 const SupervisorView = () => import('../views/SupervisorView.vue')
 const TerminalView = () => import('../views/TerminalView.vue')
 const SiteEnvView = () => import('../views/SiteEnvView.vue')
+const DataToolsView = () => import('../views/DataToolsView.vue')
 
 const BASE = '/server-manage/'
 
@@ -87,6 +96,48 @@ const router = createRouter({
       name: 'dashboard',
       component: DashboardView,
       meta: { titleKey: 'dashboard.title', manager: true },
+    },
+    {
+      path: '/activity',
+      name: 'activity',
+      component: ActivityLogView,
+      meta: { titleKey: 'activity.title', manager: true },
+    },
+    {
+      path: '/config-history',
+      name: 'config-history',
+      component: ConfigHistoryView,
+      meta: { titleKey: 'config_history.title', manager: true },
+    },
+    {
+      path: '/doctor',
+      name: 'doctor',
+      component: DoctorView,
+      meta: { titleKey: 'doctor.title', manager: true },
+    },
+    {
+      path: '/workspaces',
+      name: 'workspaces',
+      component: WorkspacesView,
+      meta: { titleKey: 'workspaces.title', manager: true },
+    },
+    {
+      path: '/projects',
+      name: 'projects',
+      component: ProjectsView,
+      meta: { titleKey: 'projects.title', manager: true },
+    },
+    {
+      path: '/wizard',
+      name: 'project-wizard',
+      component: ProjectWizardView,
+      meta: { titleKey: 'wizard.title', manager: true },
+    },
+    {
+      path: '/mail',
+      name: 'mail',
+      component: MailView,
+      meta: { titleKey: 'mail.title', manager: true },
     },
     {
       path: '/web-access',
@@ -173,6 +224,22 @@ const router = createRouter({
       meta: { titleKey: 'nav.php_versions', manager: true },
     },
     {
+      path: '/tools',
+      redirect: () => {
+        let last = ''
+        try {
+          last = localStorage.getItem(DATA_TOOLS_LAST_KEY) || ''
+        } catch (_) {}
+        return `/tools/${DATA_TOOLS.some((item) => item.id === last) ? last : DATA_TOOLS[0].id}`
+      },
+    },
+    {
+      path: '/tools/:tool',
+      name: 'data-tool',
+      component: DataToolsView,
+      meta: { titleKey: 'nav.data_tools', manager: true },
+    },
+    {
       path: '/supervisor',
       redirect: '/php-versions',
     },
@@ -203,6 +270,36 @@ router.beforeEach(async (to) => {
 
   return true
 })
+
+const CHUNK_RELOAD_KEY = 'devcove.chunk_reload_at'
+
+function reloadForStaleChunk(targetPath = '') {
+  try {
+    const last = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) || 0)
+    if (Date.now() - last < 10_000) return
+    sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()))
+  } catch (_) {}
+  if (targetPath) {
+    window.location.assign(targetPath)
+  } else {
+    window.location.reload()
+  }
+}
+
+router.onError((error, to) => {
+  const msg = String(error?.message || error || '')
+  if (/Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(msg)) {
+    const dest = to?.fullPath ? `${BASE}${to.fullPath === '/' ? '' : to.fullPath}` : ''
+    reloadForStaleChunk(dest)
+  }
+})
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (event) => {
+    event.preventDefault()
+    reloadForStaleChunk()
+  })
+}
 
 export default router
 

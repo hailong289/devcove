@@ -56,6 +56,7 @@ Mỗi container Supervisor chỉ có một PHP runtime. PHP (+ Supervisor) nằm
 
 | PHP-FPM service | Supervisor service | File | Image dùng chung |
 | --- | --- | --- | --- |
+| `php-8.6` | `supervisor-8.6` | `compose/php-8.6.yml` | `devcove-local:php-8.6` |
 | `php-8.5` | `supervisor-8.5` | `compose/php-8.5.yml` | `devcove-local:php-8.5` |
 | `php-8.4` | `supervisor-8.4` | `compose/php-8.4.yml` | `devcove-local:php-8.4` |
 | `php-8.3` | `supervisor-8.3` | `compose/php-8.3.yml` | `devcove-local:php-8.3` |
@@ -66,7 +67,7 @@ Mỗi container Supervisor chỉ có một PHP runtime. PHP (+ Supervisor) nằm
 
 Không khai báo `build` trong service Supervisor. Với image tùy chỉnh, chỉ service PHP-FPM tương ứng khai báo `build`; service Supervisor dùng lại cùng tên image.
 
-Worker theo phiên bản: đặt file `.conf` trong `configs/supervisor.d/php8.5` (PHP mặc định), hoặc `php8.4`, `php8.3`, `php8.2`, `php8.1`, `php8.0`, `php7.4`.
+Worker theo phiên bản: đặt file `.conf` trong `configs/supervisor.d/php8.6`, `php8.5` (PHP mặc định), `php8.4`, `php8.3`, `php8.2`, `php8.1`, `php8.0`, hoặc `php7.4`.
 
 #### Supervisor cho phiên bản PHP tùy chọn (8.4 / 8.3 / 8.2 / 8.1 / 8.0)
 
@@ -99,11 +100,12 @@ docker compose build php-7.4
 docker compose --profile php-7.4 up -d php-7.4 supervisor-7.4
 ```
 
-Trong mỗi `worker.conf`, cập nhật `directory` theo đúng source của phiên bản PHP. Tách thư mục cấu hình và thư mục log theo phiên bản giúp tránh nạp nhầm worker. Muốn thêm Supervisor cho phiên bản PHP mới hơn 8.5, xem mục **Thêm một phiên bản PHP khác** và sao chép pattern từ `compose/php-8.5.yml`.
+Trong mỗi `worker.conf`, cập nhật `directory` theo đúng source của phiên bản PHP. Tách thư mục cấu hình và thư mục log theo phiên bản giúp tránh nạp nhầm worker. Muốn thêm Supervisor cho phiên bản PHP mới hơn 8.6, xem mục **Thêm một phiên bản PHP khác** và sao chép pattern từ `compose/php-8.6.yml`.
 
 ### Chạy lệnh trong container
 
 ```bash
+docker compose exec php-8.6 php -v
 docker compose exec php-8.5 sh
 docker compose exec php-8.5 php -v
 docker compose exec php-8.4 php -v

@@ -367,6 +367,22 @@ for key in $keys; do
     echo "Tạo config nginx thành công: $OUTPUT_FILE"
 done
 
+# Domain chỉ có trong hosts nhưng chuyển tiếp tới một URL (trang Domain của Manager, không có máy chủ).
+PROXY_FILE="${HOSTS_PROXY_FILE:-/var/runtime/hosts.proxy.json}"
+if [ -f "$PROXY_FILE" ]; then
+    jq -r 'to_entries[] | select((.key | test("^[a-z0-9.-]+$")) and (.value | test("^https?://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[0-9]{1,5})?$"))) | "\(.key) \(.value)"' "$PROXY_FILE" 2>/dev/null |
+    while read -r PROXY_DOMAIN PROXY_URL; do
+        # Máy chủ đã dùng domain này thì máy chủ thắng.
+        if jq -e --arg d "$PROXY_DOMAIN" '[.[] | objects | .DOMAIN_NAME // empty | ascii_downcase] | index($d)' "$JSON_FILE" >/dev/null 2>&1; then
+            echo "Bỏ qua proxy $PROXY_DOMAIN (đã có máy chủ dùng domain này)"
+            continue
+        fi
+        printf '%s\n' "_proxy_${PROXY_DOMAIN}" >> "$desired_list"
+        render_proxy "$PROXY_DOMAIN" "" "$PROXY_URL" "$OUTPUT_DIR/_proxy_${PROXY_DOMAIN}.template" "0"
+        echo "Proxy $PROXY_DOMAIN → $PROXY_URL"
+    done
+fi
+
 # Xóa template không còn trong danh sách app enabled
 for existing in "$OUTPUT_DIR"/*.template; do
     [ -e "$existing" ] || break

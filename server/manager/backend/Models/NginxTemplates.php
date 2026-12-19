@@ -6,6 +6,7 @@ namespace Manager\Models;
 
 use Manager\Http\HttpException;
 use Manager\Support\Config;
+use Manager\Support\ConfigHistory;
 
 final class NginxTemplates
 {
@@ -95,6 +96,8 @@ final class NginxTemplates
             throw new HttpException('nginx.template_not_writable', 500);
         }
 
+        $previous = is_file($path) && is_readable($path) ? (string) @file_get_contents($path) : null;
+
         $temp = $path . '.tmp.' . bin2hex(random_bytes(4));
         if (file_put_contents($temp, $content, LOCK_EX) === false) {
             @unlink($temp);
@@ -106,6 +109,10 @@ final class NginxTemplates
         }
 
         clearstatcache(true, $path);
+
+        if ($previous !== null) {
+            ConfigHistory::snapshotSafe('nginx', 'nginx/templates/' . basename($path), $previous, $content, 'save', $this->runtimePath);
+        }
 
         if ($softReload) {
             $this->requestSoftReload();

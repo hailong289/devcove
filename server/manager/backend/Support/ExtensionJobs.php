@@ -75,6 +75,24 @@ final class ExtensionJobs
 
         $this->writeStatus($basePath, $service, 'busy', 'php_controller.processing', $requestId);
         $this->writeLog($basePath, $service, $action, '');
+        if ($this->starter === null) {
+            ActivityLog::recordSafe([
+                'category' => 'extension',
+                'action' => $action === 'uninstall-ext' ? 'extension.uninstall' : 'extension.install',
+                'target' => $service . ':' . $extension,
+                'status' => 'running',
+                'request_id' => $requestId,
+                'method' => 'JOB',
+                'path' => '/php-controllers/' . $service . '/extensions/' . $extension . '/' . ($action === 'uninstall-ext' ? 'uninstall' : 'install'),
+                'http_status' => null,
+                'message_key' => 'php_controller.processing',
+                'action_log_ref' => [
+                    'kind' => 'php',
+                    'key' => $service,
+                    'slot' => $action === 'uninstall-ext' ? 'extension_uninstall_log' : 'extension_install_log',
+                ],
+            ]);
+        }
         try {
             $starter = $this->starter ?? static fn (string $c, string $a, string $e): string => DockerExec::startExtensionExec($c, $a, $e);
             $execId = $starter($container, $action, $extension);
@@ -156,6 +174,9 @@ final class ExtensionJobs
         $requestId = is_string($lock['request_id'] ?? null) ? $lock['request_id'] : '';
         $extension = is_string($lock['extension'] ?? null) ? $lock['extension'] : '';
         $this->writeStatus($basePath, $service, $state, $key, $requestId);
+        if ($this->starter === null && $requestId !== '') {
+            ActivityLog::completeSafe($requestId, $exit === 0 ? 'success' : 'failed', $key);
+        }
         @unlink(rtrim($basePath, '/') . '/status/' . $service . '.modules.json');
         JobLock::release($path);
         if ($exit === 0) {

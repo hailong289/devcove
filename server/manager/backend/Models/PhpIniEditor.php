@@ -7,6 +7,7 @@ namespace Manager\Models;
 use Manager\Http\HttpException;
 use Manager\Support\AtomicFile;
 use Manager\Support\Config;
+use Manager\Support\ConfigHistory;
 
 final class PhpIniEditor
 {
@@ -77,8 +78,12 @@ final class PhpIniEditor
             throw new HttpException('php_controller.ini_too_large', 400);
         }
         $path = $this->absolutePath($service);
+        $previous = is_file($path) && is_readable($path) ? (string) @file_get_contents($path) : null;
         if (!AtomicFile::write($path, $content)) {
             throw new HttpException('php_controller.ini_write_failed', 500);
+        }
+        if ($previous !== null && $this->projectPath === '') {
+            ConfigHistory::snapshotSafe('php_ini', self::relativePath($service), $previous, $content, 'save');
         }
     }
 

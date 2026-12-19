@@ -158,7 +158,9 @@ final class TerminalSession
         }
 
         $log = $dir . '/worker.log';
-        $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($worker) . ' ' . escapeshellarg($sessionId)
+        // Under php-fpm PHP_BINARY is php-fpm itself; the worker needs the CLI binary.
+        $php = PHP_SAPI === 'cli' ? PHP_BINARY : 'php';
+        $cmd = escapeshellarg($php) . ' ' . escapeshellarg($worker) . ' ' . escapeshellarg($sessionId)
             . ' >> ' . escapeshellarg($log) . ' 2>&1 & echo $!';
         $pidOut = [];
         $code = 0;

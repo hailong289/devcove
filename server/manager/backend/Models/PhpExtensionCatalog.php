@@ -19,6 +19,7 @@ final class PhpExtensionCatalog
         'phar', 'ctype', 'iconv', 'pdo', 'xml', 'xmlreader', 'xmlwriter',
         'simplexml', 'dom', 'fileinfo', 'mbstring', 'mysqlnd', 'sodium',
         'sqlite3', 'pdo_sqlite', 'curl', 'readline', 'random', 'ffi',
+        'lexbor', 'uri',
     ];
 
     public static function isCurated(string $name): bool

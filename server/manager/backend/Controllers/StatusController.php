@@ -12,7 +12,7 @@ final class StatusController extends Controller
 {
     /**
      * Single SSE connection emitting named events per subsystem.
-     * Prefer this over per-subsystem streams on php -S (worker pool is small).
+     * Prefer this over per-subsystem streams (each open stream holds a php-fpm worker).
      */
     public function stream(Request $request, array $params = []): Response
     {

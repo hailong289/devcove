@@ -126,6 +126,7 @@ final class PhpRuntime
                 );
             }
             $status['image_outdated'] = $this->dockerfileNewerThanContainer($service, (string) ($config['container'] ?? ''));
+            $status['config_outdated'] = $this->composeConfigOutdated($service, (string) ($config['container'] ?? ''));
             $statuses[$service] = $status;
         }
 
@@ -150,6 +151,41 @@ final class PhpRuntime
             $mtime = @filemtime($this->projectRoot() . '/' . $entry['dockerfile']);
 
             return $mtime !== false && $mtime > $created;
+        }
+
+        return false;
+    }
+
+    /**
+     * Detect an older PHP container created before the dev PHP-FPM permission override
+     * (configs/php-fpm-dev.conf + `php-fpm -R`), which otherwise runs workers as www-data
+     * and causes tempnam() / storage permission errors on files created from Terminal.
+     */
+    private function composeConfigOutdated(string $service, string $container): bool
+    {
+        if ($container === '') {
+            return false;
+        }
+        $hasDevConf = DockerLiveState::hasMount($container, '/usr/local/etc/php-fpm.d/zzz-devcove.conf');
+        if ($hasDevConf === null) {
+            return false;
+        }
+        $compose = $this->projectRoot() . '/compose/' . $service . '.yml';
+        if (!is_readable($compose)) {
+            return false;
+        }
+        $yaml = (string) file_get_contents($compose);
+        if (!str_contains($yaml, '/usr/local/etc/php-fpm.d/zzz-devcove.conf')) {
+            return false;
+        }
+        if ($hasDevConf === false) {
+            return true;
+        }
+        if (str_contains($yaml, 'php-fpm -R')) {
+            $cmd = DockerLiveState::commandFor($container);
+            if ($cmd !== null && $cmd !== '' && !str_contains($cmd, 'php-fpm -R')) {
+                return true;
+            }
         }
 
         return false;

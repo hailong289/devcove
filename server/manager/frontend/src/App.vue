@@ -9,6 +9,7 @@ import ToastHost from './components/ToastHost.vue'
 import SiteReadinessDialog from './components/SiteReadinessDialog.vue'
 import PullProgressPanel from './components/PullProgressPanel.vue'
 import AppearanceMenu from './components/AppearanceMenu.vue'
+import CommandPalette from './components/CommandPalette.vue'
 import RouteTabs from './components/RouteTabs.vue'
 import SplitPane from './components/SplitPane.vue'
 import ConfirmDialog from 'primevue/confirmdialog'
@@ -63,6 +64,31 @@ const localeOptions = [
   { label: 'EN', value: 'en' },
 ]
 
+// Sidebar "Run PHP" opens the last PHP version run here while it runs, else the first running one.
+const PHP_RUN_LAST_KEY = 'php-run-last'
+const lastPhpRun = ref('')
+try {
+  lastPhpRun.value = localStorage.getItem(PHP_RUN_LAST_KEY) || ''
+} catch (_) {}
+watch(
+  () => (route.name === 'php-version-run' ? String(route.params.service || '') : ''),
+  (service) => {
+    if (!service) return
+    lastPhpRun.value = service
+    try {
+      localStorage.setItem(PHP_RUN_LAST_KEY, service)
+    } catch (_) {}
+  },
+  { immediate: true },
+)
+const phpRunService = computed(() => {
+  const ids = Object.keys(data.php_controllers?.targets || {})
+  const isRunning = (id) => data.php_controllers.statuses?.[id]?.state === 'running'
+  const last = ids.includes(lastPhpRun.value) ? lastPhpRun.value : ''
+  if (last && isRunning(last)) return last
+  return ids.find(isRunning) || last || ids[0] || ''
+})
+
 const navItems = computed(() => [
   {
     label: t('nav.home'),
@@ -73,12 +99,28 @@ const navItems = computed(() => [
     active: route.name === 'home',
   },
   {
+    label: t('nav.projects'),
+    group: 'sites',
+    icon: 'pi-folder',
+    route: '/projects',
+    tour: 'nav-projects',
+    active: route.name === 'projects' || route.name === 'project-wizard',
+  },
+  {
     label: t('nav.domains'),
     group: 'sites',
     icon: 'pi-globe',
     route: '/domains',
     tour: 'nav-domains',
     active: route.name === 'domains',
+  },
+  {
+    label: t('nav.workspaces'),
+    group: 'sites',
+    icon: 'pi-th-large',
+    route: '/workspaces',
+    tour: 'nav-workspaces',
+    active: route.name === 'workspaces',
   },
   {
     label: t('nav.web_server'),
@@ -124,6 +166,26 @@ const navItems = computed(() => [
     tour: 'nav-logs',
     active: route.name === 'logs',
   },
+  ...(phpRunService.value
+    ? [
+        {
+          label: t('php_controller.run_page_title'),
+          group: 'sites',
+          icon: 'pi-play',
+          route: `/php-versions/${phpRunService.value}/run`,
+          tour: 'nav-php-run',
+          active: route.name === 'php-version-run',
+        },
+      ]
+    : []),
+  {
+    label: t('nav.data_tools'),
+    group: 'sites',
+    icon: 'pi-objects-column',
+    route: '/tools',
+    tour: 'nav-data-tools',
+    active: route.name === 'data-tool',
+  },
   {
     label: t('nav.dashboard'),
     group: 'monitor',
@@ -131,6 +193,38 @@ const navItems = computed(() => [
     route: '/dashboard',
     tour: 'nav-dashboard',
     active: route.name === 'dashboard',
+  },
+  {
+    label: t('nav.activity'),
+    group: 'monitor',
+    icon: 'pi-history',
+    route: '/activity',
+    tour: 'nav-activity',
+    active: route.name === 'activity',
+  },
+  {
+    label: t('nav.config_history'),
+    group: 'monitor',
+    icon: 'pi-undo',
+    route: '/config-history',
+    tour: 'nav-config-history',
+    active: route.name === 'config-history',
+  },
+  {
+    label: t('nav.doctor'),
+    group: 'monitor',
+    icon: 'pi-shield',
+    route: '/doctor',
+    tour: 'nav-doctor',
+    active: route.name === 'doctor',
+  },
+  {
+    label: t('nav.mail'),
+    group: 'monitor',
+    icon: 'pi-envelope',
+    route: '/mail',
+    tour: 'nav-mail',
+    active: route.name === 'mail',
   },
   {
     label: t('nav.php_versions'),
@@ -143,7 +237,6 @@ const navItems = computed(() => [
       route.name === 'php-version-detail' ||
       route.name === 'php-version-catalog' ||
       route.name === 'php-version-supervisor' ||
-      route.name === 'php-version-run' ||
       route.name === 'php-version-logs' ||
       route.name === 'php-compose-yaml' ||
       route.name === 'php-composer',
@@ -164,6 +257,17 @@ const menuOpen = ref(false)
 watch(() => route.fullPath, () => {
   menuOpen.value = false
 })
+
+const paletteOpen = ref(false)
+const paletteKey = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl+K'
+
+// Cmd/Ctrl+K opens quick search, except inside the terminal (Ctrl+K kills the line) and Monaco (chord prefix).
+function onPaletteShortcut(event) {
+  if (!showChrome.value || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'k') return
+  if (event.target instanceof Element && event.target.closest('.xterm, .monaco-editor')) return
+  event.preventDefault()
+  paletteOpen.value = !paletteOpen.value
+}
 
 function onSystemThemeChange() {
   if (readStoredThemeMode() === 'system') applyThemeMode('system')
@@ -200,12 +304,14 @@ onMounted(async () => {
     await loadForRoute(route.name)
   }
   document.addEventListener('visibilitychange', onVisibilityRefresh)
+  document.addEventListener('keydown', onPaletteShortcut)
   syncStatusTransport()
 })
 
 onUnmounted(() => {
   matchMedia('(prefers-color-scheme: dark)').removeEventListener('change', onSystemThemeChange)
   document.removeEventListener('visibilitychange', onVisibilityRefresh)
+  document.removeEventListener('keydown', onPaletteShortcut)
   stopStatusStreams()
 })
 
@@ -252,6 +358,15 @@ watch(() => route.fullPath, updateTitle)
         @click="menuOpen = !menuOpen"
       />
       <span class="app-topbar-title">{{ t('header.title') }}</span>
+      <Button
+        type="button"
+        icon="pi pi-search"
+        text
+        severity="secondary"
+        class="app-topbar-search"
+        :aria-label="t('palette.title')"
+        @click="paletteOpen = true"
+      />
     </header>
     <div v-if="showChrome && menuOpen" class="app-sidebar-backdrop" aria-hidden="true" @click="menuOpen = false" />
 
@@ -263,6 +378,12 @@ watch(() => route.fullPath, updateTitle)
           <span class="app-brand-sub">{{ accessBadge }}</span>
         </div>
       </div>
+
+      <button type="button" class="app-search-trigger" @click="paletteOpen = true">
+        <i class="pi pi-search" aria-hidden="true" />
+        <span>{{ t('palette.button') }}</span>
+        <kbd>{{ paletteKey }}</kbd>
+      </button>
 
       <nav class="app-nav" aria-label="Main" data-tour="app-nav">
         <div v-for="group in navGroups" :key="group.id" class="app-nav-group">
@@ -349,5 +470,6 @@ watch(() => route.fullPath, updateTitle)
     <SiteReadinessDialog />
     <ConfirmDialog class="manager-confirm-dialog" />
     <PullProgressPanel />
+    <CommandPalette v-if="showChrome" v-model:visible="paletteOpen" :pages="navItems" />
   </main>
 </template>

@@ -1,6 +1,9 @@
-const RECORD_RE = /^\[?\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/
+// Dates as 2026-12-15 or nginx's 2026/12/15.
+const RECORD_RE = /^\[?\d{4}[-/]\d{2}[-/]\d{2}[ T]\d{2}:\d{2}/
 const LEVEL_RE =
-  /\.(EMERGENCY|ALERT|CRITICAL|ERROR|WARNING|NOTICE|INFO|DEBUG)\b|\[(EMERGENCY|ALERT|CRITICAL|ERROR|WARN|WARNING|NOTICE|INFO|DEBUG)\]|^(?:\[.*?\]\s*)?(EMERGENCY|ALERT|CRITICAL|ERROR|WARN|WARNING|NOTICE|INFO|DEBUG)\b/i
+  /\.(EMERGENCY|ALERT|CRITICAL|ERROR|WARNING|NOTICE|INFO|DEBUG)\b|\[(EMERGENCY|EMERG|ALERT|CRITICAL|CRIT|ERROR|WARN|WARNING|NOTICE|INFO|DEBUG)\]|^(?:\[.*?\]\s*)?(EMERGENCY|ALERT|CRITICAL|ERROR|WARN|WARNING|NOTICE|INFO|DEBUG)\b/i
+// Access log line (combined format): "GET /path HTTP/1.1" 504 ...
+const ACCESS_RE = /"[A-Z]+ [^"]* HTTP\/[\d.]+" (\d{3}) /
 
 function escapeHtml(value) {
   return String(value)
@@ -11,7 +14,7 @@ function escapeHtml(value) {
 
 function normalizeLevel(word) {
   const level = String(word || '').toLowerCase()
-  if (level === 'emergency' || level === 'alert' || level === 'critical' || level === 'error') {
+  if (['emergency', 'emerg', 'alert', 'critical', 'crit', 'error'].includes(level)) {
     return 'error'
   }
   if (level === 'warning' || level === 'warn') return 'warning'
@@ -21,9 +24,15 @@ function normalizeLevel(word) {
 }
 
 function levelOf(line) {
+  const access = line.match(ACCESS_RE)
+  if (access) return access[1] >= '500' ? 'error' : access[1] >= '400' ? 'warning' : ''
   const match = line.slice(0, 160).match(LEVEL_RE)
   if (!match) return ''
   return normalizeLevel(match[1] || match[2] || match[3])
+}
+
+function startsRecord(line) {
+  return RECORD_RE.test(line) || ACCESS_RE.test(line) || !!levelOf(line)
 }
 
 /**
@@ -36,7 +45,7 @@ export function highlightLog(content) {
   let current = ''
   return lines
     .map((line) => {
-      if (RECORD_RE.test(line) || levelOf(line)) {
+      if (startsRecord(line)) {
         current = levelOf(line)
       }
       const kind = current ? ` log-line-${current}` : ''
@@ -55,7 +64,7 @@ const LEVEL_RANK = { debug: 0, info: 1, warning: 2, error: 3 }
 export function filterLog(content, { level = 'all', query = '' } = {}) {
   const records = []
   for (const line of String(content || '').split(/\r\n|\n|\r/)) {
-    if (!records.length || RECORD_RE.test(line) || levelOf(line)) {
+    if (!records.length || startsRecord(line)) {
       records.push({ level: levelOf(line), lines: [line] })
     } else {
       records[records.length - 1].lines.push(line)

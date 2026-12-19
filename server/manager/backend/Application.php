@@ -46,6 +46,11 @@ final class Application
             $response = Http\Response::error($key, 500);
         }
 
+        $activity = Support\ActivityClassifier::classify($request, $response);
+        if ($activity !== null) {
+            Support\ActivityLog::recordSafe($activity);
+        }
+
         $response->send();
     }
 
