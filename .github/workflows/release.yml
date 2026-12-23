@@ -7,6 +7,16 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      macos_runner:
+        description: "macOS runner label (override if macos-latest is congested)"
+        required: false
+        default: "macos-latest"
+        type: choice
+        options:
+          - macos-latest
+          - macos-15
+          - macos-14
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -52,10 +62,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # macOS CLI (aarch64-apple-darwin) is built alongside Desktop in build-desktop
+        # so a release only needs 1 macOS arm64 runner instead of 2 competing slots.
         include:
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            ext: tar.gz
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             ext: tar.gz
@@ -127,7 +136,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
+          - os: ${{ inputs.macos_runner || 'macos-latest' }}
             target: aarch64-apple-darwin
             bundles: app,dmg
           - os: windows-latest
@@ -177,6 +186,42 @@ jobs:
       - name: Rust tests
         working-directory: .
         run: cargo test -p devcove-core -p devcove-desktop
+
+      - name: Bundle embedded stack archive (macOS CLI)
+        if: runner.os == 'macOS'
+        working-directory: .
+        run: node scripts/bundle-stack.mjs --tar target/devcove-stack.tar.gz
+
+      - name: Run CLI Rust tests (macOS)
+        if: runner.os == 'macOS'
+        working-directory: .
+        env:
+          DEVCOVE_STACK_TAR: ${{ github.workspace }}/target/devcove-stack.tar.gz
+        run: cargo test -p devcove-cli
+
+      - name: Build CLI release binary (macOS)
+        if: runner.os == 'macOS'
+        working-directory: .
+        env:
+          DEVCOVE_STACK_TAR: ${{ github.workspace }}/target/devcove-stack.tar.gz
+        run: cargo build --release -p devcove-cli --target ${{ matrix.target }}
+
+      - name: Package macOS CLI archive
+        if: runner.os == 'macOS'
+        working-directory: .
+        shell: bash
+        run: |
+          mkdir -p dist
+          tar -czf "dist/devcove-${{ matrix.target }}.tar.gz" -C "target/${{ matrix.target }}/release" devcove
+
+      - name: Upload macOS CLI artifact
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v6
+        with:
+          name: devcove-cli-${{ matrix.target }}
+          path: dist/devcove-${{ matrix.target }}.tar.gz
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Build Desktop (and create draft Release on v* tag)
         uses: tauri-apps/tauri-action@v0
