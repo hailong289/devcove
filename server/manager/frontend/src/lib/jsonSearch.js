@@ -1,6 +1,6 @@
 // Pure search, filter, and safe highlight helpers for JSON results in Data Tools.
 
-import { JsonNum, formatPath } from './dataTools.js'
+import { JsonNum, formatPath, stringifyJson } from './dataTools.js'
 
 function isBranchValue(value) {
   return value !== null && typeof value === 'object' && !(value instanceof JsonNum)
@@ -11,6 +11,14 @@ function scalarDisplayText(value) {
   if (value === null) return 'null'
   if (typeof value === 'string') return JSON.stringify(value)
   return String(value)
+}
+
+function fullSearchText(value) {
+  if (value === undefined) return ''
+  if (value === null) return 'null'
+  if (value instanceof JsonNum) return value.raw
+  if (typeof value === 'string') return value
+  return stringifyJson(value, { indent: 0 })
 }
 
 function keyMatches(key, query) {
@@ -25,8 +33,50 @@ function scalarMatches(value, query) {
   return typeof value === 'string' && value.toLowerCase().includes(query)
 }
 
+function splitLiteralMatches(source, query) {
+  const lowerQuery = query.toLowerCase()
+  let lowerSource = ''
+  const indexMap = []
+  for (let i = 0; i < source.length; i++) {
+    const folded = source[i].toLowerCase()
+    for (let j = 0; j < folded.length; j++) indexMap.push(i)
+    lowerSource += folded
+  }
+  indexMap.push(source.length)
+
+  const segments = []
+  let lowerCursor = 0
+  let srcCursor = 0
+  let matched = false
+
+  while (lowerCursor < lowerSource.length) {
+    const idx = lowerSource.indexOf(lowerQuery, lowerCursor)
+    if (idx === -1) break
+    const srcStart = indexMap[idx]
+    let srcEnd = indexMap[idx + lowerQuery.length]
+    if (srcEnd <= srcStart) srcEnd = srcStart + 1
+    if (srcStart < srcCursor) {
+      lowerCursor = idx + 1
+      continue
+    }
+    if (srcStart > srcCursor) segments.push({ text: source.slice(srcCursor, srcStart), match: false })
+    segments.push({ text: source.slice(srcStart, srcEnd), match: true })
+    matched = true
+    srcCursor = srcEnd
+    let nextLower = idx + lowerQuery.length
+    while (nextLower < lowerSource.length && indexMap[nextLower] < srcCursor) nextLower++
+    lowerCursor = nextLower
+  }
+
+  if (!matched) return null
+  if (srcCursor < source.length) segments.push({ text: source.slice(srcCursor), match: false })
+  return segments
+}
+
 /**
  * Splits `text` into literal case-insensitive match segments for safe `<mark>` rendering (no `v-html`).
+ * Handles Unicode case-fold length changes and falls back to JSON-escaped query text when highlighting
+ * JSON-stringified keys/values containing quotes, backslashes, or control characters.
  * @param {string} text
  * @param {string} rawQuery
  * @returns {Array<{ text: string, match: boolean }>}
@@ -36,23 +86,16 @@ export function highlightSegments(text, rawQuery) {
   const query = String(rawQuery ?? '').trim()
   if (!query || !source) return [{ text: source, match: false }]
 
-  const lowerSource = source.toLowerCase()
-  const lowerQuery = query.toLowerCase()
-  const segments = []
-  let cursor = 0
+  const direct = splitLiteralMatches(source, query)
+  if (direct) return direct
 
-  while (cursor < source.length) {
-    const idx = lowerSource.indexOf(lowerQuery, cursor)
-    if (idx === -1) {
-      segments.push({ text: source.slice(cursor), match: false })
-      break
-    }
-    if (idx > cursor) segments.push({ text: source.slice(cursor, idx), match: false })
-    segments.push({ text: source.slice(idx, idx + query.length), match: true })
-    cursor = idx + query.length
+  const escaped = JSON.stringify(query).slice(1, -1)
+  if (escaped !== query) {
+    const escapedMatch = splitLiteralMatches(source, escaped)
+    if (escapedMatch) return escapedMatch
   }
 
-  return segments
+  return [{ text: source, match: false }]
 }
 
 /**
@@ -67,7 +110,7 @@ export function filterJsonTree(value, rawQuery) {
   const query = String(rawQuery ?? '').trim().toLowerCase()
   if (!query) return null
 
-  const pathLike = query.startsWith('$') || query.includes('.') || query.includes('[')
+  const pathLike = query !== '$' && query !== '$.' && (query.startsWith('$') || query.includes('.') || query.includes('['))
   let matchCount = 0
 
   function walk(nodeValue, key, parts, parentPathMatched) {
@@ -77,7 +120,7 @@ export function filterJsonTree(value, rawQuery) {
     const matchedValue = !branch && scalarMatches(nodeValue, query)
 
     let pathMatchedNow = false
-    if (pathLike) {
+    if (pathLike && parts.length > 0) {
       const path = formatPath(parts).toLowerCase()
       pathMatchedNow = path.includes(query)
     }
@@ -134,8 +177,9 @@ export function filterJsonTree(value, rawQuery) {
 
 /**
  * Filters an array of table row objects by case-insensitive substring match across `columns`.
+ * Uses untruncated serialization (preserving `JsonNum.raw`) by default.
  */
-export function filterTableRows(rows, columns, rawQuery, cellTextFn) {
+export function filterTableRows(rows, columns, rawQuery, cellTextFn = fullSearchText) {
   const query = String(rawQuery ?? '').trim().toLowerCase()
   if (!query) return rows
   return rows.filter((row) =>
@@ -148,16 +192,15 @@ export function filterTableRows(rows, columns, rawQuery, cellTextFn) {
 }
 
 /**
- * Filters `diffJson` change entries by path, kind, or previewed old/new value.
+ * Filters `diffJson` change entries by path or untruncated old/new values (preserving `JsonNum.raw`).
  */
-export function filterDiffChanges(changes, rawQuery, previewFn) {
+export function filterDiffChanges(changes, rawQuery, valueTextFn = fullSearchText) {
   const query = String(rawQuery ?? '').trim().toLowerCase()
   if (!query) return changes
   return changes.filter((change) => {
     if (String(change.path ?? '').toLowerCase().includes(query)) return true
-    if (String(change.kind ?? '').toLowerCase().includes(query)) return true
-    if (change.kind !== 'added' && String(previewFn(change.a) ?? '').toLowerCase().includes(query)) return true
-    if (change.kind !== 'removed' && String(previewFn(change.b) ?? '').toLowerCase().includes(query)) return true
+    if (change.kind !== 'added' && String(valueTextFn(change.a) ?? '').toLowerCase().includes(query)) return true
+    if (change.kind !== 'removed' && String(valueTextFn(change.b) ?? '').toLowerCase().includes(query)) return true
     return false
   })
 }

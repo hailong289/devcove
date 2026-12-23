@@ -799,7 +799,7 @@ function cellText(v) {
 const filteredTableRows = computed(() => {
   const data = tableData.value
   if (!data) return []
-  return filterTableRows(data.rows, data.columns, resultSearch.value, cellText)
+  return filterTableRows(data.rows, data.columns, resultSearch.value)
 })
 const sortedRows = computed(() => {
   const rows = filteredTableRows.value
@@ -841,7 +841,7 @@ const showInlineResultSearch = computed(() =>
   ),
 )
 const filteredTree = computed(() => (result.value?.kind === 'tree' ? filterJsonTree(result.value.value, resultSearch.value) : null))
-const filteredDiffChanges = computed(() => (result.value?.kind === 'diff' ? filterDiffChanges(result.value.changes, resultSearch.value, preview) : []))
+const filteredDiffChanges = computed(() => (result.value?.kind === 'diff' ? filterDiffChanges(result.value.changes, resultSearch.value) : []))
 const resultSearchMeta = computed(() => {
   if (!resultSearch.value.trim()) return null
   if (result.value?.kind === 'tree') {

@@ -74,28 +74,69 @@ assert.equal(lateMatch.node.children[0].key, 250)
 // No match returns { node: null, matchCount: 0 }.
 assert.deepEqual(filterJsonTree(sample, 'does-not-exist-xyz'), { node: null, matchCount: 0 })
 
-// filterTableRows: matches cell text including JsonNum, preserves all rows on empty query.
-const rows = [
-  { id: new JsonNum('99999999999999999991'), name: 'Alpha', note: null },
-  { id: 2, name: 'Beta', note: 'priority' },
-]
-const cellText = (v) => (v === undefined ? '' : v === null ? 'null' : v instanceof JsonNum ? v.raw : String(v))
-assert.equal(filterTableRows(rows, ['id', 'name', 'note'], '', cellText).length, 2)
-assert.equal(filterTableRows(rows, ['id', 'name', 'note'], '99991', cellText).length, 1)
-assert.equal(filterTableRows(rows, ['id', 'name', 'note'], 'PRIOR', cellText)[0].name, 'Beta')
-assert.equal(filterTableRows(rows, ['id', 'name', 'note'], 'missing', cellText).length, 0)
+// Bare "$" or "$." must not falsely match root and collapse the tree; real "$" in values still matches.
+assert.deepEqual(filterJsonTree(sample, '$'), { node: null, matchCount: 0 })
+assert.deepEqual(filterJsonTree(sample, '$.'), { node: null, matchCount: 0 })
+const dollarValue = filterJsonTree({ price: '$100', name: 'Alice' }, '$')
+assert.equal(dollarValue.matchCount, 1)
+assert.equal(dollarValue.node.hasMatchingDescendant, true)
+assert.equal(dollarValue.node.children[0].key, 'price')
 
-// filterDiffChanges: matches path, kind, old value (a), or new value (b).
+// Escaped quotes/newlines in JSON-stringified display text highlight cleanly when searching raw text.
+assert.deepEqual(highlightSegments('"say \\"hi\\""', 'say "hi"'), [
+  { text: '"', match: false },
+  { text: 'say \\"hi\\"', match: true },
+  { text: '"', match: false },
+])
+
+// Unicode case-fold length changes (e.g. Turkish İ -> i + combining dot) preserve exact UTF-16 slice boundaries.
+assert.deepEqual(highlightSegments('İd', 'd'), [
+  { text: 'İ', match: false },
+  { text: 'd', match: true },
+])
+assert.deepEqual(highlightSegments('İd', 'İ'), [
+  { text: 'İ', match: true },
+  { text: 'd', match: false },
+])
+assert.deepEqual(highlightSegments('İd', 'i'), [
+  { text: 'İ', match: true },
+  { text: 'd', match: false },
+])
+
+// filterTableRows: matches full untruncated cell values including JsonNum & nested objects >120 chars.
+const longNested = { pad: 'x'.repeat(150), secret: 'deep-value' }
+const rows = [
+  { id: new JsonNum('99999999999999999991'), name: 'Alpha', note: null, payload: longNested },
+  { id: 2, name: 'Beta', note: 'priority', payload: { ok: true } },
+]
+assert.equal(filterTableRows(rows, ['id', 'name', 'note', 'payload'], '').length, 2)
+assert.equal(filterTableRows(rows, ['id', 'name', 'note', 'payload'], '99991').length, 1)
+assert.equal(filterTableRows(rows, ['id', 'name', 'note', 'payload'], 'PRIOR')[0].name, 'Beta')
+assert.equal(filterTableRows(rows, ['id', 'name', 'note', 'payload'], 'deep-value')[0].name, 'Alpha')
+assert.equal(filterTableRows(rows, ['id', 'name', 'note', 'payload'], '…').length, 0)
+assert.equal(filterTableRows(rows, ['id', 'name', 'note', 'payload'], 'missing').length, 0)
+
+// filterDiffChanges: matches path and untruncated old/new values (>160 chars, JsonNum), NOT raw English kind names.
+const longText = `${'a'.repeat(180)}tail-marker`
+const longObj = parseJson(`{"pad": "${'z'.repeat(170)}", "big": 9876543210987654321}`).value
 const changes = diffJson(
   parseJson('{"order_id": 12345678901234567890, "status": "pending", "old_key": 1}').value,
-  parseJson('{"order_id": 12345678901234567899, "status": "paid", "new_key": "ok"}').value,
+  {
+    order_id: new JsonNum('12345678901234567899'),
+    status: 'paid',
+    new_key: longText,
+    extra: longObj,
+  },
 )
-const preview = (v) => (v === undefined ? '' : v instanceof JsonNum ? v.raw : JSON.stringify(v))
-assert.equal(filterDiffChanges(changes, '', preview).length, 4)
-assert.equal(filterDiffChanges(changes, '$.status', preview).length, 1)
-assert.equal(filterDiffChanges(changes, '7899', preview).length, 1)
-assert.equal(filterDiffChanges(changes, 'pending', preview).length, 1)
-assert.equal(filterDiffChanges(changes, 'new_key', preview).length, 1)
-assert.equal(filterDiffChanges(changes, 'nope', preview).length, 0)
+assert.equal(filterDiffChanges(changes, '').length, 5)
+assert.equal(filterDiffChanges(changes, '$.status').length, 1)
+assert.equal(filterDiffChanges(changes, '7899').length, 1)
+assert.equal(filterDiffChanges(changes, 'pending').length, 1)
+assert.equal(filterDiffChanges(changes, 'tail-marker').length, 1)
+assert.equal(filterDiffChanges(changes, '9876543210987654321').length, 1)
+assert.equal(filterDiffChanges(changes, '…').length, 0)
+assert.equal(filterDiffChanges(changes, 'ed').length, 0)
+assert.equal(filterDiffChanges(changes, 'removed').length, 0)
+assert.equal(filterDiffChanges(changes, 'nope').length, 0)
 
 console.log('jsonSearch checks passed')
