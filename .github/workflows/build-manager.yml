@@ -7,9 +7,16 @@ on:
       - "server/manager/**"
       - "docker_files/manager.Dockerfile"
       - "docker_files/manager/**"
+      - "nginx/welcome/index.html"
       - ".dockerignore"
       - "!**.md"
   workflow_dispatch:
+    inputs:
+      no_cache:
+        description: "Force rebuild without Docker layer cache"
+        required: false
+        default: false
+        type: boolean
 
 # Only keep the latest push build; cancel older in-progress runs on the same branch.
 concurrency:
@@ -21,19 +28,27 @@ permissions:
   packages: write
 
 jobs:
-  build-and-push:
-    runs-on: ubuntu-24.04
+  build:
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            arch: amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
 
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
-
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Configure image tags
+      - name: Configure registries
         id: registries
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -42,16 +57,9 @@ jobs:
           if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
             echo "dockerhub=true" >> "$GITHUB_OUTPUT"
             echo "base_registry=docker.io/library" >> "$GITHUB_OUTPUT"
-            {
-              echo "tags<<EOF"
-              echo "ghcr.io/hailong289/devcove:manager"
-              echo "long301001/devcove:manager"
-              echo "EOF"
-            } >> "$GITHUB_OUTPUT"
           else
             echo "dockerhub=false" >> "$GITHUB_OUTPUT"
             echo "base_registry=public.ecr.aws/docker/library" >> "$GITHUB_OUTPUT"
-            echo "tags=ghcr.io/hailong289/devcove:manager" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Log in to GitHub Container Registry
@@ -68,17 +76,108 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Build and push
+      - name: Build and push by digest (GHCR)
+        id: build_ghcr
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ./docker_files/manager.Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: true
+          platforms: ${{ matrix.platform }}
           build-args: |
             BASE_REGISTRY=${{ steps.registries.outputs.base_registry }}
-          tags: ${{ steps.registries.outputs.tags }}
+          no-cache: ${{ github.event_name == 'workflow_dispatch' && inputs.no_cache == true }}
           labels: |
             org.opencontainers.image.source=https://github.com/hailong289/devcove
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          outputs: type=image,name=ghcr.io/hailong289/devcove,push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=manager-${{ matrix.arch }}
+          cache-to: type=gha,scope=manager-${{ matrix.arch }},mode=max
+
+      - name: Push by digest (Docker Hub)
+        id: build_dockerhub
+        if: steps.registries.outputs.dockerhub == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./docker_files/manager.Dockerfile
+          platforms: ${{ matrix.platform }}
+          build-args: |
+            BASE_REGISTRY=${{ steps.registries.outputs.base_registry }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/hailong289/devcove
+          outputs: type=image,name=long301001/devcove,push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=manager-${{ matrix.arch }}
+
+      - name: Export digests
+        run: |
+          mkdir -p digests/manager
+          printf '%s\n' "${{ steps.build_ghcr.outputs.digest }}" > "digests/manager/ghcr-${{ matrix.arch }}.txt"
+          if [ "${{ steps.registries.outputs.dockerhub }}" = "true" ]; then
+            printf '%s\n' "${{ steps.build_dockerhub.outputs.digest }}" > "digests/manager/dockerhub-${{ matrix.arch }}.txt"
+          fi
+
+      - name: Upload digests
+        uses: actions/upload-artifact@v6
+        with:
+          name: digests-manager-${{ matrix.arch }}
+          path: digests
+          if-no-files-found: error
+          retention-days: 1
+
+  merge:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Download digests
+        uses: actions/download-artifact@v7
+        with:
+          path: digests
+          pattern: digests-manager-*
+          merge-multiple: true
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check Docker Hub credentials
+        id: registries
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
+            echo "dockerhub=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "dockerhub=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Log in to Docker Hub
+        if: steps.registries.outputs.dockerhub == 'true'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Create multi-arch manifest (GHCR)
+        run: |
+          amd64=$(cat digests/manager/ghcr-amd64.txt)
+          arm64=$(cat digests/manager/ghcr-arm64.txt)
+          docker buildx imagetools create -t ghcr.io/hailong289/devcove:manager \
+            "ghcr.io/hailong289/devcove@${amd64}" \
+            "ghcr.io/hailong289/devcove@${arm64}"
+          docker buildx imagetools inspect ghcr.io/hailong289/devcove:manager
+
+      - name: Create multi-arch manifest (Docker Hub)
+        if: steps.registries.outputs.dockerhub == 'true'
+        run: |
+          amd64=$(cat digests/manager/dockerhub-amd64.txt)
+          arm64=$(cat digests/manager/dockerhub-arm64.txt)
+          docker buildx imagetools create -t long301001/devcove:manager \
+            "long301001/devcove@${amd64}" \
+            "long301001/devcove@${arm64}"

@@ -8,4 +8,4 @@ members = [
 
 [profile.release]
 strip = true
-lto = true
+lto = "thin"

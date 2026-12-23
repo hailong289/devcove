@@ -5,8 +5,16 @@
 /server/manager/frontend/.vite
 /server/manager/public
 
-# Desktop app (Tauri target + node_modules can be multi-GB) and non-build artifacts.
+# Desktop app, Rust build artifacts, CLI/packaging, and non-build files.
 /desktop
+/target
+/cli
+/crates
+/packaging
+/scripts/release.mjs
+/scripts/bundle-stack.mjs
+/scripts/install.sh
+/scripts/install.ps1
 /.git
 /.github
 /.idea

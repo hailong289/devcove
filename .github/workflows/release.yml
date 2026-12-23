@@ -15,22 +15,27 @@ on:
         type: choice
         options:
           - macos-latest
+          - macos-26
           - macos-15
-          - macos-14
+          - macos-15-intel
+          - macos-26-intel
+          - self-hosted
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 permissions:
   contents: write
 
 jobs:
   validate-version:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     outputs:
       version: ${{ steps.ver.outputs.version }}
       tag: ${{ steps.ver.outputs.tag }}
+      release_id: ${{ steps.draft.outputs.release_id }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -57,13 +62,74 @@ jobs:
           fi
           echo "version=${desktop_ver}" >> "$GITHUB_OUTPUT"
 
+      - name: Ensure single draft GitHub Release (on v* tag)
+        id: draft
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.ver.outputs.version }}
+          TAG: ${{ steps.ver.outputs.tag }}
+        shell: bash
+        run: |
+          existing_id=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq "[.[] | select(.tag_name == \"${TAG}\")][0].id // empty")
+
+          if [ -n "$existing_id" ]; then
+            release_id="$existing_id"
+            echo "Reusing existing release id=${release_id} for ${TAG}"
+          else
+            body=$(cat <<EOF
+          **Devcove ${VERSION}** — Local PHP development environment powered by Docker (pulls pre-built images from \`ghcr.io/hailong289/devcove\`).
+
+          ### Quick install (recommended)
+          - **Homebrew (macOS / Linux):**
+            \`\`\`bash
+            brew tap hailong289/devcove
+            brew trust hailong289/devcove # Homebrew 6+
+            brew install devcove          # CLI
+            brew install --cask devcove   # Desktop App (macOS)
+            \`\`\`
+          - **1-line CLI installer (macOS / Linux / WSL):**
+            \`\`\`bash
+            curl -fsSL https://raw.githubusercontent.com/hailong289/devcove/master/scripts/install.sh | sh
+            \`\`\`
+          - **1-line CLI installer (Windows PowerShell):**
+            \`\`\`powershell
+            irm https://raw.githubusercontent.com/hailong289/devcove/master/scripts/install.ps1 | iex
+            \`\`\`
+
+          ### Direct Desktop App downloads
+          - macOS Apple Silicon (M1/M2/…): \`Devcove_${VERSION}_aarch64.dmg\`
+          - Windows: \`Devcove_${VERSION}_x64-setup.exe\` (or \`.msi\`)
+          - Linux: \`Devcove_${VERSION}_amd64.AppImage\` (or \`.deb\`)
+
+          **macOS (ad-hoc signed, not Apple-notarized):** if Gatekeeper blocks the first launch, go to **System Settings → Privacy & Security → Open Anyway**, or run:
+          \`\`\`bash
+          xattr -dr com.apple.quarantine "/Applications/Devcove.app"
+          \`\`\`
+          **Windows:** if SmartScreen warns you, click **More info → Run anyway**.
+          EOF
+          )
+            release_id=$(gh api -X POST "repos/${GITHUB_REPOSITORY}/releases" \
+              -f tag_name="${TAG}" \
+              -f target_commitish="${GITHUB_SHA}" \
+              -f name="Devcove ${VERSION}" \
+              -f body="$body" \
+              -F draft=true \
+              -F prerelease=false \
+              --jq .id)
+            echo "Created draft release id=${release_id} for ${TAG}"
+          fi
+          echo "release_id=${release_id}" >> "$GITHUB_OUTPUT"
+
   build-cli:
     needs: validate-version
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         # macOS CLI (aarch64-apple-darwin) is built alongside Desktop in build-desktop
-        # so a release only needs 1 macOS arm64 runner instead of 2 competing slots.
+        # so a release only needs 1 macOS runner instead of 2 competing slots.
         include:
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
@@ -132,153 +198,19 @@ jobs:
 
   build-desktop:
     needs: validate-version
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ${{ inputs.macos_runner || 'macos-latest' }}
-            target: aarch64-apple-darwin
-            bundles: app,dmg
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            bundles: nsis,msi
-          - os: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-            bundles: appimage,deb
-    runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        working-directory: desktop
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-
-      - name: Install Linux build dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
-
-      - name: Set up Node
-        uses: actions/setup-node@v5
-        with:
-          node-version: 20
-          cache: npm
-          cache-dependency-path: desktop/package-lock.json
-
-      - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
-
-      - name: Cache Rust build
-        uses: swatinem/rust-cache@v2
-        with:
-          workspaces: ". -> target"
-          key: desktop-${{ matrix.target }}
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Stage bundled stack for Rust tests
-        run: node scripts/copy-stack.mjs
-
-      - name: Rust tests
-        working-directory: .
-        run: cargo test -p devcove-core -p devcove-desktop
-
-      - name: Bundle embedded stack archive (macOS CLI)
-        if: runner.os == 'macOS'
-        working-directory: .
-        run: node scripts/bundle-stack.mjs --tar target/devcove-stack.tar.gz
-
-      - name: Run CLI Rust tests (macOS)
-        if: runner.os == 'macOS'
-        working-directory: .
-        env:
-          DEVCOVE_STACK_TAR: ${{ github.workspace }}/target/devcove-stack.tar.gz
-        run: cargo test -p devcove-cli
-
-      - name: Build CLI release binary (macOS)
-        if: runner.os == 'macOS'
-        working-directory: .
-        env:
-          DEVCOVE_STACK_TAR: ${{ github.workspace }}/target/devcove-stack.tar.gz
-        run: cargo build --release -p devcove-cli --target ${{ matrix.target }}
-
-      - name: Package macOS CLI archive
-        if: runner.os == 'macOS'
-        working-directory: .
-        shell: bash
-        run: |
-          mkdir -p dist
-          tar -czf "dist/devcove-${{ matrix.target }}.tar.gz" -C "target/${{ matrix.target }}/release" devcove
-
-      - name: Upload macOS CLI artifact
-        if: runner.os == 'macOS'
-        uses: actions/upload-artifact@v6
-        with:
-          name: devcove-cli-${{ matrix.target }}
-          path: dist/devcove-${{ matrix.target }}.tar.gz
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Build Desktop (and create draft Release on v* tag)
-        uses: tauri-apps/tauri-action@v0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        with:
-          projectPath: desktop
-          args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
-          tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
-          releaseName: Devcove __VERSION__
-          releaseDraft: true
-          prerelease: false
-          releaseBody: |
-            **Devcove __VERSION__** — Local PHP development environment powered by Docker (pulls pre-built images from `ghcr.io/hailong289/devcove`).
-
-            ### Quick install (recommended)
-            - **Homebrew (macOS / Linux):**
-              ```bash
-              brew tap hailong289/devcove
-              brew trust hailong289/devcove # Homebrew 6+
-              brew install devcove          # CLI
-              brew install --cask devcove   # Desktop App (macOS)
-              ```
-            - **1-line CLI installer (macOS / Linux / WSL):**
-              ```bash
-              curl -fsSL https://raw.githubusercontent.com/hailong289/devcove/master/scripts/install.sh | sh
-              ```
-            - **1-line CLI installer (Windows PowerShell):**
-              ```powershell
-              irm https://raw.githubusercontent.com/hailong289/devcove/master/scripts/install.ps1 | iex
-              ```
-
-            ### Direct Desktop App downloads
-            - macOS Apple Silicon (M1/M2/…): `Devcove___VERSION___aarch64.dmg`
-            - Windows: `Devcove___VERSION___x64-setup.exe` (or `.msi`)
-            - Linux: `Devcove___VERSION___amd64.AppImage` (or `.deb`)
-
-            **macOS (ad-hoc signed, not Apple-notarized):** if Gatekeeper blocks the first launch, go to **System Settings → Privacy & Security → Open Anyway**, or run:
-            ```bash
-            xattr -dr com.apple.quarantine "/Applications/Devcove.app"
-            ```
-            **Windows:** if SmartScreen warns you, click **More info → Run anyway**.
-
-      - name: Upload macOS DMG for Homebrew checksums
-        if: runner.os == 'macOS'
-        uses: actions/upload-artifact@v6
-        with:
-          name: devcove-desktop-dmg-${{ matrix.target }}
-          path: target/${{ matrix.target }}/release/bundle/dmg/*.dmg
-          if-no-files-found: error
-          retention-days: 14
+    uses: ./.github/workflows/_build-desktop.yml
+    with:
+      macos_runner: ${{ inputs.macos_runner || 'macos-latest' }}
+      include_macos_cli: true
+      release_id: ${{ needs.validate-version.outputs.release_id }}
+      tag_name: ${{ needs.validate-version.outputs.tag }}
+      upload_macos_dmg_artifact: true
+    secrets: inherit
 
   publish-cli-and-homebrew:
     needs: [validate-version, build-cli, build-desktop]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -306,12 +238,23 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ needs.validate-version.outputs.release_id }}
+        shell: bash
         run: |
-          gh release upload "${{ needs.validate-version.outputs.tag }}" \
-            cli-assets/* \
-            checksums.txt \
-            --clobber
-          gh release edit "${{ needs.validate-version.outputs.tag }}" --draft=false
+          existing_assets=$(gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets?per_page=100")
+          for f in cli-assets/* checksums.txt; do
+            name=$(basename "$f")
+            old_id=$(echo "$existing_assets" | jq -r --arg n "$name" '.[] | select(.name == $n) | .id' | head -n 1)
+            if [ -n "$old_id" ]; then
+              gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/assets/${old_id}"
+            fi
+            gh api -X POST "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets?name=${name}" \
+              -H "Content-Type: application/octet-stream" \
+              --input "$f" > /dev/null
+            echo "Uploaded ${name} to release ${RELEASE_ID}"
+          done
+          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" -F draft=false > /dev/null
+          echo "Published release ${RELEASE_ID}"
 
       - name: Generate Homebrew Formula and Cask
         run: |
