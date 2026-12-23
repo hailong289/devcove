@@ -9,14 +9,16 @@ on:
   workflow_dispatch:
     inputs:
       macos_runner:
-        description: "macOS runner label (override if macos-latest is congested)"
+        description: "macOS runner label (cross-compiles aarch64-apple-darwin)"
         required: false
-        default: "macos-latest"
+        default: "macos-15-intel"
         type: choice
         options:
+          - macos-15-intel
+          - macos-26-intel
           - macos-latest
+          - macos-26
           - macos-15
-          - macos-14
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -63,7 +65,7 @@ jobs:
       fail-fast: false
       matrix:
         # macOS CLI (aarch64-apple-darwin) is built alongside Desktop in build-desktop
-        # so a release only needs 1 macOS arm64 runner instead of 2 competing slots.
+        # so a release only needs 1 macOS runner instead of 2 competing slots.
         include:
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
@@ -136,7 +138,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ${{ inputs.macos_runner || 'macos-latest' }}
+          - os: ${{ inputs.macos_runner || 'macos-15-intel' }}
             target: aarch64-apple-darwin
             bundles: app,dmg
           - os: windows-latest
@@ -206,6 +208,15 @@ jobs:
           DEVCOVE_STACK_TAR: ${{ github.workspace }}/target/devcove-stack.tar.gz
         run: cargo build --release -p devcove-cli --target ${{ matrix.target }}
 
+      - name: Verify macOS CLI binary is arm64
+        if: runner.os == 'macOS'
+        working-directory: .
+        shell: bash
+        run: |
+          info=$(file "target/${{ matrix.target }}/release/devcove")
+          echo "$info"
+          echo "$info" | grep -q "arm64"
+
       - name: Package macOS CLI archive
         if: runner.os == 'macOS'
         working-directory: .
@@ -266,6 +277,17 @@ jobs:
             xattr -dr com.apple.quarantine "/Applications/Devcove.app"
             ```
             **Windows:** if SmartScreen warns you, click **More info → Run anyway**.
+
+      - name: Verify macOS Desktop binary is arm64
+        if: runner.os == 'macOS'
+        working-directory: .
+        shell: bash
+        run: |
+          bin=$(find "target/${{ matrix.target }}/release/bundle/macos" -path "*.app/Contents/MacOS/*" -type f | head -n 1)
+          test -n "$bin"
+          info=$(file "$bin")
+          echo "$info"
+          echo "$info" | grep -q "arm64"
 
       - name: Upload macOS DMG for Homebrew checksums
         if: runner.os == 'macOS'
