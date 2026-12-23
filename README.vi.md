@@ -113,12 +113,6 @@ Các công cụ trên máy bạn như TablePlus, DBeaver hay client dòng lệnh
 
 Cấu hình RabbitMQ, Kafka, Mailpit và MinIO nằm ở [Kết nối dịch vụ từ ứng dụng](docs/usage.vi.md#kết-nối-dịch-vụ-từ-ứng-dụng), còn tên container và tag image nằm ở [Dịch vụ và cổng mặc định](docs/usage.vi.md#dịch-vụ-và-cổng-mặc-định).
 
-## Xem Devcove hoạt động
-
-| Cài đặt từ source | Tạo dịch vụ |
-| --- | --- |
-| [![Cài đặt từ source](https://img.youtube.com/vi/rUI_mtbsIIU/hqdefault.jpg)](https://youtu.be/rUI_mtbsIIU) | [![Tạo dịch vụ](https://img.youtube.com/vi/2fw1NnIO-uo/hqdefault.jpg)](https://youtu.be/2fw1NnIO-uo) |
-
 ## Khi có sự cố
 
 Phần lớn sự cố đều đã có cách xử lý. Hãy bắt đầu từ lỗi giống với điều bạn đang gặp:

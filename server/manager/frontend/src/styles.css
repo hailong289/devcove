@@ -3684,6 +3684,26 @@ select:focus:not([class*='p-']) {
   border-radius: var(--p-card-border-radius, 12px);
 }
 
+/* Keep Monaco's Find widget buttons free from the global .button rule and border-box shrink. */
+.monaco-editor .find-widget .button {
+  min-height: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-weight: 400;
+  font-size: 16px;
+  line-height: 1;
+  box-sizing: content-box;
+}
+
+.monaco-editor .find-widget .button.toggle {
+  box-sizing: border-box;
+}
+
+.monaco-editor .find-widget .button:hover {
+  border-color: transparent;
+}
+
 .nginx-domain-log-grid {
   display: grid;
   grid-template-columns: 1fr;
@@ -8128,6 +8148,58 @@ select:focus:not([class*='p-']) {
   background: #fff;
 }
 
+.data-tools-result-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-strong);
+}
+
+.data-tools-result-search > .pi {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.data-tools-result-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.data-tools-result-search-count {
+  flex: none;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.data-tools-result-search-count.is-empty {
+  color: var(--warning-text);
+}
+
+.data-tools-result-search-clear {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.data-tools-result-search-clear:hover,
+.data-tools-result-search-clear:focus-visible {
+  background: var(--badge-bg);
+  color: var(--text);
+}
+
 .data-tools-tree,
 .data-tools-diff {
   flex: 1 1 auto;
@@ -8142,6 +8214,20 @@ select:focus:not([class*='p-']) {
   align-items: center;
   gap: 4px;
   white-space: nowrap;
+}
+
+.json-tree-row.is-path-match .json-tree-key {
+  background: var(--warning-bg);
+  color: var(--warning-text);
+  box-shadow: inset 0 0 0 1px var(--warning-line);
+}
+
+.json-tree-mark {
+  padding: 0 2px;
+  border-radius: 3px;
+  background: var(--warning-bg);
+  color: var(--warning-text);
+  box-shadow: inset 0 0 0 1px var(--warning-line);
 }
 
 .json-tree-children {

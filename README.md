@@ -113,12 +113,6 @@ Tools on your own machine, such as TablePlus, DBeaver, or a terminal client, con
 
 Settings for RabbitMQ, Kafka, Mailpit, and MinIO are in [Connecting applications to services](docs/usage.md#connecting-applications-to-services), and container names and image tags are in [Default services and ports](docs/usage.md#default-services-and-ports).
 
-## See it in action
-
-| Setting up from source | Creating services |
-| --- | --- |
-| [![Setting up from source](https://img.youtube.com/vi/rUI_mtbsIIU/hqdefault.jpg)](https://youtu.be/rUI_mtbsIIU) | [![Creating services](https://img.youtube.com/vi/2fw1NnIO-uo/hqdefault.jpg)](https://youtu.be/2fw1NnIO-uo) |
-
 ## When something goes wrong
 
 Most problems have a known fix. Start with the one that matches what you see:
