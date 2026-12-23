@@ -26,6 +26,10 @@ on:
       - "docker_files/minio.Dockerfile"
       - "nginx/examples/**"
       - "scripts/**"
+      - "!scripts/release.mjs"
+      - "!scripts/bundle-stack.mjs"
+      - "!scripts/install.sh"
+      - "!scripts/install.ps1"
       - "env.example.json"
       - ".dockerignore"
       - "!**.md"
@@ -54,8 +58,10 @@ permissions:
 jobs:
   select:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     outputs:
       images: ${{ steps.set.outputs.images }}
+      builds: ${{ steps.set.outputs.builds }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -71,6 +77,13 @@ jobs:
         run: |
           python3 - <<'PY'
           import json, os, re, subprocess, sys
+
+          ignored_paths = {
+              "scripts/release.mjs",
+              "scripts/bundle-stack.mjs",
+              "scripts/install.sh",
+              "scripts/install.ps1",
+          }
 
           catalog = [
               {"tag": "nginx", "file": "./docker_files/nginx.Dockerfile", "watch": ["docker_files/nginx.Dockerfile", "nginx/examples/", "scripts/", "env.example.json", ".dockerignore"]},
@@ -103,6 +116,8 @@ jobs:
           known_tags = {item["tag"] for item in catalog}
 
           def matches(watch, path):
+              if path in ignored_paths or path.endswith(".md"):
+                  return False
               return path == watch or (watch.endswith("/") and path.startswith(watch))
 
           event = os.environ["EVENT_NAME"]
@@ -138,51 +153,57 @@ jobs:
               print("Changed files:")
               print("\n".join(diff) or "(none)")
 
+          platforms = [
+              {"platform": "linux/amd64", "arch": "amd64", "runner": "ubuntu-24.04"},
+              {"platform": "linux/arm64", "arch": "arm64", "runner": "ubuntu-24.04-arm"},
+          ]
           images = [{"tag": item["tag"], "file": item["file"]} for item in selected]
+          builds = [
+              {
+                  "tag": item["tag"],
+                  "file": item["file"],
+                  "platform": p["platform"],
+                  "arch": p["arch"],
+                  "runner": p["runner"],
+              }
+              for item in selected
+              for p in platforms
+          ]
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
               out.write("images=" + json.dumps(images, separators=(",", ":")) + "\n")
+              out.write("builds=" + json.dumps(builds, separators=(",", ":")) + "\n")
           print(json.dumps(images, indent=2))
           PY
 
   build-and-push:
     needs: select
-    if: needs.select.outputs.images != '[]'
-    runs-on: ubuntu-24.04
+    if: needs.select.outputs.builds != '[]'
+    timeout-minutes: 45
     strategy:
       fail-fast: false
-      max-parallel: 4
+      max-parallel: 6
       matrix:
-        include: ${{ fromJSON(needs.select.outputs.images) }}
+        include: ${{ fromJSON(needs.select.outputs.builds) }}
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
 
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
-
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Configure image tags
+      - name: Configure registries
         id: registries
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-          IMAGE_TAG: ${{ matrix.tag }}
         run: |
           if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
             echo "dockerhub=true" >> "$GITHUB_OUTPUT"
             echo "base_registry=docker.io/library" >> "$GITHUB_OUTPUT"
-            {
-              echo "tags<<EOF"
-              echo "ghcr.io/hailong289/devcove:${IMAGE_TAG}"
-              echo "long301001/devcove:${IMAGE_TAG}"
-              echo "EOF"
-            } >> "$GITHUB_OUTPUT"
           else
             echo "dockerhub=false" >> "$GITHUB_OUTPUT"
             echo "base_registry=public.ecr.aws/docker/library" >> "$GITHUB_OUTPUT"
-            echo "tags=ghcr.io/hailong289/devcove:${IMAGE_TAG}" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Log in to GitHub Container Registry
@@ -199,18 +220,130 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Build and push
+      - name: Build and push by digest (GHCR)
+        id: build_ghcr
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ${{ matrix.file }}
-          platforms: linux/amd64,linux/arm64
-          push: true
+          platforms: ${{ matrix.platform }}
           build-args: |
             BASE_REGISTRY=${{ steps.registries.outputs.base_registry }}
           no-cache: ${{ github.event_name == 'workflow_dispatch' && inputs.no_cache == true }}
-          tags: ${{ steps.registries.outputs.tags }}
           labels: |
             org.opencontainers.image.source=https://github.com/hailong289/devcove
-          cache-from: type=gha,scope=${{ matrix.tag }}
-          cache-to: type=gha,scope=${{ matrix.tag }},mode=max
+          outputs: type=image,name=ghcr.io/hailong289/devcove,push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=${{ matrix.tag }}-${{ matrix.arch }}
+          cache-to: type=gha,scope=${{ matrix.tag }}-${{ matrix.arch }},mode=max
+
+      - name: Push by digest (Docker Hub)
+        id: build_dockerhub
+        if: steps.registries.outputs.dockerhub == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.file }}
+          platforms: ${{ matrix.platform }}
+          build-args: |
+            BASE_REGISTRY=${{ steps.registries.outputs.base_registry }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/hailong289/devcove
+          outputs: type=image,name=long301001/devcove,push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=${{ matrix.tag }}-${{ matrix.arch }}
+
+      - name: Export digests
+        run: |
+          mkdir -p "digests/${{ matrix.tag }}"
+          printf '%s\n' "${{ steps.build_ghcr.outputs.digest }}" > "digests/${{ matrix.tag }}/ghcr-${{ matrix.arch }}.txt"
+          if [ "${{ steps.registries.outputs.dockerhub }}" = "true" ]; then
+            printf '%s\n' "${{ steps.build_dockerhub.outputs.digest }}" > "digests/${{ matrix.tag }}/dockerhub-${{ matrix.arch }}.txt"
+          fi
+
+      - name: Upload digests
+        uses: actions/upload-artifact@v6
+        with:
+          name: digests-${{ matrix.tag }}-${{ matrix.arch }}
+          path: digests
+          if-no-files-found: error
+          retention-days: 1
+
+  merge:
+    needs: [select, build-and-push]
+    if: always() && needs.select.result == 'success' && needs.select.outputs.images != '[]' && (needs.build-and-push.result == 'success' || needs.build-and-push.result == 'failure')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Download digests
+        uses: actions/download-artifact@v7
+        with:
+          path: digests
+          pattern: digests-*
+          merge-multiple: true
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check Docker Hub credentials
+        id: registries
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
+            echo "dockerhub=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "dockerhub=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Log in to Docker Hub
+        if: steps.registries.outputs.dockerhub == 'true'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Merge multi-arch manifests
+        env:
+          IMAGES_JSON: ${{ needs.select.outputs.images }}
+          DOCKERHUB: ${{ steps.registries.outputs.dockerhub }}
+        run: |
+          missing=0
+          for tag in $(echo "$IMAGES_JSON" | jq -r '.[].tag'); do
+            ghcr_amd64="digests/${tag}/ghcr-amd64.txt"
+            ghcr_arm64="digests/${tag}/ghcr-arm64.txt"
+            if [ ! -f "$ghcr_amd64" ] || [ ! -f "$ghcr_arm64" ]; then
+              echo "::error::Skipping ${tag}: missing amd64 or arm64 digest"
+              missing=1
+              continue
+            fi
+
+            echo "Merging ghcr.io/hailong289/devcove:${tag}"
+            docker buildx imagetools create -t "ghcr.io/hailong289/devcove:${tag}" \
+              "ghcr.io/hailong289/devcove@$(cat "$ghcr_amd64")" \
+              "ghcr.io/hailong289/devcove@$(cat "$ghcr_arm64")"
+
+            if [ "$DOCKERHUB" = "true" ]; then
+              dh_amd64="digests/${tag}/dockerhub-amd64.txt"
+              dh_arm64="digests/${tag}/dockerhub-arm64.txt"
+              if [ -f "$dh_amd64" ] && [ -f "$dh_arm64" ]; then
+                echo "Merging long301001/devcove:${tag}"
+                docker buildx imagetools create -t "long301001/devcove:${tag}" \
+                  "long301001/devcove@$(cat "$dh_amd64")" \
+                  "long301001/devcove@$(cat "$dh_arm64")"
+              else
+                echo "::error::Missing Docker Hub digests for ${tag}"
+                missing=1
+              fi
+            fi
+          done
+
+          if [ "$missing" -ne 0 ] || [ "${{ needs.build-and-push.result }}" != "success" ]; then
+            exit 1
+          fi

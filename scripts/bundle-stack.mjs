@@ -152,6 +152,7 @@ const { outDir, outTar } = parseArgs(process.argv.slice(2))
 const rawStage = execFileSync('git', ['ls-files', '-s', '-z', '--', ...PATHS], { cwd: repo, encoding: 'utf8' })
 const EXCLUDED = new Set([
   'scripts/bundle-stack.mjs',
+  'scripts/release.mjs',
   'scripts/install.sh',
   'scripts/install.ps1',
 ])

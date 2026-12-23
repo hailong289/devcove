@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [master, main]
+    paths-ignore:
+      - "**.md"
+  push:
+    branches: [master, main]
+    paths-ignore:
+      - "**.md"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  rust-and-scripts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install Linux Tauri build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Rust build
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+          key: ci-workspace
+
+      - name: Validate script syntax and version parity
+        shell: bash
+        run: |
+          node --check scripts/bundle-stack.mjs
+          node --check scripts/release.mjs
+          node --check desktop/scripts/copy-stack.mjs
+          node --check packaging/homebrew/generate.mjs
+          bash -n scripts/install.sh
+
+          desktop_ver=$(node -p "require('./desktop/src-tauri/tauri.conf.json').version")
+          cli_ver=$(sed -n 's/^version = "\([^"]*\)"/\1/p' cli/Cargo.toml | head -n 1)
+          if [ "$desktop_ver" != "$cli_ver" ]; then
+            echo "::error::Version mismatch: desktop/src-tauri/tauri.conf.json=${desktop_ver}, cli/Cargo.toml=${cli_ver}"
+            exit 1
+          fi
+
+      - name: Stage bundled stack
+        run: |
+          node scripts/bundle-stack.mjs --tar target/devcove-stack.tar.gz
+          node desktop/scripts/copy-stack.mjs
+
+      - name: Run workspace Rust tests
+        env:
+          DEVCOVE_STACK_TAR: ${{ github.workspace }}/target/devcove-stack.tar.gz
+        run: cargo test --workspace
+
+      - name: Run Clippy
+        env:
+          DEVCOVE_STACK_TAR: ${{ github.workspace }}/target/devcove-stack.tar.gz
+        run: cargo clippy --workspace --all-targets
+
+  manager-frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: server/manager/frontend
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/manager/frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Manager frontend
+        run: npm run build
