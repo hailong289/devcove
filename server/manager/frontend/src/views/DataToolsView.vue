@@ -61,6 +61,7 @@ import {
   verifyJwt,
 } from '../lib/dataConverters'
 import { sampleFor } from '../lib/dataToolSamples'
+import { filterDiffChanges, filterJsonTree, filterTableRows } from '../lib/jsonSearch'
 import { filterPalette } from '../lib/paletteSearch'
 import { QR_LEVELS, makeQr, qrPngBlob, readQr } from '../lib/qr'
 import { removeTab, routeTabs, useTabActive } from '../lib/routeTabs'
@@ -771,10 +772,12 @@ function onEditorReady(side, editor) {
 }
 watch(result, applyMarkers)
 
-// ---- Table view for arrays of objects ----
+// ---- Table view for arrays of objects & result search ----
 const outputView = ref('code')
 const sortKey = ref('')
 const sortDesc = ref(false)
+const resultEditor = ref(null)
+const resultSearch = ref('')
 const TABLE_ROWS = 500
 const tableData = computed(() => {
   const rows = result.value?.value
@@ -793,13 +796,18 @@ function cellText(v) {
   }
   return String(v)
 }
-const sortedRows = computed(() => {
+const filteredTableRows = computed(() => {
   const data = tableData.value
   if (!data) return []
-  if (!sortKey.value) return data.rows.slice(0, TABLE_ROWS)
+  return filterTableRows(data.rows, data.columns, resultSearch.value, cellText)
+})
+const sortedRows = computed(() => {
+  const rows = filteredTableRows.value
+  if (!rows.length) return []
+  if (!sortKey.value) return rows.slice(0, TABLE_ROWS)
   const key = sortKey.value
   const num = (v) => (v instanceof JsonNum ? Number(v.raw) : typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' && !Number.isNaN(Number(v)) ? Number(v) : null)
-  return [...data.rows]
+  return [...rows]
     .sort((a, b) => {
       const nx = num(a[key])
       const ny = num(b[key])
@@ -819,10 +827,47 @@ watch(tool, () => {
   diffChanges.value = null
   outputView.value = 'code'
   sortKey.value = ''
+  resultSearch.value = ''
 })
 
 const isTextResult = computed(() => !!result.value && !result.value.error && result.value.kind === 'text')
 const showTable = computed(() => isTextResult.value && !!tableData.value && outputView.value === 'table')
+const showCodeOutput = computed(() => isTextResult.value && !showTable.value && Boolean(result.value?.text))
+const showInlineResultSearch = computed(() =>
+  Boolean(
+    result.value &&
+      !result.value.error &&
+      (result.value.kind === 'tree' || showTable.value || (result.value.kind === 'diff' && result.value.changes?.length)),
+  ),
+)
+const filteredTree = computed(() => (result.value?.kind === 'tree' ? filterJsonTree(result.value.value, resultSearch.value) : null))
+const filteredDiffChanges = computed(() => (result.value?.kind === 'diff' ? filterDiffChanges(result.value.changes, resultSearch.value, preview) : []))
+const resultSearchMeta = computed(() => {
+  if (!resultSearch.value.trim()) return null
+  if (result.value?.kind === 'tree') {
+    const count = filteredTree.value?.matchCount || 0
+    return { count, text: t('data_tools.result_search_count', { count }, count) }
+  }
+  if (showTable.value && tableData.value) {
+    const shown = filteredTableRows.value.length
+    return { count: shown, text: t('data_tools.result_search_filtered', { shown, total: tableData.value.rows.length }) }
+  }
+  if (result.value?.kind === 'diff') {
+    const shown = filteredDiffChanges.value.length
+    return { count: shown, text: t('data_tools.result_search_filtered', { shown, total: result.value.changes.length }) }
+  }
+  return null
+})
+function onResultSearchKeydown(event) {
+  if (event.key === 'Escape' && resultSearch.value) {
+    event.preventDefault()
+    event.stopPropagation()
+    resultSearch.value = ''
+  }
+}
+function openResultFind() {
+  resultEditor.value?.openFind()
+}
 
 // Tools that read this result as input, by its language, with the options that make them read it that way.
 const SEND_TARGETS = {
@@ -1314,6 +1359,9 @@ function preview(value) {
                   <i class="pi pi-copy" aria-hidden="true"></i>
                 </button>
               </template>
+              <button v-if="showCodeOutput" type="button" class="php-run-output-icon" :aria-label="t('data_tools.result_find')" :title="t('data_tools.result_find')" @click="openResultFind">
+                <i class="pi pi-search" aria-hidden="true"></i>
+              </button>
               <button v-if="result?.text && !result.error" type="button" class="php-run-output-icon" :aria-label="t('data_tools.download')" :title="t('data_tools.download')" @click="download">
                 <i class="pi pi-download" aria-hidden="true"></i>
               </button>
@@ -1332,16 +1380,42 @@ function preview(value) {
             <span>{{ block.label }}</span>
             <code>{{ block.text }}</code>
           </div>
+          <div v-if="showInlineResultSearch" class="data-tools-result-search">
+            <i class="pi pi-search" aria-hidden="true"></i>
+            <InputText
+              v-model="resultSearch"
+              size="small"
+              class="data-tools-result-search-input"
+              :placeholder="t('data_tools.result_search_placeholder')"
+              :aria-label="t('data_tools.result_search_placeholder')"
+              autocomplete="off"
+              spellcheck="false"
+              @keydown="onResultSearchKeydown"
+            />
+            <span v-if="resultSearchMeta" class="data-tools-result-search-count" :class="{ 'is-empty': resultSearchMeta.count === 0 }">{{ resultSearchMeta.text }}</span>
+            <button
+              v-if="resultSearch"
+              type="button"
+              class="data-tools-result-search-clear"
+              :aria-label="t('data_tools.result_search_clear')"
+              :title="t('data_tools.result_search_clear')"
+              @click="resultSearch = ''"
+            >
+              <i class="pi pi-times" aria-hidden="true"></i>
+            </button>
+          </div>
           <p v-if="!result" class="data-tools-empty">{{ t(twoInputs ? 'data_tools.placeholder_two' : IMAGE_INPUT.has(tool) ? 'data_tools.qr_placeholder' : 'data_tools.placeholder') }}</p>
           <pre v-else-if="result.error" class="data-tools-error">{{ result.error }}</pre>
           <div v-else-if="result.kind === 'tree'" class="data-tools-tree">
-            <JsonTree :value="result.value" @pick="copyPath" />
+            <p v-if="filteredTree && !filteredTree.node" class="data-tools-empty">{{ t('data_tools.result_search_no_match') }}</p>
+            <JsonTree v-else :value="result.value" :filtered="filteredTree?.node || null" :query="resultSearch" @pick="copyPath" />
           </div>
           <div v-else-if="result.kind === 'diff'" class="data-tools-diff">
             <p v-if="!result.changes.length" class="data-tools-empty">{{ t('data_tools.diff_same') }}</p>
+            <p v-else-if="!filteredDiffChanges.length" class="data-tools-empty">{{ t('data_tools.result_search_no_match') }}</p>
             <template v-else>
               <p class="data-tools-diff-count">{{ t('data_tools.diff_count', { count: result.changes.length }, result.changes.length) }}</p>
-              <div v-for="change in result.changes" :key="change.kind + change.path" class="data-tools-diff-row" :class="`is-${change.kind}`">
+              <div v-for="change in filteredDiffChanges" :key="change.kind + change.path" class="data-tools-diff-row" :class="`is-${change.kind}`">
                 <span class="data-tools-diff-kind">{{ t(`data_tools.diff_${change.kind}`) }}</span>
                 <button type="button" class="data-tools-diff-path" :title="t('data_tools.tree_copy_path')" @click="copyPath(change.path)">{{ change.path }}</button>
                 <code v-if="change.kind !== 'added'" class="data-tools-diff-a">{{ preview(change.a) }}</code>
@@ -1375,7 +1449,8 @@ function preview(value) {
           <!-- Empty sandbox: pasted HTML renders but its scripts, forms and links stay inert. -->
           <iframe v-else-if="result.kind === 'html'" class="data-tools-preview" sandbox="" :srcdoc="result.html" :title="t('data_tools.view.preview')"></iframe>
           <div v-else-if="showTable" class="data-tools-table-wrap">
-            <table class="data-tools-table">
+            <p v-if="!sortedRows.length" class="data-tools-empty">{{ t('data_tools.result_search_no_match') }}</p>
+            <table v-else class="data-tools-table">
               <thead>
                 <tr>
                   <th v-for="column in tableData.columns" :key="column" :aria-sort="sortKey === column ? (sortDesc ? 'descending' : 'ascending') : undefined">
@@ -1392,10 +1467,10 @@ function preview(value) {
                 </tr>
               </tbody>
             </table>
-            <p v-if="tableData.rows.length > sortedRows.length" class="data-tools-diff-count">{{ t('data_tools.table_limited', { shown: sortedRows.length, total: tableData.rows.length }) }}</p>
+            <p v-if="filteredTableRows.length > sortedRows.length" class="data-tools-diff-count">{{ t('data_tools.table_limited', { shown: sortedRows.length, total: filteredTableRows.length }) }}</p>
           </div>
           <div v-else-if="result.text" class="data-tools-editor">
-            <MonacoEditor :model-value="result.text" :language="result.language" read-only min-height="0" :options="{ tabSize: 2 }" />
+            <MonacoEditor ref="resultEditor" :model-value="result.text" :language="result.language" read-only min-height="0" :options="{ tabSize: 2 }" />
           </div>
           <p v-else-if="!result.info?.length" class="data-tools-empty">{{ t('data_tools.no_output') }}</p>
         </div>
