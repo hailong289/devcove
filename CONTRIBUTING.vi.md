@@ -2,23 +2,23 @@
 
 # Đóng góp
 
-Cảm ơn bạn đã giúp cải thiện multi-php-docker. Mọi báo lỗi, ý tưởng tính năng, sửa tài liệu và pull request đều được hoan nghênh.
+Cảm ơn bạn đã giúp cải thiện devcove. Mọi báo lỗi, ý tưởng tính năng, sửa tài liệu và pull request đều được hoan nghênh.
 
 Thiết lập môi trường phát triển (chạy từ source, thêm phiên bản PHP, build image): xem [docs/development.vi.md](docs/development.vi.md).
 
 ## Báo lỗi
 
-Tạo [bug report](https://github.com/hailong289/multi-php-docker/issues/new?template=bug_report.yml) thay vì chỉ nhắn riêng, để lỗi được theo dõi và người khác dễ tìm lại. Form sẽ hỏi:
+Tạo [bug report](https://github.com/hailong289/devcove/issues/new?template=bug_report.yml) thay vì chỉ nhắn riêng, để lỗi được theo dõi và người khác dễ tìm lại. Form sẽ hỏi:
 
 - Các bước tái hiện, kết quả mong đợi và kết quả thực tế
 - Hệ điều hành, `docker --version`, `docker compose version`
 - Log liên quan (`docker compose logs <service>`, lỗi trên Manager, file trong `runtime/` hoặc `php-controller-runtime/status/`)
 
-Tìm trong [Issue đã có](https://github.com/hailong289/multi-php-docker/issues) trước. Không dán mật khẩu, token hay đường dẫn dự án riêng tư.
+Tìm trong [Issue đã có](https://github.com/hailong289/devcove/issues) trước. Không dán mật khẩu, token hay đường dẫn dự án riêng tư.
 
 ## Đề xuất tính năng
 
-Tạo [feature request](https://github.com/hailong289/multi-php-docker/issues/new?template=feature_request.yml), mô tả vấn đề cần giải quyết chứ không chỉ giải pháp. Với thay đổi lớn, chờ thống nhất trên Issue rồi mới viết code.
+Tạo [feature request](https://github.com/hailong289/devcove/issues/new?template=feature_request.yml), mô tả vấn đề cần giải quyết chứ không chỉ giải pháp. Với thay đổi lớn, chờ thống nhất trên Issue rồi mới viết code.
 
 ## Nhánh
 

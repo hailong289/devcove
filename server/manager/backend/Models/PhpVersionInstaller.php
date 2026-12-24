@@ -176,7 +176,7 @@ DOCKER;
         $iniRel = PhpVersionId::iniRelativePath($service);
         $supervisorDir = PhpVersionId::supervisorConfDir($service);
         $dockerfile = 'generated/' . PhpVersionId::dockerfileName($version, $variant);
-        $image = 'multi-php-local:' . $service;
+        $image = 'devcove-local:' . $service;
         $suffix = PhpVersionId::pathSuffix($service);
         $supervisorName = 'supervisor-' . $version . $suffix;
         $logDir = 'logs/supervisor-' . $version . $suffix;
@@ -190,6 +190,11 @@ services:
       dockerfile: {$dockerfile}
     image: {$image}
     container_name: {$container}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     volumes:
       - \${SOURCE_DIR:-./server/{$source}}:/var/www/{$source}
       - ./scripts:/var/scripts
@@ -215,6 +220,11 @@ services:
     profiles: ["{$supervisorName}"]
     image: {$image}
     container_name: {$supervisorContainer}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     volumes:
       - \${SOURCE_DIR:-./server/{$source}}:/var/www/{$source}
       - ./scripts:/var/scripts
@@ -358,7 +368,7 @@ YAML;
             ) {
                 throw new HttpException('php_controller.version_remove_failed', 500);
             }
-            DockerExec::removeImage('multi-php-local:' . $service);
+            DockerExec::removeImage('devcove-local:' . $service);
         }
 
         $this->removeComposeInclude($service);

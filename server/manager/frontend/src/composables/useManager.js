@@ -2,7 +2,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { apiGet, apiRelativeUrl, apiSend, setCsrfToken } from '../api'
 import { applySessionPayload, authState } from '../lib/authState'
-import { launchHostsWriteProtocol, newHostsWriteToken } from '../lib/hostsProtocol'
+import { hostsSetupCommand, launchHostsWriteProtocol, newHostsWriteToken } from '../lib/hostsProtocol'
 import { HOSTS_WRITE_TIMEOUT_MS, hostsWritePollState } from '../lib/hostsWriteWait'
 import { composeLocalDomain, parseLocalDomain } from '../lib/localDomain'
 import { addToast, toastSeverityFromType } from '../lib/toast'
@@ -60,6 +60,7 @@ const data = reactive({
   supervisor_services: { targets: {}, statuses: {} },
   apache_ports: { http_port: 8081, https_port: 8443 },
   source_dir: './server/source',
+  host_project_path: '',
 })
 
 watch(() => data.infra_services?.targets, setInfraHostPorts, { immediate: true })
@@ -301,6 +302,7 @@ export function useManager() {
     applySubsystem('infra', payload)
     applySubsystem('supervisor', payload)
     if (payload.profiles !== undefined) data.profiles = payload.profiles
+    if (payload.host_project_path !== undefined) data.host_project_path = payload.host_project_path || ''
     if (payload.csrf_token) setCsrfToken(payload.csrf_token)
   }
 
@@ -665,6 +667,32 @@ export function useManager() {
       const result = await apiSend('PUT', `/api/servers/${key}`, body)
       if (result.bootstrap) applyBootstrap(result.bootstrap)
       showToast('success', t('flash.ssl_regenerated'))
+    } catch (error) {
+      showToast('failure', translateApiError(error))
+    } finally {
+      busy.value = false
+      pendingAction.value = null
+    }
+  }
+
+  // Env file switch on the site list; the server keeps every field it is not sent and regenerates the vhost.
+  async function setServerEnvFile(key, envFile) {
+    const server = data.servers[key]
+    if (!server || (server.ENV_FILE || '') === envFile) return
+    busy.value = true
+    pendingAction.value = { kind: 'env-file', key }
+    try {
+      const body = {
+        app_name: server.APP_NAME || '',
+        domain_name: server.DOMAIN_NAME || '',
+        server_path: server.SERVER_PATH || '',
+        php_version: versionFromContainer(server.CONTAINER_PHP_VERSION || ''),
+        enabled: isServerEnabled(server),
+        env_file: envFile,
+      }
+      const result = await apiSend('PUT', `/api/servers/${key}`, body)
+      if (result.bootstrap) applyBootstrap(result.bootstrap)
+      showToast('success', t('flash.env_file_switched', { file: envFile || '.env' }))
     } catch (error) {
       showToast('failure', translateApiError(error))
     } finally {
@@ -1366,7 +1394,12 @@ export function useManager() {
 
       if (outcome?.pendingSync || data.pending_sync) {
         data.pending_sync = true
-        showToast('failure', t(launched ? 'hosts.protocol_pending' : 'hosts.protocol_required'))
+        showToast(
+          'failure',
+          launched
+            ? t('hosts.protocol_pending')
+            : t('hosts.protocol_required', { cmd: hostsSetupCommand(window, data.host_project_path) }),
+        )
       }
 
       const manual = status?.manual || result?.manual || null
@@ -1792,6 +1825,7 @@ export function useManager() {
     regenerateSsl,
     toggleServerEnabled,
     setServerTarget,
+    setServerEnvFile,
     isServerEnabled,
     deleteDomain,
     removeDomainEntry,

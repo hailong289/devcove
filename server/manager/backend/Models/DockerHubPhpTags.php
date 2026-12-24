@@ -286,7 +286,7 @@ final class DockerHubPhpTags
                 CURLOPT_TIMEOUT => 25,
                 CURLOPT_HTTPHEADER => [
                     'Accept: application/json',
-                    'User-Agent: MultiPhpManager/1.0',
+                    'User-Agent: DevcoveManager/1.0',
                 ],
             ]);
             curl_multi_add_handle($mh, $ch);
@@ -409,7 +409,7 @@ final class DockerHubPhpTags
             CURLOPT_TIMEOUT => 25,
             CURLOPT_HTTPHEADER => [
                 'Accept: application/json',
-                'User-Agent: MultiPhpManager/1.0',
+                'User-Agent: DevcoveManager/1.0',
             ],
         ]);
 

@@ -176,6 +176,8 @@ proxy_server_block() {
     ssl_lines="$4"
     log_suffix="$5"
     remote_host=$(printf '%s' "$url" | sed -e 's#^[a-z]*://##' -e 's#:.*##')
+    # localhost is the nginx container itself; a dev server on the host (e.g. Node on :3000) is host.docker.internal.
+    upstream=$(printf '%s' "$url" | sed -E 's#^([a-z]+://)(localhost|127\.0\.0\.1)(:|$)#\1host.docker.internal\3#')
     # On plain HTTP the browser drops Secure cookies, so strip the flag there.
     cookie_flags=""
     [ -z "$log_suffix" ] && cookie_flags="        proxy_cookie_flags ~ nosecure;"
@@ -191,8 +193,12 @@ ${ssl_lines}
 
     location / {
         resolver 127.0.0.11 valid=30s ipv6=off;
-        set \$remote_upstream ${url};
+        set \$remote_upstream ${upstream};
         proxy_pass \$remote_upstream;
+        # WebSocket upgrades (dev-server hot reload).
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade \$http_upgrade;
+        proxy_set_header Connection \$http_connection;
         proxy_set_header Host ${remote_host};
         proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto \$scheme;

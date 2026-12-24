@@ -2,7 +2,7 @@ name: Release Devcove (CLI + Desktop + Homebrew)
 
 # Push tag vX.Y.Z matching both cli/Cargo.toml and desktop/src-tauri/tauri.conf.json
 # to build CLI binaries (4 targets), Desktop installers (3 targets), checksums.txt,
-# and commit the Homebrew Formula/Cask to Formula/ and Casks/ in this repository (it doubles as the tap).
+# and push the Homebrew Formula/Cask to the tap repo (default: hailong289/homebrew-devcove).
 on:
   push:
     tags: ["v*"]
@@ -176,7 +176,7 @@ jobs:
 
       - name: Rust tests
         working-directory: .
-        run: cargo test -p devcove-core -p multi-php-desktop
+        run: cargo test -p devcove-core -p devcove-desktop
 
       - name: Build Desktop (and create draft Release on v* tag)
         uses: tauri-apps/tauri-action@v0
@@ -192,34 +192,35 @@ jobs:
           releaseDraft: true
           prerelease: false
           releaseBody: |
-            **Devcove __VERSION__** — môi trường phát triển PHP bằng Docker (không cần `git clone`, kéo sẵn pre-built images từ `long301001/devcove`).
+            **Devcove __VERSION__** — Local PHP development environment powered by Docker (pulls pre-built images from `long301001/devcove`).
 
-            ### Cài nhanh (khuyến nghị)
+            ### Quick install (recommended)
             - **Homebrew (macOS / Linux):**
               ```bash
-              brew tap hailong289/devcove https://github.com/hailong289/multi-php-docker
+              brew tap hailong289/devcove
+              brew trust hailong289/devcove # Homebrew 6+
               brew install devcove          # CLI
               brew install --cask devcove   # Desktop App (macOS)
               ```
             - **1-line CLI installer (macOS / Linux / WSL):**
               ```bash
-              curl -fsSL https://raw.githubusercontent.com/hailong289/multi-php-docker/master/scripts/install.sh | sh
+              curl -fsSL https://raw.githubusercontent.com/hailong289/devcove/master/scripts/install.sh | sh
               ```
             - **1-line CLI installer (Windows PowerShell):**
               ```powershell
-              irm https://raw.githubusercontent.com/hailong289/multi-php-docker/master/scripts/install.ps1 | iex
+              irm https://raw.githubusercontent.com/hailong289/devcove/master/scripts/install.ps1 | iex
               ```
 
-            ### Tải trực tiếp Desktop App
+            ### Direct Desktop App downloads
             - macOS Apple Silicon (M1/M2/…): `Devcove___VERSION___aarch64.dmg`
-            - Windows: `Devcove___VERSION___x64-setup.exe` (hoặc `.msi`)
-            - Linux: `Devcove___VERSION___amd64.AppImage` (hoặc `.deb`)
+            - Windows: `Devcove___VERSION___x64-setup.exe` (or `.msi`)
+            - Linux: `Devcove___VERSION___amd64.AppImage` (or `.deb`)
 
-            **macOS (app chưa ký số Apple):** nếu bị chặn khi mở lần đầu, vào **System Settings → Privacy & Security → Open Anyway**, hoặc chạy:
+            **macOS (ad-hoc signed, not Apple-notarized):** if Gatekeeper blocks the first launch, go to **System Settings → Privacy & Security → Open Anyway**, or run:
             ```bash
             xattr -dr com.apple.quarantine "/Applications/Devcove.app"
             ```
-            **Windows:** nếu SmartScreen cảnh báo, bấm **More info → Run anyway**.
+            **Windows:** if SmartScreen warns you, click **More info → Run anyway**.
 
       - name: Upload macOS DMG for Homebrew checksums
         if: runner.os == 'macOS'
@@ -285,25 +286,40 @@ jobs:
             checksums.txt
           retention-days: 14
 
-      - name: Commit Formula and Cask to this repository (Homebrew tap)
+      - name: Push Formula and Cask to Homebrew tap repository
         if: startsWith(github.ref, 'refs/tags/')
         env:
           VERSION: ${{ needs.validate-version.outputs.version }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          TAP_REPO: ${{ vars.HOMEBREW_TAP_REPO || 'hailong289/homebrew-devcove' }}
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         shell: bash
         run: |
-          # This repo doubles as the tap: brew tap hailong289/devcove https://github.com/hailong289/multi-php-docker
-          git fetch origin "$DEFAULT_BRANCH"
-          git checkout -B "$DEFAULT_BRANCH" "origin/$DEFAULT_BRANCH"
-          mkdir -p Formula Casks
-          cp homebrew-tap/Formula/devcove.rb Formula/devcove.rb
-          cp homebrew-tap/Casks/devcove.rb Casks/devcove.rb
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Formula/devcove.rb Casks/devcove.rb
-          if git diff --cached --quiet; then
-            echo "Homebrew Formula/Cask already up to date."
+          if [ -z "$HOMEBREW_TAP_TOKEN" ]; then
+            echo "::notice::HOMEBREW_TAP_TOKEN secret is not set; skipping push to ${TAP_REPO}. Download Formula/devcove.rb and Casks/devcove.rb from the workflow artifact or configure HOMEBREW_TAP_TOKEN."
+            exit 0
+          fi
+
+          AUTH_B64=$(printf 'x-access-token:%s' "$HOMEBREW_TAP_TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::${AUTH_B64}"
+          AUTH_HEADER="AUTHORIZATION: basic ${AUTH_B64}"
+
+          rm -rf tap-repo
+          git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" \
+            clone "https://github.com/${TAP_REPO}.git" tap-repo
+
+          TARGET_BRANCH=$(git -C tap-repo symbolic-ref --short HEAD 2>/dev/null || echo main)
+          mkdir -p tap-repo/Formula tap-repo/Casks
+          cp homebrew-tap/Formula/devcove.rb tap-repo/Formula/devcove.rb
+          cp homebrew-tap/Casks/devcove.rb tap-repo/Casks/devcove.rb
+
+          git -C tap-repo config user.name "github-actions[bot]"
+          git -C tap-repo config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C tap-repo add Formula/devcove.rb Casks/devcove.rb
+
+          if git -C tap-repo diff --cached --quiet; then
+            echo "Homebrew tap ${TAP_REPO} is already up to date."
           else
-            git commit -m "chore(homebrew): update devcove to v${VERSION}"
-            git push origin "HEAD:$DEFAULT_BRANCH"
+            git -C tap-repo commit -m "chore(homebrew): update devcove to v${VERSION}"
+            git -C tap-repo -c "http.https://github.com/.extraheader=${AUTH_HEADER}" \
+              push origin "HEAD:${TARGET_BRANCH}"
           fi

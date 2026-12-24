@@ -7,11 +7,13 @@ use devcove_core::{docker, stack};
 
 use std::path::PathBuf;
 use std::process::Child;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use std::process::Command;
+#[cfg(target_os = "macos")]
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use tauri::{AppHandle, Emitter, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_autostart::{ManagerExt as _, MacosLauncher};
@@ -77,7 +79,7 @@ fn install_stack(app: &AppHandle, source: &std::path::Path) -> Result<(), String
     let bundled = app.path().resource_dir().map_err(|e| e.to_string())?.join("stack");
     let target = stack::stack_dir().ok_or("no home dir")?;
     stack::install(&bundled, &target).map_err(|e| format!("stack_install_failed|{e}"))?;
-    // Keep any user-defined COMPOSE_PROJECT_NAME; default to "multi-php" for GUI/CLI parity.
+    // Keep any user-defined COMPOSE_PROJECT_NAME; default to "devcove" for GUI/CLI parity.
     stack::set_env(&target, &[("SOURCE_DIR", &stack::env_path(source))])
         .map_err(|e| format!("stack_install_failed|{e}"))?;
     stack::ensure_default_project_name(&target)
@@ -122,10 +124,69 @@ fn ensure_hosts_writer(stack_dir: &std::path::Path) -> Result<(), String> {
             ));
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        let script = stack_dir.join("scripts").join("hosts").join("ensure_hosts_env.sh");
+        let output = Command::new("bash")
+            .arg(&script)
+            .output()
+            .map_err(|error| format!("could not launch {}: {error}", script.display()))?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            return Err(format!(
+                "{} exited with {}; {}",
+                script.display(),
+                output.status,
+                if stderr.is_empty() { stdout } else { stderr }
+            ));
+        }
+        let ssl_script = stack_dir.join("scripts").join("ssl").join("ensure_ssl_protocol_macos.sh");
+        if ssl_script.is_file() {
+            let _ = Command::new("bash")
+                .arg(&ssl_script)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     let _ = stack_dir;
 
     Ok(())
+}
+
+/// Open external URLs; on macOS handle `devcove-hosts:` / `devcove-ssl:` directly via the installed stack script
+/// so Desktop never depends on Launch Services indexing an unsigned AppleScript applet.
+fn open_external_url(app: &AppHandle, url: &Url) {
+    #[cfg(target_os = "macos")]
+    {
+        let rel = match url.scheme() {
+            "devcove-hosts" => Some("scripts/hosts/hosts_protocol_macos.sh"),
+            "devcove-ssl" => Some("scripts/ssl/ssl_protocol_macos.sh"),
+            _ => None,
+        };
+        if let Some(rel_script) = rel {
+            if let Some(dir) = project_dir(app).or_else(stack::stack_dir) {
+                let script = dir.join(rel_script);
+                if script.is_file() {
+                    if Command::new("bash")
+                        .arg(&script)
+                        .arg(url.as_str())
+                        .stdin(Stdio::null())
+                        .stdout(Stdio::null())
+                        .stderr(Stdio::null())
+                        .spawn()
+                        .is_ok()
+                    {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+    let _ = app.opener().open_url(url.as_str(), None::<&str>);
 }
 
 
@@ -274,21 +335,7 @@ async fn pick_source_dir(app: AppHandle) -> Result<Option<String>, String> {
 }
 
 fn wait_for_docker_engine() -> Result<(), String> {
-    let deadline = Instant::now() + Duration::from_secs(120);
-    let mut consecutive_successes = 0;
-    while Instant::now() < deadline {
-        if docker::docker_running() {
-            consecutive_successes += 1;
-            if consecutive_successes == 2 {
-                return Ok(());
-            }
-        } else {
-            consecutive_successes = 0;
-        }
-        std::thread::sleep(Duration::from_secs(2));
-    }
-
-    Err("docker_engine_timeout".into())
+    docker::wait_for_docker_engine(Duration::from_secs(120))
 }
 
 fn ensure_docker_engine() -> Result<(), String> {
@@ -549,15 +596,15 @@ fn build_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .inner_size(1280.0, 840.0)
         .min_inner_size(720.0, 520.0)
         // Only the launcher and the Manager load inside the app; anything else (site links,
-        // multi-php-hosts: for the hosts helper) goes to the OS.
+        // devcove-hosts: for the hosts helper) goes to the OS.
         .on_navigation(move |url| {
             if is_launcher_url(url) || is_manager_url(url) || url.scheme() == "about" {
                 return true;
             }
-            let _ = opener.opener().open_url(url.as_str(), None::<&str>);
+            open_external_url(&opener, url);
             false
         })
-        // WKWebView drops clicks on links that open another window (site links, multi-php-hosts:); route them
+        // WKWebView drops clicks on links that open another window (site links, devcove-hosts:); route them
         // through window.open, which reaches on_new_window below.
         .initialization_script(OPEN_BLANK_LINKS)
         .on_page_load(move |_window, payload| {
@@ -570,7 +617,7 @@ fn build_window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             }
         })
         .on_new_window(move |url, _features| {
-            let _ = opener_new.opener().open_url(url.as_str(), None::<&str>);
+            open_external_url(&opener_new, &url);
             tauri::webview::NewWindowResponse::Deny
         })
         .build()
