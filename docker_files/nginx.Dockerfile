@@ -1,4 +1,5 @@
-FROM nginx:alpine
+ARG BASE_REGISTRY=public.ecr.aws/docker/library
+FROM ${BASE_REGISTRY}/nginx:alpine
 
 # envsubst (gettext) and jq. One layer, no package index left behind.
 RUN apk add --no-cache jq gettext

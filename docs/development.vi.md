@@ -132,6 +132,7 @@ Pre-built images trên Docker Hub (`${DEVCOVE_IMAGE_REPO:-long301001/devcove}`):
 | `nginx` | `long301001/devcove:nginx` |
 | `apache` | `long301001/devcove:apache` |
 | `manager` | `long301001/devcove:manager` |
+| `php-8.6`, `supervisor-8.6` | `long301001/devcove:php-8.6` |
 | `php-8.5`, `supervisor-8.5` | `long301001/devcove:php-8.5` |
 | `php-8.4`, `supervisor-8.4` | `long301001/devcove:php-8.4` |
 | `php-8.3`, `supervisor-8.3` | `long301001/devcove:php-8.3` |
@@ -146,34 +147,34 @@ Pre-built images trên Docker Hub (`${DEVCOVE_IMAGE_REPO:-long301001/devcove}`):
 | `kafka` | `long301001/devcove:kafka` |
 | `mailpit` | `long301001/devcove:mailpit` |
 | `minio` | `long301001/devcove:minio` |
-| `dns` | `coredns/coredns:1.11.3` |
-| `env-init` | `alpine:latest` |
+| `dns` | `long301001/devcove:dns` |
+| `env-init` | `long301001/devcove:env-init` |
 
 ## Thêm một phiên bản PHP khác
 
-PHP 7.4 và 8.0–8.5 đã có sẵn. Mục này dành cho phiên bản mới hơn (ví dụ 8.6) hoặc image tùy chỉnh. Kiểm tra tính tương thích extension/package với phiên bản PHP đó. Có thể sao chép từ `compose/php-8.5.yml` và `docker_files/php8.5.Dockerfile` làm mẫu.
+PHP 7.4 và 8.0–8.6 đã có sẵn. Mục này dành cho phiên bản mới hơn (ví dụ 8.7) hoặc image tùy chỉnh. Kiểm tra tính tương thích extension/package với phiên bản PHP đó. Có thể sao chép từ `compose/php-8.6.yml` và `docker_files/php8.6.Dockerfile` làm mẫu.
 
 ### 1. Tạo Dockerfile
 
 ```bash
-cp docker_files/php8.5.Dockerfile docker_files/php8.6.Dockerfile
+cp docker_files/php8.6.Dockerfile docker_files/php8.7.Dockerfile
 ```
 
-Đổi base image trong Dockerfile (ví dụ `FROM php:8.6-fpm-alpine`). Giữ hoặc điều chỉnh package/extension; các bản 8.x hiện có thường gồm `pdo_mysql`, `mysqli`, `gd`, `zip`, `sockets`, `pcntl` và Redis. Cài `pdo_pgsql` / `pgsql` từ Server Manager khi project dùng PostgreSQL.
+Đổi base image trong Dockerfile (ví dụ `FROM public.ecr.aws/docker/library/php:8.7-fpm-alpine`). Giữ hoặc điều chỉnh package/extension; các bản 8.x hiện có thường gồm `pdo_mysql`, `mysqli`, `gd`, `zip`, `sockets`, `pcntl`, `mbstring` (cài tường minh từ bản 8.6+) và Redis. Cài `pdo_pgsql` / `pgsql` từ Server Manager khi project dùng PostgreSQL.
 
 ### 2. Tạo cấu hình PHP và Supervisor
 
 ```bash
-mkdir -p configs/php8.6 configs/supervisor.d/php8.6 logs/supervisor-8.6
-cp configs/php8.5/php.ini configs/php8.6/php.ini
-cp configs/supervisor.d/worker.conf.example configs/supervisor.d/php8.6/worker.conf
+mkdir -p configs/php8.7 configs/supervisor.d/php8.7 logs/supervisor-8.7
+cp configs/php8.6/php.ini configs/php8.7/php.ini
+cp configs/supervisor.d/worker.conf.example configs/supervisor.d/php8.7/worker.conf
 ```
 
 ### 3. Thêm Compose fragment và include
 
-Tạo `compose/php-8.6.yml` (PHP-FPM + Supervisor, profile `php-8.6` / `supervisor-8.6`) theo mẫu `compose/php-8.5.yml`, rồi thêm `include` trong `docker-compose.yml` với `project_directory: .`. Không cần public cổng `9000` ra host — Nginx nối PHP-FPM qua `app-network`.
+Tạo `compose/php-8.7.yml` (PHP-FPM + Supervisor, profile `php-8.7` / `supervisor-8.7`) theo mẫu `compose/php-8.6.yml`, rồi thêm `include` trong `docker-compose.yml` với `project_directory: .`. Không cần public cổng `9000` ra host — Nginx nối PHP-FPM qua `app-network`.
 
-Để dùng image Hub tùy chỉnh thay vì build local: đặt `image: <registry>/<name>:php-8.6` và bỏ khối `build`. Để build local: khai báo `build` trên service PHP (Supervisor dùng cùng tên image).
+Để dùng image Hub tùy chỉnh thay vì build local: đặt `image: <registry>/<name>:php-8.7` và bỏ khối `build`. Để build local: khai báo `build` trên service PHP (Supervisor dùng cùng tên image).
 
 ### 4. Khai báo project và Controller
 
@@ -183,11 +184,11 @@ Trong `env.json`, `CONTAINER_PHP_VERSION` phải trùng `container_name`. Nếu 
 
 ```bash
 ./scripts/hosts/add_hostname.sh
-docker compose --profile php-8.6 pull php-8.6   # hoặc: docker compose build php-8.6
-docker compose --profile php-8.6 up -d php-8.6
+docker compose --profile php-8.7 pull php-8.7   # hoặc: docker compose build php-8.7
+docker compose --profile php-8.7 up -d php-8.7
 docker compose up -d --force-recreate nginx
 
-docker compose exec php-8.6 php -v
+docker compose exec php-8.7 php -v
 docker compose exec nginx nginx -t
 ```
 
@@ -327,11 +328,12 @@ Tham khảo tài liệu chính thức: [Docker Compose Build Specification](http
 │   ├── php-8.3.yml
 │   ├── php-8.4.yml
 │   ├── php-8.5.yml
+│   ├── php-8.6.yml
 │   ├── postgres.yml
 │   ├── rabbitmq.yml
 │   └── redis.yml
 ├── configs/                 # Cấu hình PHP và Supervisor
-│   └── supervisor.d/        # Worker theo version (php8.5/, php8.4/, …)
+│   └── supervisor.d/        # Worker theo version (php8.6/, php8.5/, php8.4/, …)
 ├── docker_files/            # Dockerfile để build các dịch vụ
 ├── mysql/                   # Cấu hình MySQL
 ├── nginx/

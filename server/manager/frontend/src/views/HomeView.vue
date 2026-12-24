@@ -1,7 +1,7 @@
 <script setup>
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import Button from 'primevue/button'
 import Popover from 'primevue/popover'
 import Column from 'primevue/column'
@@ -22,6 +22,7 @@ import { confirmDialog } from '../lib/confirm'
 import { SOURCE_PREFIX } from '../lib/frameworkPaths'
 
 const { t } = useI18n()
+const route = useRoute()
 const router = useRouter()
 const {
   loading,
@@ -164,9 +165,19 @@ function removeRemote(index) {
   envForm.remotes.splice(index, 1)
 }
 
-function openAdd() {
-  serverDialog.value?.openAdd()
+function openAdd(prefill = null) {
+  serverDialog.value?.openAdd(prefill)
 }
+
+watch(
+  () => route.query.attach_folder,
+  (folder) => {
+    if (typeof folder !== 'string' || !folder.trim()) return
+    openAdd({ folder: folder.trim() })
+    router.replace({ query: {} })
+  },
+  { immediate: true, flush: 'post' },
+)
 
 function openEdit(key) {
   serverDialog.value?.openEdit(key)
@@ -185,7 +196,8 @@ async function exportConfig() {
     link.href = url
     link.download = `devcove-config-${new Date().toISOString().slice(0, 10)}.json`
     link.click()
-    URL.revokeObjectURL(url)
+    // The desktop app saves downloads asynchronously; keep the blob alive until it has read it.
+    setTimeout(() => URL.revokeObjectURL(url), 60000)
   } catch (error) {
     showToast('failure', translateApiError(error))
   }
@@ -492,7 +504,6 @@ onUnmounted(() => window.clearInterval(healthTimer))
               {{ nginxStatusText() }}
             </span>
           </div>
-          <p class="home-hero-subtitle">{{ t('home.subtitle') }}</p>
         </div>
 
         <div class="panel-heading-actions">
@@ -510,6 +521,15 @@ onUnmounted(() => window.clearInterval(healthTimer))
           />
           <ActionMenu :label="t('transfer.menu')" :items="transferItems" :size="null" />
           <input ref="importInput" type="file" accept=".json,application/json" hidden @change="importConfig" />
+          <Button
+            type="button"
+            severity="secondary"
+            outlined
+            icon="pi pi-sparkles"
+            :label="t('nav.wizard')"
+            :disabled="busy || loading"
+            @click="router.push({ name: 'project-wizard' })"
+          />
           <Button
             type="button"
             data-tour="home-add"
@@ -619,6 +639,15 @@ onUnmounted(() => window.clearInterval(healthTimer))
             :label="t('home.empty_add')"
             :disabled="busy"
             @click="openAdd"
+          />
+          <Button
+            type="button"
+            severity="secondary"
+            outlined
+            icon="pi pi-sparkles"
+            :label="t('nav.wizard')"
+            :disabled="busy"
+            @click="router.push({ name: 'project-wizard' })"
           />
           <Button
             type="button"

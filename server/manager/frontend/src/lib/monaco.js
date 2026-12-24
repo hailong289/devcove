@@ -1,4 +1,5 @@
 import editorWorker from 'monaco-editor/esm/vs/editor/editor.worker?worker'
+import jsonWorker from 'monaco-editor/esm/vs/language/json/json.worker?worker'
 import 'monaco-editor/min/vs/editor/editor.main.css'
 
 let configured = false
@@ -7,8 +8,8 @@ let themesRegistered = false
 export function ensureMonacoEnvironment() {
   if (configured || typeof self === 'undefined') return
   self.MonacoEnvironment = {
-    getWorker() {
-      return new editorWorker()
+    getWorker(_, label) {
+      return label === 'json' ? new jsonWorker() : new editorWorker()
     },
   }
   configured = true

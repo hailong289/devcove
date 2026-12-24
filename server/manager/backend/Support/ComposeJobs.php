@@ -123,10 +123,29 @@ final class ComposeJobs
         }
 
         $service = is_string($lock['service'] ?? null) ? $lock['service'] : '';
+        $queueKey = is_string($lock['queue_key'] ?? null) ? $lock['queue_key'] : '';
         $action = is_string($lock['action'] ?? null) ? $lock['action'] : '';
+        $requestId = is_string($lock['request_id'] ?? null) ? $lock['request_id'] : '';
         $this->removeContainer($containerId);
         JobLock::release($path);
+        $this->recordCompletion($basePath, $queueKey !== '' ? $queueKey : $service, $requestId);
         $this->replayExtensions($basePath, $service, $action);
+    }
+
+    private function recordCompletion(string $basePath, string $statusKey, string $requestId): void
+    {
+        if ($this->starter !== null || $requestId === '' || $statusKey === '') {
+            return;
+        }
+        $decoded = JsonFile::readObject(rtrim($basePath, '/') . '/status/' . $statusKey . '.json');
+        $state = is_array($decoded) ? (string) ($decoded['state'] ?? '') : '';
+        $messageKey = is_array($decoded) ? (string) ($decoded['message_key'] ?? '') : '';
+        $failed = $state === 'error' || str_ends_with($messageKey, '_failed') || str_contains($messageKey, 'failed');
+        ActivityLog::completeSafe(
+            $requestId,
+            $failed ? 'failed' : 'success',
+            $messageKey !== '' ? $messageKey : ($failed ? 'php_controller.action_failed' : 'php_controller.action_success'),
+        );
     }
 
     private function replayExtensions(string $basePath, string $service, string $action): void

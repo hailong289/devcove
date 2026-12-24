@@ -19,6 +19,7 @@ import DomainLogsPanel from '../components/DomainLogsPanel.vue'
 import { apiGet, apiSend } from '../api'
 import { useManager } from '../composables/useManager'
 import { confirmDialog } from '../lib/confirm'
+import { highlightLog } from '../lib/logHighlight'
 
 const MonacoEditor = defineAsyncComponent(() => import('../components/MonacoEditor.vue'))
 
@@ -204,37 +205,49 @@ onMounted(load)
         <TabPanels>
           <TabPanel value="control">
             <div v-if="loading" class="nginx-tab-pad">{{ t('loading') }}</div>
-            <div v-else class="nginx-control-stack">
-              <div class="nginx-status-bar">
-                <dl class="ws-status-facts">
-                  <div>
-                    <dt>{{ t('ws.state') }}</dt>
-                    <dd>
-                      <span v-if="item" class="state-word" :class="`is-${state}`"><span class="state-dot" aria-hidden="true" />{{ stateLabel(state) }}</span>
-                      <span v-else class="state-word is-error"><span class="state-dot" aria-hidden="true" />{{ t('apache.missing_compose') }}</span>
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>{{ t('ws.container') }}</dt>
-                    <dd><code>{{ container }}</code></dd>
-                  </div>
-                  <div v-if="apache.ip">
+            <div v-else class="ws-console">
+              <aside class="ws-console-side">
+                <dl class="ws-console-facts">
+                  <dt>{{ t('ws.state') }}</dt>
+                  <dd>
+                    <span v-if="item" class="state-word" :class="`is-${state}`"><span class="state-dot" aria-hidden="true" />{{ stateLabel(state) }}</span>
+                    <span v-else class="state-word is-error"><span class="state-dot" aria-hidden="true" />{{ t('apache.missing_compose') }}</span>
+                  </dd>
+                  <dt>{{ t('ws.container') }}</dt>
+                  <dd><code>{{ container }}</code></dd>
+                  <template v-if="apache.ip">
                     <dt>IP</dt>
                     <dd><code>{{ apache.ip }}</code></dd>
-                  </div>
-                  <div>
-                    <dt>{{ t('ws.ports') }}</dt>
-                    <dd><code>{{ apache.http_port }} / {{ apache.https_port }}</code></dd>
-                  </div>
+                  </template>
+                  <dt><label for="apache-http-port">{{ t('nginx.http_port') }}</label></dt>
+                  <dd><InputNumber v-model="httpPort" input-id="apache-http-port" :min="1" :max="65535" :use-grouping="false" size="small" /></dd>
+                  <dt><label for="apache-https-port">{{ t('nginx.https_port') }}</label></dt>
+                  <dd><InputNumber v-model="httpsPort" input-id="apache-https-port" :min="1" :max="65535" :use-grouping="false" size="small" /></dd>
                 </dl>
-                <div class="controller-actions">
-                  <PinButton kind="compose" :id="COMPOSE_FILE" />
+                <Button
+                  v-if="httpPort !== apache.http_port || httpsPort !== apache.https_port"
+                  type="button"
+                  size="small"
+                  :label="pending === 'ports' ? t('action.working') : t('nginx.ports_save')"
+                  :loading="pending === 'ports'"
+                  :disabled="!!pending || loading"
+                  @click="savePorts"
+                />
+                <p class="create-hint">{{ t('apache.ports_hint') }}</p>
+                <p v-if="sharesNginxPorts" class="p-error">{{ t('apache.ports_shared') }}</p>
+
+                <div class="ws-console-actions">
+                  <Button
+                    v-if="state === 'running'"
+                    type="button"
+                    :label="pending === 'reload' ? t('action.working') : t('apache.reload')"
+                    :loading="pending === 'reload'"
+                    :disabled="!!pending"
+                    @click="reload"
+                  />
                   <Button
                     v-if="state === 'not_created' || state === 'error'"
                     type="button"
-                    size="small"
-                    severity="secondary"
-                    outlined
                     :label="busy('create') ? t('action.working') : t('nginx.create')"
                     :loading="busy('create')"
                     :disabled="!enabled('create')"
@@ -243,9 +256,6 @@ onMounted(load)
                   <Button
                     v-if="state === 'stopped'"
                     type="button"
-                    size="small"
-                    severity="secondary"
-                    outlined
                     :label="busy('start') ? t('action.working') : t('nginx.start')"
                     :loading="busy('start')"
                     :disabled="!enabled('start')"
@@ -253,7 +263,6 @@ onMounted(load)
                   />
                   <Button
                     type="button"
-                    size="small"
                     severity="secondary"
                     outlined
                     :label="busy('restart') ? t('action.working') : t('nginx.restart')"
@@ -263,7 +272,6 @@ onMounted(load)
                   />
                   <Button
                     type="button"
-                    size="small"
                     severity="secondary"
                     outlined
                     :label="busy('stop') ? t('action.working') : t('nginx.stop')"
@@ -273,65 +281,39 @@ onMounted(load)
                   />
                   <Button
                     type="button"
-                    size="small"
                     severity="secondary"
                     text
                     :label="t('apache.logs')"
                     :disabled="state === 'not_created'"
                     @click="openLogs"
                   />
-                  <Button
-                    type="button"
-                    size="small"
-                    :label="pending === 'reload' ? t('action.working') : t('apache.reload')"
-                    :loading="pending === 'reload'"
-                    :disabled="state !== 'running' || !!pending"
-                    @click="reload"
-                  />
+                  <PinButton kind="compose" :id="COMPOSE_FILE" />
+                </div>
+              </aside>
+
+              <div class="ws-console-main">
+                <p class="create-hint">{{ t('apache.how_it_works') }}</p>
+
+                <h3>{{ t('apache.sites') }}</h3>
+                <p v-if="!sites.length" class="empty">{{ t('apache.no_sites') }}</p>
+                <ul v-else class="apache-site-list">
+                  <li v-for="site in sites" :key="site.APP_NAME">
+                    <a v-if="site.DOMAIN_NAME" :href="siteUrl(site.DOMAIN_NAME, false, site)" target="_blank" rel="noreferrer">
+                      {{ siteUrl(site.DOMAIN_NAME, false, site) }}
+                    </a>
+                    <strong v-else>{{ site.APP_NAME }}</strong>
+                    <code>{{ site.SERVER_PATH }}</code>
+                    <Tag :value="site.CONTAINER_PHP_VERSION" severity="secondary" rounded />
+                  </li>
+                </ul>
+
+                <div class="ws-console-log">
+                  <div class="ws-console-log-bar">
+                    <strong>{{ t('apache.reload_log') }}</strong>
+                  </div>
+                  <pre class="ws-console-log-pre" v-html="highlightLog(apache.reload_log || t('nginx.log_empty'))" />
                 </div>
               </div>
-
-              <p class="create-hint">{{ t('apache.how_it_works') }}</p>
-
-              <h3>{{ t('apache.ports') }}</h3>
-              <div class="apache-ports">
-                <label>
-                  HTTP
-                  <InputNumber v-model="httpPort" :min="1" :max="65535" :use-grouping="false" input-class="apache-port-input" />
-                </label>
-                <label>
-                  HTTPS
-                  <InputNumber v-model="httpsPort" :min="1" :max="65535" :use-grouping="false" input-class="apache-port-input" />
-                </label>
-                <Button
-                  type="button"
-                  size="small"
-                  :label="pending === 'ports' ? t('action.working') : t('supervisor.conf_save')"
-                  :loading="pending === 'ports'"
-                  :disabled="!!pending || loading || (httpPort === apache.http_port && httpsPort === apache.https_port)"
-                  @click="savePorts"
-                />
-              </div>
-              <p class="create-hint">{{ t('apache.ports_hint') }}</p>
-              <p v-if="sharesNginxPorts" class="p-error">{{ t('apache.ports_shared') }}</p>
-
-              <h3>{{ t('apache.sites') }}</h3>
-              <p v-if="!sites.length" class="empty">{{ t('apache.no_sites') }}</p>
-              <ul v-else class="apache-site-list">
-                <li v-for="site in sites" :key="site.APP_NAME">
-                  <a v-if="site.DOMAIN_NAME" :href="siteUrl(site.DOMAIN_NAME, false, site)" target="_blank" rel="noreferrer">
-                    {{ siteUrl(site.DOMAIN_NAME, false, site) }}
-                  </a>
-                  <strong v-else>{{ site.APP_NAME }}</strong>
-                  <code>{{ site.SERVER_PATH }}</code>
-                  <Tag :value="site.CONTAINER_PHP_VERSION" severity="secondary" rounded />
-                </li>
-              </ul>
-
-              <template v-if="apache.reload_log">
-                <h3>{{ t('apache.reload_log') }}</h3>
-                <pre class="service-logs-pre">{{ apache.reload_log }}</pre>
-              </template>
             </div>
           </TabPanel>
 

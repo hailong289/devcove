@@ -1,6 +1,6 @@
 services:
   kafka:
-    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:kafka
+    image: ${DEVCOVE_IMAGE_REPO:-ghcr.io/hailong289/devcove}:kafka
     pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
     profiles: ["kafka"]
     build:

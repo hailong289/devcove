@@ -6,6 +6,7 @@ namespace Manager\Models;
 
 use Manager\Http\HttpException;
 use Manager\Support\Config;
+use Manager\Support\ConfigHistory;
 use Manager\Support\DockerImageIndex;
 
 /**
@@ -231,7 +232,7 @@ YAML;
 services:
   {$stem}:
     profiles: ["{$stem}"]
-    image: alpine:latest
+    image: public.ecr.aws/docker/library/alpine:latest
     container_name: {$stem}_container
     logging:
       driver: json-file
@@ -381,6 +382,10 @@ YAML;
             throw new HttpException('services.compose_not_writable', 500);
         }
 
+        $previous = !$create && is_file($path) && is_readable($path)
+            ? (string) @file_get_contents($path)
+            : null;
+
         $temp = $dir . '/.' . basename($path) . '.' . bin2hex(random_bytes(4)) . '.tmp';
         if (file_put_contents($temp, $content, LOCK_EX) === false) {
             @unlink($temp);
@@ -392,6 +397,10 @@ YAML;
         }
         clearstatcache(true, $path);
         $base = basename($path);
+
+        if ($previous !== null && $this->projectPath === Config::projectPath()) {
+            ConfigHistory::snapshotSafe('compose', 'compose/' . $base, $previous, $content, 'save');
+        }
 
         if (!$this->isProtectedFile($base) && !$this->isCoreFile($base)) {
             (new ComposeInclude($this->projectPath))->ensureIncluded($base);

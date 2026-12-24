@@ -56,6 +56,7 @@ Each Supervisor container contains one PHP runtime. PHP (+ Supervisor) lives in 
 
 | PHP-FPM service | Supervisor service | File | Shared image |
 | --- | --- | --- | --- |
+| `php-8.6` | `supervisor-8.6` | `compose/php-8.6.yml` | `devcove-local:php-8.6` |
 | `php-8.5` | `supervisor-8.5` | `compose/php-8.5.yml` | `devcove-local:php-8.5` |
 | `php-8.4` | `supervisor-8.4` | `compose/php-8.4.yml` | `devcove-local:php-8.4` |
 | `php-8.3` | `supervisor-8.3` | `compose/php-8.3.yml` | `devcove-local:php-8.3` |
@@ -66,7 +67,7 @@ Each Supervisor container contains one PHP runtime. PHP (+ Supervisor) lives in 
 
 Do not add `build` to a Supervisor service. For a custom image, only the matching PHP-FPM service declares `build`; the Supervisor service reuses the same image name to prevent duplicate builds.
 
-Per-version workers: put `.conf` files in `configs/supervisor.d/php8.5` (default PHP), or `php8.4`, `php8.3`, `php8.2`, `php8.1`, `php8.0`, `php7.4`.
+Per-version workers: put `.conf` files in `configs/supervisor.d/php8.6`, `php8.5` (default PHP), `php8.4`, `php8.3`, `php8.2`, `php8.1`, `php8.0`, or `php7.4`.
 
 #### Supervisor for optional PHP versions (8.4 / 8.3 / 8.2 / 8.1 / 8.0)
 
@@ -99,11 +100,12 @@ docker compose build php-7.4
 docker compose --profile php-7.4 up -d php-7.4 supervisor-7.4
 ```
 
-Update `directory` in each `worker.conf` to match the PHP version's source path. Separate configuration and log directories per version prevent workers from being loaded by the wrong runtime. To add Supervisor for a PHP version newer than 8.5, see **Adding another PHP version** and copy the pattern from `compose/php-8.5.yml`.
+Update `directory` in each `worker.conf` to match the PHP version's source path. Separate configuration and log directories per version prevent workers from being loaded by the wrong runtime. To add Supervisor for a PHP version newer than 8.6, see **Adding another PHP version** and copy the pattern from `compose/php-8.6.yml`.
 
 ### Run commands inside containers
 
 ```bash
+docker compose exec php-8.6 php -v
 docker compose exec php-8.5 sh
 docker compose exec php-8.5 php -v
 docker compose exec php-8.4 php -v

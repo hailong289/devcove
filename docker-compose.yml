@@ -1,4 +1,6 @@
 include:
+  - path: compose/php-8.6.yml
+    project_directory: .
   - path: compose/php-8.5.yml
     project_directory: .
   - path: compose/php-8.4.yml
@@ -32,7 +34,8 @@ include:
 
 services:
   env-init:
-    image: alpine:latest
+    image: ${DEVCOVE_IMAGE_REPO:-ghcr.io/hailong289/devcove}:env-init
+    pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
     container_name: env_init_container
     logging:
       driver: json-file
@@ -73,11 +76,8 @@ services:
     restart: "no"
 
   nginx:
-    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:nginx
+    image: ${DEVCOVE_IMAGE_REPO:-ghcr.io/hailong289/devcove}:nginx
     pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
-    build:
-      context: .
-      dockerfile: ./docker_files/nginx.Dockerfile
     container_name: nginx_container
     logging:
       driver: json-file
@@ -111,7 +111,8 @@ services:
       - app-network
 
   dns:
-    image: coredns/coredns:1.11.3
+    image: ${DEVCOVE_IMAGE_REPO:-ghcr.io/hailong289/devcove}:dns
+    pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
     container_name: dns_container
     logging:
       driver: json-file
@@ -133,11 +134,8 @@ services:
         ipv4_address: ${APP_DNS_IP:-10.213.53.53}
 
   manager:
-    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:manager
+    image: ${DEVCOVE_IMAGE_REPO:-ghcr.io/hailong289/devcove}:manager
     pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
-    build:
-      context: .
-      dockerfile: ./docker_files/manager.Dockerfile
     container_name: manager_container
     logging:
       driver: json-file
@@ -161,10 +159,7 @@ services:
       MANAGER_PHP_CONTROLLER_PATH: /runtime/php-controller
       MANAGER_NGINX_LOGS_PATH: /nginx-logs
       MANAGER_DOCKER_SOCK: /var/run/docker.sock
-      # php -S is otherwise single-threaded; terminal + status SSE + actions must overlap.
-      PHP_CLI_SERVER_WORKERS: "12"
-    # bin/ticker.php (stops tunnels of a stopped web server, CPU/RAM history) runs beside the web server; the loop restarts it if it dies.
-    command: ["sh", "-c", "while true; do php backend/bin/ticker.php; sleep 5; done & exec php -d memory_limit=512M -S 0.0.0.0:8080 -t /app/public /app/router.php"]
+    # nginx + php-fpm + bin/ticker.php: see CMD in docker_files/manager.Dockerfile.
     restart: unless-stopped
     depends_on:
       env-init:

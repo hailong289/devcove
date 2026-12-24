@@ -9,7 +9,7 @@ Server Manager cho phép:
 - Xem các virtual server hiện có trong `env.json`.
 - Thêm, sửa và xóa server.
 - Mở **Terminal** trên trang Home để vào shell trong container PHP của máy chủ đó (container phải đang chạy; Manager cần Docker socket read-write).
-- Chọn PHP 7.4, 8.0, 8.1, 8.2, 8.3, 8.4 hoặc 8.5.
+- Chọn PHP 7.4, 8.0, 8.1, 8.2, 8.3, 8.4, 8.5 hoặc 8.6.
 - Kiểm tra trùng application name và domain.
 - Giới hạn document root trong thư mục source của PHP version đã chọn.
 - Hiển thị profile cần bật và lệnh áp dụng cấu hình.
@@ -22,6 +22,12 @@ Server Manager cho phép:
 - Đổi port host của Nginx (HTTP/HTTPS) ở trang **Nginx**. Port được lưu thành `NGINX_HTTP_PORT` / `NGINX_HTTPS_PORT` trong `.env` và Nginx được tạo lại để áp dụng. Link site trong UI tự kèm port khi khác 80/443.
 - Đổi port host của MySQL, PostgreSQL, Redis, RabbitMQ, Kafka, Mailpit và MinIO ở **Services** → **Chi tiết**. Port được lưu thành các biến `<SERVICE>_HOST_PORT` trong `.env` (xem `.env.example`) và container được tạo lại; dữ liệu trong volume được giữ nguyên. Các container trong `app-network` vẫn dùng port gốc (`mysql_container:3306`, …). Port đang được service khác trong Manager dùng sẽ bị từ chối.
 - Quản lý Nginx tại menu riêng: **Khởi động**, **Dừng**, **Khởi động lại**, **Tải lại cấu hình**, và xem tối đa 200 dòng log reload, error, access gần nhất.
+- Theo dõi sửa cấu hình, thao tác container, cài extension PHP và tác vụ nền tại **Nhật ký thao tác** (`Theo dõi → Nhật ký thao tác`). Tối đa 500 mục gần nhất được lưu trong `runtime/activity-log.json` kèm bộ lọc theo loại/trạng thái/từ khóa, mã liên kết tác vụ, cơ chế lọc secret và liên kết trực tiếp tới action log hiện có của từng dịch vụ (đây là nhật ký vận hành, không phải audit log bảo mật chống chỉnh sửa).
+- Xem lịch sử tự động lưu trước mỗi lần ghi và khôi phục phiên bản hợp lệ của `env.json`, `php.ini`, Compose YAML, template Nginx và vhost Apache tại **Lịch sử cấu hình** (`Theo dõi → Lịch sử cấu hình`), hỗ trợ xem diff trước/sau, cảnh báo khi file bị sửa ngoài Manager và che secret ở bản xem trước.
+- Chạy chẩn đoán chuỗi nguyên nhân tại **Doctor** (`Theo dõi → Doctor`) cho kết nối Docker, cấu hình web server, xung đột cổng, kết nối dịch vụ phụ thuộc, PHP-FPM, mount source và DNS/hosts máy host, kèm thao tác sửa có xác nhận và xuất báo cáo JSON đã che thông tin nhạy cảm.
+- Lưu extension PHP bền vững vào block quản lý trong Dockerfile của từng phiên bản PHP tại **Các phiên bản PHP → Chi tiết** (giữ nguyên tùy chỉnh riêng của người dùng, kiểm tra tương thích phiên bản/image, xem trước diff Dockerfile trước khi lưu và rebuild có chủ đích).
+- Gom site, dịch vụ PHP, database và Supervisor worker thành **Workspace** (`Site → Workspace`) để bật/tắt theo thứ tự phụ thuộc mà không dừng nhầm dịch vụ dùng chung đang phục vụ workspace khác.
+- Khởi tạo dự án Laravel, Symfony hoặc WordPress qua **Khởi tạo project** (`Site → Khởi tạo project`) với bản xem trước kế hoạch, tạo `.env` và Supervisor worker không ghi đè file có sẵn, cảnh báo cần mạng khi tải mã nguồn, và dọn dẹp có xác nhận tài nguyên vừa tạo.
 - Bật **HTTPS** từng site (opt-in). Để trống file chứng chỉ để tự sinh self-signed, hoặc upload cặp `.crt`/`.pem` và `.key`. HTTP (cổng 80) và HTTPS (cổng 443) cùng phục vụ; trình duyệt sẽ cảnh báo cert tự ký. Sau khi đổi SSL, nhấn **Tải lại cấu hình Nginx**. Cert nằm trong `nginx/ssl/<app-name>/` và không commit lên Git. Sau khi cập nhật code này, tạo lại Nginx một lần (`docker compose up -d nginx`) để mount `./nginx/ssl`.
 
 Card **Các phiên bản PHP** hiển thị trạng thái `Đang chạy`, `Đã dừng`, `Chưa được tạo` hoặc `Đang xử lý`. `docker compose up -d` không tạo container PHP nào. Bấm **Tạo** trong UI (tương đương `docker compose --profile … create …`), rồi dùng **Khởi động**. Vẫn có thể tạo thủ công:
@@ -31,7 +37,7 @@ docker compose --profile php-8.1 create php-8.1
 ```
 
 **Thêm phiên bản** mở catalog Hub. Cài một tag từ catalog (ví dụ alpine) sẽ sinh file Compose/Dockerfile và **build** image local; trên Windows, DNS của Docker Desktop có thể làm gián đoạn build — xem **Xử lý lỗi → Windows: Cài / Tạo phiên bản PHP**.
-Sau đó làm mới Server Manager để dùng các nút điều khiển. Controller chấp nhận PHP 8.5–7.4 (service `php-8.x` trong compose) và các thao tác Create, Start, Stop, Restart; nó không xóa container. Controller tự suy ra đường dẫn repository trên Docker host từ mount `/project`; `HOST_PROJECT_PATH` trong `.env` chỉ là override tương thích ngược.
+Sau đó làm mới Server Manager để dùng các nút điều khiển. Controller chấp nhận PHP 8.6–7.4 (service `php-8.x` trong compose) và các thao tác Create, Start, Stop, Restart; nó không xóa container. Controller tự suy ra đường dẫn repository trên Docker host từ mount `/project`; `HOST_PROJECT_PATH` trong `.env` chỉ là override tương thích ngược.
 
 ### Extension PHP từ Manager
 
@@ -97,7 +103,7 @@ Mỗi project tương ứng với một mục `SERVER_NAME<N>`:
 | `APP_NAME` | Tên project và tên file cấu hình Nginx được sinh ra |
 | `DOMAIN_NAME` | Domain dùng trên máy local |
 | `SERVER_PATH` | Document root tuyệt đối **bên trong container** |
-| `CONTAINER_PHP_VERSION` | `php8.5_container` … `php8.0_container` hoặc `php7.4_container` |
+| `CONTAINER_PHP_VERSION` | `php8.6_container` … `php8.0_container` hoặc `php7.4_container` |
 | `ENABLED` | `false` thì Nginx bỏ qua site |
 | `SSL_ENABLED` | `true` thì Nginx listen 443 nếu có `nginx/ssl/<APP_NAME>/{cert,key}.pem` |
 | `SSL_MODE` | `generated` (tự ký) hoặc `uploaded`; chỉ ghi khi SSL bật |
@@ -134,10 +140,11 @@ Script đọc `DOMAIN_NAME` trong `env.json` (và `runtime/hosts.extra.json` n�
 
 ### Profile PHP, MySQL, PostgreSQL, Redis, RabbitMQ, Kafka, Mailpit, MinIO và Supervisor
 
-Nginx khởi động cùng `docker compose up -d`. Mọi phiên bản PHP có Compose profile cùng tên (`php-8.5`, `php-8.4`, `php-8.3`, `php-8.2`, `php-8.1`, `php-8.0`, `php-7.4`):
+Nginx khởi động cùng `docker compose up -d`. Mọi phiên bản PHP có Compose profile cùng tên (`php-8.6`, `php-8.5`, `php-8.4`, `php-8.3`, `php-8.2`, `php-8.1`, `php-8.0`, `php-7.4`):
 
 ```bash
 docker compose up -d nginx
+docker compose --profile php-8.6 up -d php-8.6
 docker compose --profile php-8.5 up -d php-8.5
 docker compose --profile php-8.4 up -d
 docker compose --profile php-8.3 up -d
@@ -248,7 +255,7 @@ docker compose build <service-name>
 docker compose up -d <service-name>
 ```
 
-Tên service hợp lệ: `env-init`, `nginx`, `php-8.5`, `php-8.4`, `php-8.3`, `php-8.2`, `php-8.1`, `php-8.0`, `php-7.4`, `supervisor-8.5`, `supervisor-8.4`, `supervisor-8.3`, `supervisor-8.2`, `supervisor-8.1`, `supervisor-8.0`, `supervisor-7.4`, `manager`, `php-controller`, `mysql`, `postgres`, `redis`, `rabbitmq`, `kafka`, `mailpit`, `minio`.
+Tên service hợp lệ: `env-init`, `nginx`, `php-8.6`, `php-8.5`, `php-8.4`, `php-8.3`, `php-8.2`, `php-8.1`, `php-8.0`, `php-7.4`, `supervisor-8.6`, `supervisor-8.5`, `supervisor-8.4`, `supervisor-8.3`, `supervisor-8.2`, `supervisor-8.1`, `supervisor-8.0`, `supervisor-7.4`, `manager`, `php-controller`, `mysql`, `postgres`, `redis`, `rabbitmq`, `kafka`, `mailpit`, `minio`.
 
 ## Thêm hoặc thay đổi project
 
@@ -309,6 +316,7 @@ docker compose start mysql
 | Dịch vụ | Container | Cổng host | Thông tin mặc định |
 | --- | --- | --- | --- |
 | Nginx | `nginx_container` | `80`, `443` (đổi được) | Phục vụ domain trong `env.json` |
+| PHP 8.6 | `php8.6_container` | Không public | PHP-FPM cổng `9000` trong Docker network (profile) |
 | PHP 8.5 | `php8.5_container` | Không public | PHP-FPM cổng `9000` trong Docker network |
 | PHP 8.4 | `php8.4_container` | Không public | PHP-FPM cổng `9000` trong Docker network (profile) |
 | PHP 8.3 | `php8.3_container` | Không public | PHP-FPM cổng `9000` trong Docker network (profile) |

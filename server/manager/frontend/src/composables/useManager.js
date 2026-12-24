@@ -52,8 +52,10 @@ const data = reactive({
   nginx_management: null,
   hosts_status: null,
   hosts_extras: [],
+  hosts_proxies: {},
   hosts_write_enabled: true,
   hosts_wildcard_tlds: [],
+  host_project_path: '',
   pending_sync: false,
   php_controllers: { targets: {}, statuses: {} },
   infra_services: { targets: {}, statuses: {}, compose_files: [] },
@@ -82,6 +84,9 @@ const domainForm = reactive({
   domain_label: '',
   domain_tld: '.test',
   domain_custom: '',
+  proxy_url: '',
+  // Opened from the forwards list: a URL is required.
+  forward: false,
 })
 const domainModalOpen = ref(false)
 const domainModalMode = ref('add')
@@ -212,6 +217,7 @@ export function useManager() {
         source: 'hosts',
         app_name: '',
         domain_name: normalized,
+        proxy_url: data.hosts_proxies?.[normalized] || '',
         hosts_state: data.hosts_status
           ? states[normalized] || 'missing'
           : 'unknown',
@@ -336,10 +342,12 @@ export function useManager() {
       case 'hosts':
         if (payload.hosts_status !== undefined) data.hosts_status = payload.hosts_status
         if (payload.hosts_extras !== undefined) data.hosts_extras = keepHeldHostsExtra(payload.hosts_extras)
+        if (payload.hosts_proxies !== undefined) data.hosts_proxies = payload.hosts_proxies || {}
         if (payload.hosts_write_enabled !== undefined) {
           data.hosts_write_enabled = payload.hosts_write_enabled !== false
         }
         if (payload.hosts_wildcard_tlds !== undefined) data.hosts_wildcard_tlds = payload.hosts_wildcard_tlds || []
+        if (payload.host_project_path !== undefined) data.host_project_path = payload.host_project_path || ''
         if (payload.pending_sync !== undefined) data.pending_sync = !!payload.pending_sync
         if (hostsStatusMatchesRollback(payload.hosts_status)) {
           if (payload.hosts_status.status === 'success') {
@@ -899,34 +907,32 @@ export function useManager() {
       await apiSend('POST', '/api/nginx/reload', {})
       showToast('success', t('reload.waiting'))
 
-      // Fast-poll /api/nginx/status until updated_at changes or timeout.
-      const POLL_INTERVAL = 1500
-      const POLL_TIMEOUT = 30000
-      const started = Date.now()
-      const poll = setInterval(async () => {
-        try {
-          const statusResult = await apiGet('/api/nginx/status')
-          const status = statusResult.nginx_status
-          if (status && status.updated_at && status.updated_at !== previousUpdatedAt) {
-            clearInterval(poll)
-            data.nginx_status = status
-            const ok = status.status === 'success' || status.ok === true
-            const raw = status.message || ''
-            const key = reloadMessageKeys[raw]
-            const msg = key ? t(key) : raw || t('reload.unknown')
-            showToast(ok ? 'success' : 'failure', msg)
-            busy.value = false
-            pendingAction.value = null
-          } else if (Date.now() - started > POLL_TIMEOUT) {
-            clearInterval(poll)
-            showToast('failure', t('reload.timeout'))
-            busy.value = false
-            pendingAction.value = null
-          }
-        } catch (_) {
-          // ignore transient poll errors
-        }
-      }, POLL_INTERVAL)
+      // The status stream (or its bootstrap fallback) brings the new nginx_status; no extra polling.
+      let stop = null
+      let timer = null
+      const finish = () => {
+        stop?.()
+        clearTimeout(timer)
+        busy.value = false
+        pendingAction.value = null
+      }
+      const check = (updatedAt) => {
+        if (!updatedAt || updatedAt === previousUpdatedAt) return false
+        finish()
+        const status = data.nginx_status
+        const ok = status.status === 'success' || status.ok === true
+        const raw = status.message || ''
+        const key = reloadMessageKeys[raw]
+        showToast(ok ? 'success' : 'failure', key ? t(key) : raw || t('reload.unknown'))
+        return true
+      }
+      // The stream may already have delivered the result while the POST was in flight.
+      if (check(data.nginx_status?.updated_at)) return
+      stop = watch(() => data.nginx_status?.updated_at, check)
+      timer = setTimeout(() => {
+        finish()
+        showToast('failure', t('reload.timeout'))
+      }, 30000)
     } catch (error) {
       showToast('failure', translateApiError(error))
       busy.value = false
@@ -1049,13 +1055,15 @@ export function useManager() {
     }
   }
 
-  function openHostsDomainAdd() {
+  function openHostsDomainAdd({ forward = false } = {}) {
+    domainForm.forward = forward === true
     domainModalMode.value = 'add'
     domainEditingKey.value = null
     domainFieldErrors.value = {}
     domainForm.domain_label = ''
     domainForm.domain_tld = '.test'
     domainForm.domain_custom = ''
+    domainForm.proxy_url = ''
     domainModalOpen.value = true
   }
 
@@ -1069,6 +1077,8 @@ export function useManager() {
     domainForm.domain_label = parsed.name
     domainForm.domain_tld = parsed.tld
     domainForm.domain_custom = parsed.custom
+    domainForm.proxy_url = row.proxy_url || ''
+    domainForm.forward = false
     domainModalOpen.value = true
   }
 
@@ -1080,6 +1090,8 @@ export function useManager() {
     domainForm.domain_label = ''
     domainForm.domain_tld = '.test'
     domainForm.domain_custom = ''
+    domainForm.proxy_url = ''
+    domainForm.forward = false
   }
 
   function closeHostsManual() {
@@ -1421,6 +1433,10 @@ export function useManager() {
   }
 
   async function saveDomain() {
+    if (domainForm.forward && !domainForm.proxy_url.trim()) {
+      domainFieldErrors.value = { proxy_url: t('domains.proxy_required') }
+      return
+    }
     busy.value = true
     pendingAction.value = { kind: 'domain-save' }
     domainFieldErrors.value = {}
@@ -1438,6 +1454,8 @@ export function useManager() {
         domain_name: domainName,
         hosts_write_token: write.token,
       }
+      // Only hosts-only domains proxy; a server's domain follows its own target.
+      if (mode === 'add' || String(editingKeySnapshot).startsWith('hosts:')) body.proxy_url = domainForm.proxy_url.trim()
       if (mode === 'add') {
         result = await apiSend('POST', '/api/domains', body)
       } else if (String(editingKeySnapshot).startsWith('hosts:')) {

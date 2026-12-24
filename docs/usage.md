@@ -9,7 +9,7 @@ Server Manager can:
 - List the virtual servers currently stored in `env.json`.
 - Add, edit, and delete servers.
 - Open an inline **Terminal** on Home for a shell inside that server’s PHP container (container must be running; Manager needs read-write Docker socket access).
-- Select PHP 7.4, 8.0, 8.1, 8.2, 8.3, 8.4, or 8.5.
+- Select PHP 7.4, 8.0, 8.1, 8.2, 8.3, 8.4, 8.5, or 8.6.
 - Reject duplicate application names and domains.
 - Restrict document roots to the selected PHP version's source directory.
 - Display the profiles and commands required to apply the configuration.
@@ -22,6 +22,12 @@ Server Manager can:
 - Change the Nginx host ports (HTTP/HTTPS) on the **Nginx** page. They are saved as `NGINX_HTTP_PORT` / `NGINX_HTTPS_PORT` in `.env`, and Nginx is recreated to apply them. Site links in the UI include the port when it is not 80/443.
 - Change the host ports of MySQL, PostgreSQL, Redis, RabbitMQ, Kafka, Mailpit, and MinIO in **Services** → **Details**. They are saved as `<SERVICE>_HOST_PORT` variables in `.env` (see `.env.example`) and the container is recreated; data volumes are kept. Containers on `app-network` keep using the original ports (`mysql_container:3306`, …). A port already used by another managed service is rejected.
 - Manage Nginx from a dedicated menu: **Start**, **Stop**, **Restart**, **Reload config**, and inspect up to 200 recent reload, error, and access log lines.
+- Track configuration edits, container operations, PHP extension installs, and background jobs in a centralized **Activity log** (`Monitoring → Activity log`). Up to 500 recent entries are kept in `runtime/activity-log.json` with category/status/search filters, correlation IDs, secret redaction, and on-demand links to existing service action logs (this is an operational log, not a tamper-proof security audit log).
+- Browse automatic pre-save snapshots and roll back validated revisions of `env.json`, `php.ini`, Compose YAML, Nginx templates, and Apache vhosts in **Config history** (`Monitoring → Config history`), with side-by-side diff, external-edit detection, and secret masking in previews.
+- Run root-cause diagnostics in **Doctor** (`Monitoring → Doctor`) covering Docker endpoint, web server config, host port conflicts, backing service connectivity, PHP-FPM, source mounts, and host DNS/hosts, with confirmed quick-fix actions and redacted JSON report export.
+- Persist PHP extensions into a managed block inside each PHP service's Dockerfile from **PHP Versions → Details** (preserving user customizations, validating version/variant compatibility, previewing the Dockerfile diff before saving, and rebuilding intentionally).
+- Group related sites, PHP services, databases, and Supervisor workers in **Workspaces** (`Sites → Workspaces`) to start/stop in dependency order while keeping shared services running for other active workspaces.
+- Set up new Laravel, Symfony, or WordPress projects through **Project wizard** (`Sites → Project wizard`) with plan preview, non-destructive `.env` and Supervisor worker creation, network download notices, and confirmed cleanup of created resources.
 - Enable **HTTPS** per site (opt-in). Leave the certificate files empty to generate a self-signed cert, or upload a `.crt`/`.pem` and `.key`. HTTP (port 80) and HTTPS (port 443) both keep serving; browsers warn on self-signed certs. Click **Reload Nginx config** after changing SSL. Certificates are stored in `nginx/ssl/<app-name>/` and are not committed to Git. After pulling this change, recreate Nginx once (`docker compose up -d nginx`) so `./nginx/ssl` is mounted.
 
 The **PHP Versions** card shows `Running`, `Stopped`, `Not created`, or `Processing`. No PHP container is created by `docker compose up -d`. Click **Create** in the UI (equivalent to `docker compose --profile … create …`), then use **Start**. You can still create manually:
@@ -31,7 +37,7 @@ docker compose --profile php-8.1 create php-8.1
 ```
 
 **Add version** opens the Hub catalog. Installing a catalog tag (for example alpine) scaffolds Compose/Dockerfile files and **builds** a local image; on Windows, Docker Desktop DNS can interrupt that build — see **Troubleshooting → Windows: Install / Create PHP version**.
-Then refresh Server Manager to use the controls. The controller accepts PHP 8.5–7.4 (`php-8.x` compose services) plus Create, Start, Stop, and Restart; it does not delete containers. The controller infers the repository path on the Docker host from the `/project` mount; `HOST_PROJECT_PATH` in `.env` is only a backward-compatible override.
+Then refresh Server Manager to use the controls. The controller accepts PHP 8.6–7.4 (`php-8.x` compose services) plus Create, Start, Stop, and Restart; it does not delete containers. The controller infers the repository path on the Docker host from the `/project` mount; `HOST_PROJECT_PATH` in `.env` is only a backward-compatible override.
 
 ### PHP extensions from Manager
 
@@ -97,7 +103,7 @@ Each project uses one `SERVER_NAME<N>` entry:
 | `APP_NAME` | Project name and generated Nginx configuration filename |
 | `DOMAIN_NAME` | Domain used on the local machine |
 | `SERVER_PATH` | Absolute document-root path **inside the container** |
-| `CONTAINER_PHP_VERSION` | `php8.5_container` … `php8.0_container`, or `php7.4_container` |
+| `CONTAINER_PHP_VERSION` | `php8.6_container` … `php8.0_container`, or `php7.4_container` |
 | `ENABLED` | When `false`, the site is skipped by Nginx generation |
 | `SSL_ENABLED` | When `true`, Nginx also listens on 443 if `nginx/ssl/<APP_NAME>/{cert,key}.pem` exist |
 | `SSL_MODE` | `generated` (self-signed) or `uploaded`; only stored when SSL is on |
@@ -134,10 +140,11 @@ The script reads every `DOMAIN_NAME` in `env.json` (plus `runtime/hosts.extra.js
 
 ### PHP, MySQL, PostgreSQL, Redis, RabbitMQ, Kafka, Mailpit, MinIO, and Supervisor profiles
 
-Nginx starts with `docker compose up -d`. Every PHP version has a Compose profile with the same name (`php-8.5`, `php-8.4`, `php-8.3`, `php-8.2`, `php-8.1`, `php-8.0`, `php-7.4`):
+Nginx starts with `docker compose up -d`. Every PHP version has a Compose profile with the same name (`php-8.6`, `php-8.5`, `php-8.4`, `php-8.3`, `php-8.2`, `php-8.1`, `php-8.0`, `php-7.4`):
 
 ```bash
 docker compose up -d nginx
+docker compose --profile php-8.6 up -d php-8.6
 docker compose --profile php-8.5 up -d php-8.5
 docker compose --profile php-8.4 up -d
 docker compose --profile php-8.3 up -d
@@ -248,7 +255,7 @@ docker compose build <service-name>
 docker compose up -d <service-name>
 ```
 
-Valid service names: `env-init`, `nginx`, `php-8.5`, `php-8.4`, `php-8.3`, `php-8.2`, `php-8.1`, `php-8.0`, `php-7.4`, `supervisor-8.5`, `supervisor-8.4`, `supervisor-8.3`, `supervisor-8.2`, `supervisor-8.1`, `supervisor-8.0`, `supervisor-7.4`, `manager`, `php-controller`, `mysql`, `postgres`, `redis`, `rabbitmq`, `kafka`, `mailpit`, and `minio`.
+Valid service names: `env-init`, `nginx`, `php-8.6`, `php-8.5`, `php-8.4`, `php-8.3`, `php-8.2`, `php-8.1`, `php-8.0`, `php-7.4`, `supervisor-8.6`, `supervisor-8.5`, `supervisor-8.4`, `supervisor-8.3`, `supervisor-8.2`, `supervisor-8.1`, `supervisor-8.0`, `supervisor-7.4`, `manager`, `php-controller`, `mysql`, `postgres`, `redis`, `rabbitmq`, `kafka`, `mailpit`, and `minio`.
 
 ## Adding or changing a project
 
@@ -309,6 +316,7 @@ docker compose start mysql
 | Service | Container | Host ports | Default configuration |
 | --- | --- | --- | --- |
 | Nginx | `nginx_container` | `80`, `443` (configurable) | Serves domains defined in `env.json` |
+| PHP 8.6 | `php8.6_container` | Not published | PHP-FPM on port `9000` inside the Docker network (profile) |
 | PHP 8.5 | `php8.5_container` | Not published | PHP-FPM on port `9000` inside the Docker network |
 | PHP 8.4 | `php8.4_container` | Not published | PHP-FPM on port `9000` inside the Docker network (profile) |
 | PHP 8.3 | `php8.3_container` | Not published | PHP-FPM on port `9000` inside the Docker network (profile) |

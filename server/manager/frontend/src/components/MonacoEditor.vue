@@ -26,9 +26,16 @@ async function mountEditor() {
   ensureMonacoEnvironment()
   monaco = await import('monaco-editor/esm/vs/editor/editor.api')
   await Promise.all([
+    import('monaco-editor/esm/vs/editor/contrib/find/browser/findController'),
     import('monaco-editor/esm/vs/basic-languages/ini/ini.contribution'),
     import('monaco-editor/esm/vs/basic-languages/php/php.contribution'),
     import('monaco-editor/esm/vs/basic-languages/yaml/yaml.contribution'),
+    import('monaco-editor/esm/vs/basic-languages/xml/xml.contribution'),
+    import('monaco-editor/esm/vs/basic-languages/html/html.contribution'),
+    import('monaco-editor/esm/vs/basic-languages/typescript/typescript.contribution'),
+    import('monaco-editor/esm/vs/basic-languages/shell/shell.contribution'),
+    import('monaco-editor/esm/vs/basic-languages/markdown/markdown.contribution'),
+    import('monaco-editor/esm/vs/language/json/monaco.contribution'),
   ])
   registerManagerMonacoThemes(monaco)
   editor = monaco.editor.create(host.value, {
@@ -124,9 +131,16 @@ onBeforeUnmount(() => {
   monaco = null
 })
 
+function openFind() {
+  if (!editor) return
+  editor.focus()
+  editor.getAction('actions.find')?.run()
+}
+
 defineExpose({
   getEditor: () => editor,
   focus: () => editor?.focus(),
+  openFind,
 })
 </script>
 

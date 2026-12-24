@@ -1,1 +1,1 @@
-FROM axllent/mailpit:latest
+FROM ghcr.io/axllent/mailpit:latest

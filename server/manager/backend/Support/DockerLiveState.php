@@ -15,6 +15,10 @@ final class DockerLiveState
     private static array $ips = [];
     /** @var array<string, int> container name => creation time (unix seconds) */
     private static array $created = [];
+    /** @var array<string, list<string>> container name => mount destination paths */
+    private static array $mounts = [];
+    /** @var array<string, string> container name => command string */
+    private static array $commands = [];
 
     private static int $cacheAtMs = 0;
 
@@ -96,7 +100,7 @@ final class DockerLiveState
         if (($status['state'] ?? null) !== $live) {
             $status['state'] = $live;
             $status['message_key'] = $refreshedMessageKey;
-            $status['updated_at'] = gmdate('Y-m-d\\TH:i:s\\Z');
+            // Keep the file's updated_at: stamping "now" changes every call and makes the status SSE resend each tick.
         }
 
         return $status;
@@ -141,6 +145,31 @@ final class DockerLiveState
         return self::$created[$containerName] ?? 0;
     }
 
+    /** True/false when live container mounts are known; null when container/state is unknown. */
+    public static function hasMount(string $containerName, string $destination): ?bool
+    {
+        if ($containerName === '' || $destination === '' || !self::available()) {
+            return null;
+        }
+        self::statesByName();
+        if (!array_key_exists($containerName, self::$mounts)) {
+            return null;
+        }
+
+        return in_array($destination, self::$mounts[$containerName], true);
+    }
+
+    /** Command string of a known container, or null when unknown. */
+    public static function commandFor(string $containerName): ?string
+    {
+        if ($containerName === '' || !self::available()) {
+            return null;
+        }
+        self::statesByName();
+
+        return self::$commands[$containerName] ?? null;
+    }
+
     /** Picks the app-network address (the stack's), else the first one a container has. */
     public static function stackIp(array $networks): string
     {
@@ -160,6 +189,10 @@ final class DockerLiveState
     public static function resetCache(): void
     {
         self::$cache = null;
+        self::$ips = [];
+        self::$created = [];
+        self::$mounts = [];
+        self::$commands = [];
         self::$cacheAtMs = 0;
         self::$lastFetchOk = false;
     }
@@ -192,6 +225,8 @@ final class DockerLiveState
         $states = [];
         $ips = [];
         $created = [];
+        $mounts = [];
+        $commands = [];
         foreach ($list as $item) {
             if (!is_array($item)) {
                 continue;
@@ -202,18 +237,30 @@ final class DockerLiveState
             if (!is_array($names)) {
                 continue;
             }
+            $dests = [];
+            foreach ((array) ($item['Mounts'] ?? []) as $mount) {
+                if (is_array($mount) && is_string($mount['Destination'] ?? null) && $mount['Destination'] !== '') {
+                    $dests[] = $mount['Destination'];
+                }
+            }
+            $cmd = is_string($item['Command'] ?? null) ? $item['Command'] : '';
             foreach ($names as $name) {
                 if (!is_string($name) || $name === '') {
                     continue;
                 }
-                $states[ltrim($name, '/')] = $normalized;
-                $ips[ltrim($name, '/')] = $normalized === 'running' ? self::stackIp((array) ($item['NetworkSettings']['Networks'] ?? [])) : '';
-                $created[ltrim($name, '/')] = (int) ($item['Created'] ?? 0);
+                $cleanName = ltrim($name, '/');
+                $states[$cleanName] = $normalized;
+                $ips[$cleanName] = $normalized === 'running' ? self::stackIp((array) ($item['NetworkSettings']['Networks'] ?? [])) : '';
+                $created[$cleanName] = (int) ($item['Created'] ?? 0);
+                $mounts[$cleanName] = $dests;
+                $commands[$cleanName] = $cmd;
             }
         }
 
         self::$ips = $ips;
         self::$created = $created;
+        self::$mounts = $mounts;
+        self::$commands = $commands;
         self::$lastFetchOk = true;
 
         return $states;

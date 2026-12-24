@@ -1,7 +1,7 @@
 services:
   php-8.0:
     profiles: ["php-8.0"]
-    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:php-8.0
+    image: ${DEVCOVE_IMAGE_REPO:-ghcr.io/hailong289/devcove}:php-8.0
     pull_policy: ${DEVCOVE_PULL_POLICY:-missing}
     build:
       context: ./docker_files
@@ -19,9 +19,10 @@ services:
       - ./runtime/composer:/opt/composer:ro
       - ./scripts/composer/bin/composer:/usr/local/sbin/composer:ro
       - ./configs/php8.0/php.ini:/usr/local/etc/php/php.ini
+      - ./configs/php-fpm-dev.conf:/usr/local/etc/php-fpm.d/zzz-devcove.conf:ro
       - ./configs/supervisord.conf:/etc/supervisord.conf
     working_dir: /var/www/source
-    command: ["sh", "-c", "/var/scripts/docker/trust-local-certs.sh; exec php-fpm"]
+    command: ["sh", "-c", "/var/scripts/docker/trust-local-certs.sh; exec php-fpm -R"]
     environment:
       COMPOSER_PHP_SERVICE: php-8.0
     depends_on:
@@ -35,7 +36,7 @@ services:
 
   supervisor-8.0:
     profiles: ["supervisor-8.0"]
-    image: ${DEVCOVE_IMAGE_REPO:-long301001/devcove}:php-8.0
+    image: ${DEVCOVE_IMAGE_REPO:-ghcr.io/hailong289/devcove}:php-8.0
     pull_policy: missing
     container_name: supervisor80_container
     logging:

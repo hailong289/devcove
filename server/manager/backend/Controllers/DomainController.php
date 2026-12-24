@@ -10,6 +10,7 @@ use Manager\Http\Response;
 use Manager\Models\DnsConfig;
 use Manager\Models\EnvConfig;
 use Manager\Models\HostsSync;
+use Manager\Models\NginxReload;
 use Manager\Models\PhpVersionCatalog;
 use Manager\Models\SslCertificates;
 use Manager\Support\Config;
@@ -39,6 +40,7 @@ final class DomainController extends Controller
         if ($error !== null) {
             throw new HttpException('validation.failed', 422, ['domain_name' => $error]);
         }
+        $proxyUrl = self::proxyUrl($body);
 
         $env = new EnvConfig();
         $servers = $env->allOrEmpty();
@@ -59,6 +61,10 @@ final class DomainController extends Controller
 
         $extras[] = $domain;
         $hosts->saveExtras($extras);
+        if ($proxyUrl !== '') {
+            $hosts->saveProxy($domain, $proxyUrl);
+            self::reloadNginx();
+        }
         DnsConfig::sync();
         // Force admin write so watch mode elevates immediately (Manager cannot write hosts itself).
         if (!$hosts->coveredByWildcard($domain)) {
@@ -137,6 +143,7 @@ final class DomainController extends Controller
         if ($error !== null) {
             throw new HttpException('validation.failed', 422, ['domain_name' => $error]);
         }
+        $proxyUrl = self::proxyUrl($request->json());
 
         $extras = $hosts->extras();
         if (!in_array($current, $extras, true)) {
@@ -165,6 +172,12 @@ final class DomainController extends Controller
             $extras,
         ));
         $hosts->saveExtras($extras);
+        $previousUrl = $hosts->proxies()[$current] ?? '';
+        if ($previousUrl !== $proxyUrl || $current !== $next) {
+            $hosts->saveProxy($current, '');
+            $hosts->saveProxy($next, $proxyUrl);
+            self::reloadNginx();
+        }
         DnsConfig::sync();
         if (!$hosts->coveredByWildcard($next)) {
             $hosts->request(true, $next, (string) ($request->json()['hosts_write_token'] ?? ''));
@@ -178,6 +191,26 @@ final class DomainController extends Controller
             'hosts_status' => $hosts->status(),
             'pending_sync' => $hosts->pendingSync(),
             'manual' => $hosts->manualHint($hosts->desiredDomains($servers)),
+            'bootstrap' => $this->bootstrapPayload(),
+        ]);
+    }
+
+    /** Change or drop where a hosts-only domain forwards; the hosts file is untouched. */
+    public function updateProxy(Request $request, array $params = []): Response
+    {
+        $hosts = new HostsSync();
+        $domain = $hosts->normalizeDomain((string) ($params['domain'] ?? ''));
+        if (!in_array($domain, $hosts->extras(), true)) {
+            throw new HttpException('error.domain_missing', 404);
+        }
+        $proxyUrl = self::proxyUrl($request->json());
+        $hosts->saveProxy($domain, $proxyUrl);
+        self::reloadNginx();
+
+        return Response::json([
+            'domain_name' => $domain,
+            'proxy_url' => $proxyUrl,
+            'message_key' => $proxyUrl === '' ? 'domains.proxy_removed' : 'domains.proxy_saved',
             'bootstrap' => $this->bootstrapPayload(),
         ]);
     }
@@ -228,6 +261,10 @@ final class DomainController extends Controller
             static fn (string $item): bool => $item !== $domain,
         ));
         $hosts->saveExtras($extras);
+        if (isset($hosts->proxies()[$domain])) {
+            $hosts->saveProxy($domain, '');
+            self::reloadNginx();
+        }
         DnsConfig::sync();
         if (!$hosts->coveredByWildcard($domain)) {
             $hosts->request(true, '', (string) ($request->json()['hosts_write_token'] ?? ''));
@@ -273,5 +310,25 @@ final class DomainController extends Controller
             'message_key' => 'hosts.domain_delete_cancelled',
             'bootstrap' => $this->bootstrapPayload(),
         ]);
+    }
+
+    /** @param array<string, mixed> $body */
+    private static function proxyUrl(array $body): string
+    {
+        $url = HostsSync::normalizeProxyUrl((string) ($body['proxy_url'] ?? ''));
+        if ($url === null) {
+            throw new HttpException('validation.failed', 422, ['proxy_url' => ['key' => 'validation.proxy_url']]);
+        }
+
+        return $url;
+    }
+
+    /** Nginx renders the proxy on its next template pass; failing to queue it must not fail the save. */
+    private static function reloadNginx(): void
+    {
+        try {
+            (new NginxReload())->request();
+        } catch (HttpException) {
+        }
     }
 }

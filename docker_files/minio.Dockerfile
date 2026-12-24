@@ -1,2 +1,4 @@
-# Official community images left Docker Hub; last public MinIO CE image is on Quay.
-FROM quay.io/minio/minio:RELEASE.2025-09-07T16-13-09Z
+# MinIO discontinued public images on Docker Hub and Quay; use Chainguard's multi-arch build.
+# Keep root user so existing root-owned `minio-data` volumes stay writable without chown.
+FROM cgr.dev/chainguard/minio:latest
+USER 0

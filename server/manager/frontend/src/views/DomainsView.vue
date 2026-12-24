@@ -5,9 +5,11 @@ import Button from 'primevue/button'
 import Column from 'primevue/column'
 import DataTable from 'primevue/datatable'
 import Dialog from 'primevue/dialog'
+import InputText from 'primevue/inputtext'
 import Message from 'primevue/message'
 import Tag from 'primevue/tag'
 import DnsPanel from '../components/DnsPanel.vue'
+import DomainForwardsPanel from '../components/DomainForwardsPanel.vue'
 import LocalDomainInput from '../components/LocalDomainInput.vue'
 import { useManager } from '../composables/useManager'
 import { authState } from '../lib/authState'
@@ -85,7 +87,6 @@ async function copyManualLines() {
       <div class="panel-heading-row">
         <div>
           <h2>{{ t('domains.title') }}</h2>
-          <p>{{ t('domains.subtitle') }}</p>
         </div>
         <div class="panel-heading-actions">
           <Button
@@ -93,7 +94,7 @@ async function copyManualLines() {
             data-tour="domains-add"
             :label="t('domains.add')"
             :disabled="busy || loading"
-            @click="openHostsDomainAdd"
+            @click="openHostsDomainAdd()"
           />
           <span
             v-if="hostsProgress"
@@ -142,7 +143,7 @@ async function copyManualLines() {
         type="button"
         :label="t('domains.add')"
         :disabled="busy"
-        @click="openHostsDomainAdd"
+        @click="openHostsDomainAdd()"
       />
     </div>
     <div v-else data-tour="domains-table" class="domains-table">
@@ -171,6 +172,9 @@ async function copyManualLines() {
             <a :href="siteUrl(row.domain_name, false, row.server)" target="_blank" rel="noreferrer">
               {{ row.domain_name }}
             </a>
+            <span v-if="row.proxy_url" class="domains-proxy" :title="t('domains.proxy_to', { url: row.proxy_url })">
+              → <code>{{ row.proxy_url }}</code>
+            </span>
           </template>
         </Column>
         <Column :header="t('domains.table.source')">
@@ -237,12 +241,14 @@ async function copyManualLines() {
     </div>
   </section>
 
+  <DomainForwardsPanel />
+
   <DnsPanel :domains="domainEntries.map((d) => d.domain_name)" />
 
   <Dialog
     :visible="domainModalOpen"
     modal
-    :header="domainModalMode === 'add' ? t('domains.add_title') : t('domains.edit_title')"
+    :header="domainModalMode === 'add' ? t(domainForm.forward ? 'domains.forward_add_title' : 'domains.add_title') : t('domains.edit_title')"
     :closable="!busy"
     :dismissable-mask="!busy"
     :style="{ width: 'min(640px, 100%)' }"
@@ -259,7 +265,19 @@ async function copyManualLines() {
         <small v-if="domainFieldErrors.domain_name" class="p-error">
           {{ domainFieldErrors.domain_name }}
         </small>
-        <p v-if="domainModalMode === 'add'" class="status-line">{{ t('domains.add_hosts_only') }}</p>
+        <p v-if="domainModalMode === 'add' && !domainForm.forward" class="status-line">{{ t('domains.add_hosts_only') }}</p>
+        <template v-if="domainForm.forward">
+          <label for="domain-proxy-url">{{ t('domains.forward_url') }}</label>
+          <InputText
+            id="domain-proxy-url"
+            v-model="domainForm.proxy_url"
+            placeholder="http://localhost:3000"
+            autocomplete="off"
+            fluid
+          />
+          <small v-if="domainFieldErrors.proxy_url" class="p-error">{{ domainFieldErrors.proxy_url }}</small>
+          <small v-else class="status-line">{{ t('domains.proxy_url_hint') }}</small>
+        </template>
       </fieldset>
       <div class="form-actions">
         <Button

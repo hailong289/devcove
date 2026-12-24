@@ -5,7 +5,7 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 
-// php -S cannot compress; write .gz next to each text asset and router.php sends it to gzip-capable browsers.
+// No gzip in front of router.php; write .gz next to each text asset and router.php sends it to gzip-capable browsers.
 const gzipAssets = {
   name: 'gzip-assets',
   apply: 'build',
