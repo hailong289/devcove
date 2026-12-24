@@ -1,0 +1,139 @@
+name: Publish Release from Existing Run
+
+# Reuses already-built CLI + macOS DMG artifacts from a completed release.yml workflow run
+# (e.g. a workflow_dispatch run where macOS succeeded) to upload assets to an existing
+# GitHub Release, publish it, and update the Homebrew tap — runs entirely on ubuntu-24.04.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Source workflow run ID containing built CLI & macOS DMG artifacts"
+        required: true
+        type: string
+      tag:
+        description: "Release tag to upload to and publish (e.g. v26.0.0)"
+        required: true
+        type: string
+      publish:
+        description: "Publish the GitHub Release (set draft=false) and update Homebrew tap"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 20
+
+      - name: Download artifacts from source run
+        uses: actions/download-artifact@v7
+        with:
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: downloaded
+
+      - name: Collect assets and generate checksums.txt
+        shell: bash
+        run: |
+          mkdir -p release-assets
+          find downloaded -type f \( -name 'devcove-*.tar.gz' -o -name 'devcove-*.zip' -o -name '*.dmg' \) -exec cp {} release-assets/ \;
+          ls -lh release-assets/
+          (cd release-assets && LC_ALL=C sha256sum -- * > ../checksums.txt)
+          cat checksums.txt
+
+      - name: Upload assets to GitHub Release and publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+          SHOULD_PUBLISH: ${{ inputs.publish }}
+        shell: bash
+        run: |
+          release_id=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq "[.[] | select(.tag_name == \"${TAG}\")][0].id // empty")
+
+          if [ -z "$release_id" ]; then
+            echo "::error::No GitHub Release (draft or published) found for tag ${TAG}."
+            exit 1
+          fi
+          echo "Target release id=${release_id} for ${TAG}"
+
+          existing_assets=$(gh api "repos/${GITHUB_REPOSITORY}/releases/${release_id}/assets?per_page=100")
+          for f in release-assets/* checksums.txt; do
+            name=$(basename "$f")
+            old_id=$(echo "$existing_assets" | jq -r --arg n "$name" '.[] | select(.name == $n) | .id' | head -n 1)
+            if [ -n "$old_id" ]; then
+              gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/assets/${old_id}"
+            fi
+            gh api -X POST "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${release_id}/assets?name=${name}" \
+              -H "Content-Type: application/octet-stream" \
+              --input "$f" > /dev/null
+            echo "Uploaded ${name} to release ${release_id}"
+          done
+
+          if [ "$SHOULD_PUBLISH" = "true" ]; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${release_id}" -F draft=false > /dev/null
+            echo "Published release ${release_id} (${TAG})"
+          fi
+
+      - name: Generate Homebrew Formula and Cask
+        env:
+          TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          version="${TAG#v}"
+          node packaging/homebrew/generate.mjs \
+            --version "$version" \
+            --checksums checksums.txt \
+            --repo "${{ github.repository }}" \
+            --out homebrew-tap
+
+      - name: Push Formula and Cask to Homebrew tap repository
+        if: inputs.publish
+        env:
+          TAG: ${{ inputs.tag }}
+          TAP_REPO: ${{ vars.HOMEBREW_TAP_REPO || 'hailong289/homebrew-devcove' }}
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        shell: bash
+        run: |
+          if [ -z "$HOMEBREW_TAP_TOKEN" ]; then
+            echo "::notice::HOMEBREW_TAP_TOKEN secret is not set; skipping push to ${TAP_REPO}."
+            exit 0
+          fi
+
+          version="${TAG#v}"
+          AUTH_B64=$(printf 'x-access-token:%s' "$HOMEBREW_TAP_TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::${AUTH_B64}"
+          AUTH_HEADER="AUTHORIZATION: basic ${AUTH_B64}"
+
+          rm -rf tap-repo
+          git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" \
+            clone "https://github.com/${TAP_REPO}.git" tap-repo
+
+          TARGET_BRANCH=$(git -C tap-repo symbolic-ref --short HEAD 2>/dev/null || echo main)
+          mkdir -p tap-repo/Formula tap-repo/Casks
+          cp homebrew-tap/Formula/devcove.rb tap-repo/Formula/devcove.rb
+          cp homebrew-tap/Casks/devcove.rb tap-repo/Casks/devcove.rb
+
+          git -C tap-repo config user.name "github-actions[bot]"
+          git -C tap-repo config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C tap-repo add Formula/devcove.rb Casks/devcove.rb
+
+          if git -C tap-repo diff --cached --quiet; then
+            echo "Homebrew tap ${TAP_REPO} is already up to date."
+          else
+            git -C tap-repo commit -m "chore(homebrew): update devcove to v${version}"
+            git -C tap-repo -c "http.https://github.com/.extraheader=${AUTH_HEADER}" \
+              push origin "HEAD:${TARGET_BRANCH}"
+          fi
