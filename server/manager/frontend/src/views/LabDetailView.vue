@@ -197,6 +197,7 @@ onUnmounted(() => clearTimeout(timer))
       <Message v-if="lab.outdated" severity="warn" :closable="false">{{ t('labs.outdated') }}</Message>
 
       <div v-if="lab.status === 'not_built'" class="lab-banner">
+        <span class="lab-banner-icon"><i class="pi pi-play-circle" /></span>
         <p>{{ t('labs.not_built_hint') }}</p>
         <Button :label="t('labs.build')" icon="pi pi-play" :loading="working" @click="build" />
       </div>
@@ -207,7 +208,8 @@ onUnmounted(() => clearTimeout(timer))
         {{ t('labs.build_failed') }}
         <RouterLink :to="`/services/compose-files/lab-${id}.yml/logs`">{{ t('labs.view_log') }}</RouterLink>
       </Message>
-      <div v-else-if="lab.status === 'stopped' || (lab.status === 'partial' && !lab.setup_done)" class="lab-banner">
+      <div v-else-if="lab.status === 'stopped' || (lab.status === 'partial' && !lab.setup_done)" class="lab-banner is-warn">
+        <span class="lab-banner-icon"><i class="pi pi-pause-circle" /></span>
         <p>{{ lab.status === 'stopped' ? t('labs.cluster_stopped') : t('labs.cluster_partial') }}</p>
         <Button :label="t('labs.start_cluster')" icon="pi pi-play" :loading="working" @click="startCluster" />
         <Button v-if="lab.status === 'partial'" :label="t('labs.rebuild')" severity="secondary" outlined :disabled="working" @click="build" />
@@ -218,16 +220,20 @@ onUnmounted(() => clearTimeout(timer))
 
       <div v-if="built" class="lab-columns">
         <div class="lab-guide">
-          <template v-if="!freeMode">
-            <ol class="lab-steps">
-              <li
-                v-for="(s, index) in steps"
-                :key="s.key"
-                :class="['lab-step', { 'lab-step--done': index < step, 'lab-step--current': index === step }]"
-              >
+          <ol v-if="!freeMode" class="lab-steps">
+            <li
+              v-for="(s, index) in steps"
+              :key="s.key"
+              :class="['lab-step', { 'is-done': index < step, 'is-current': index === step, 'is-locked': index > step }]"
+            >
+              <span class="lab-step-mark" aria-hidden="true">
+                <i v-if="index < step" class="pi pi-check" />
+                <template v-else>{{ index + 1 }}</template>
+              </span>
+              <div class="lab-step-main">
                 <button type="button" class="lab-step-head" :disabled="index > step" @click="toggle(index)">
-                  <span class="lab-step-mark">{{ index < step ? '✅' : index + 1 }}</span>
                   {{ t(`labs.${family}.step.${s.key}.title`) }}
+                  <i v-if="index < step" :class="['pi', expanded.has(index) ? 'pi-chevron-up' : 'pi-chevron-down']" />
                 </button>
                 <div v-if="index === step || expanded.has(index)" class="lab-step-body">
                   <p>{{ t(`labs.${family}.step.${s.key}.body`) }}</p>
@@ -237,21 +243,23 @@ onUnmounted(() => clearTimeout(timer))
                       :key="spec"
                       :label="actionLabel(parseStepAction(spec).action, parseStepAction(spec).params.node)"
                       size="small"
+                      :severity="index === step ? undefined : 'secondary'"
                       :loading="pending === parseStepAction(spec).action + (parseStepAction(spec).params.node || '')"
                       :disabled="stepButtonDisabled(spec)"
                       @click="runStepAction(spec)"
                     />
                   </div>
-                  <p v-if="index === step && lastResult" :class="['lab-result', { 'lab-result--bad': !lastResult.ok }]">
-                    {{ resultText(lastResult) }}
+                  <p v-if="index === step && lastResult" :class="['lab-result', { 'is-bad': !lastResult.ok }]">
+                    <i :class="['pi', lastResult.ok ? 'pi-check-circle' : 'pi-times-circle']" />
+                    <span>{{ resultText(lastResult) }}</span>
                   </p>
                 </div>
-              </li>
-            </ol>
-          </template>
+              </div>
+            </li>
+          </ol>
 
-          <template v-else>
-            <h3>{{ t('labs.free_mode') }}</h3>
+          <div v-else class="lab-card">
+            <h3><i class="pi pi-sliders-h" /> {{ t('labs.free_mode') }}</h3>
             <p class="muted">{{ t('labs.free_mode_hint') }}</p>
             <div class="lab-free-inputs">
               <label>
@@ -279,30 +287,36 @@ onUnmounted(() => clearTimeout(timer))
                 @click="runFree(action)"
               />
             </div>
-            <Button :label="t('labs.reset_guide')" text icon="pi pi-replay" :disabled="working" @click="resetGuide" />
-          </template>
+            <Button :label="t('labs.reset_guide')" text size="small" icon="pi pi-replay" :disabled="working" @click="resetGuide" />
+          </div>
 
-          <div v-if="log.length" class="lab-log">
-            <h4>{{ t('labs.log_title') }}</h4>
+          <div v-if="log.length" class="lab-card lab-log">
+            <h4><i class="pi pi-history" /> {{ t('labs.log_title') }}</h4>
             <ul>
-              <li v-for="(entry, i) in log" :key="i" :class="{ 'lab-result--bad': !entry.ok }">
-                <span class="muted">{{ entry.at }}</span> {{ entry.text }}
+              <li v-for="(entry, i) in log" :key="i" :class="{ 'is-bad': !entry.ok }">
+                <time>{{ entry.at }}</time>
+                <span>{{ entry.text }}</span>
               </li>
             </ul>
           </div>
         </div>
 
         <div class="lab-side">
-          <LabDiagram :nodes="nodes" :links="def.links" />
-          <h4>{{ t('labs.connections') }}</h4>
-          <ul class="lab-connections">
-            <li v-for="c in def.connections" :key="c.node">
-              <span>{{ nodeLabel(c.node) }}</span>
-              <code>{{ c.uri }}</code>
-              <Button icon="pi pi-copy" text size="small" :aria-label="t('labs.copy')" @click="copy(c.uri)" />
-            </li>
-          </ul>
-          <p v-if="password" class="muted">{{ t('labs.passwords', { value: password }) }}</p>
+          <div class="lab-card lab-diagram-card">
+            <h4><i class="pi pi-sitemap" /> {{ t('labs.diagram') }}</h4>
+            <LabDiagram :nodes="nodes" :links="def.links" />
+          </div>
+          <div class="lab-card">
+            <h4><i class="pi pi-link" /> {{ t('labs.connections') }}</h4>
+            <ul class="lab-connections">
+              <li v-for="c in def.connections" :key="c.node">
+                <span class="lab-conn-node">{{ nodeLabel(c.node) }}</span>
+                <code>{{ c.uri }}</code>
+                <Button icon="pi pi-copy" text rounded size="small" :aria-label="t('labs.copy')" @click="copy(c.uri)" />
+              </li>
+            </ul>
+            <p v-if="password" class="muted lab-password"><i class="pi pi-key" /> {{ t('labs.passwords', { value: password }) }}</p>
+          </div>
         </div>
       </div>
     </div>
@@ -311,113 +325,244 @@ onUnmounted(() => clearTimeout(timer))
 
 <style scoped>
 .lab-back {
-  font-size: 0.85rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: 0.82rem;
   color: var(--muted);
   text-decoration: none;
+}
+.lab-back:hover {
+  color: var(--primary);
 }
 .lab-banner {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   flex-wrap: wrap;
-  margin-bottom: 12px;
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--badge-line);
+  background: var(--badge-bg);
+}
+.lab-banner.is-warn {
+  border-color: var(--warning-line);
+  background: var(--warning-bg);
 }
 .lab-banner p {
+  flex: 1;
+  min-width: 200px;
   margin: 0;
+}
+.lab-banner-icon {
+  font-size: 1.3rem;
+  color: var(--badge-text);
+}
+.lab-banner.is-warn .lab-banner-icon {
+  color: var(--warning-text);
 }
 .lab-columns {
   display: grid;
-  grid-template-columns: minmax(280px, 1fr) minmax(320px, 1.3fr);
+  grid-template-columns: minmax(300px, 1fr) minmax(340px, 1.2fr);
   gap: 20px;
   margin-top: 12px;
+  align-items: start;
 }
-@media (max-width: 900px) {
+@media (max-width: 960px) {
   .lab-columns {
     grid-template-columns: 1fr;
   }
 }
+.lab-guide,
+.lab-side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.lab-card {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel-strong);
+}
+.lab-card h3,
+.lab-card h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+.lab-card h4 .pi,
+.lab-card h3 .pi {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+/* Vertical stepper: numbered marks joined by a rail. */
 .lab-steps {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
 }
 .lab-step {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 10px 12px;
+  position: relative;
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  gap: 12px;
+  padding-bottom: 14px;
 }
-.lab-step--current {
+.lab-step:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 15px;
+  top: 34px;
+  bottom: 2px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--line);
+}
+.lab-step.is-done:not(:last-child)::before {
+  background: var(--success-line);
+}
+.lab-step-mark {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--muted);
+  border: 2px solid var(--line);
+  background: var(--panel);
+}
+.lab-step.is-done .lab-step-mark {
+  color: var(--success-text);
+  border-color: var(--success-line);
+  background: var(--success-bg);
+}
+.lab-step.is-current .lab-step-mark {
+  color: #fff;
   border-color: var(--primary);
-  border-width: 2px;
+  background: var(--primary);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 22%, transparent);
 }
-.lab-step--done {
-  opacity: 0.75;
+.lab-step-main {
+  min-width: 0;
+}
+.lab-step.is-current .lab-step-main {
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--primary) 45%, var(--line));
+  border-radius: 12px;
+  background: var(--panel-strong);
 }
 .lab-step-head {
   all: unset;
   display: flex;
-  gap: 8px;
   align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
   font-weight: 600;
   cursor: pointer;
-  width: 100%;
 }
-.lab-step-head:disabled {
+.lab-step.is-current .lab-step-head {
+  min-height: auto;
+  font-size: 1rem;
+}
+.lab-step-head .pi {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.lab-step.is-locked .lab-step-head {
   cursor: default;
   color: var(--muted);
 }
 .lab-step-head:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
-}
-.lab-step-mark {
-  min-width: 1.4em;
-  text-align: center;
+  border-radius: 4px;
 }
 .lab-step-body p {
   margin: 8px 0;
+  line-height: 1.55;
+  color: var(--label);
 }
 .lab-step-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 8px 0;
+  margin: 12px 0 4px;
 }
 .lab-result {
-  padding: 8px 10px;
-  border-radius: 6px;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 12px 0 0 !important;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--success-line);
   background: var(--success-bg);
-  color: var(--success-text);
+  color: var(--success-text) !important;
 }
-.lab-result--bad {
+.lab-result .pi {
+  margin-top: 3px;
+}
+.lab-result.is-bad {
+  border-color: var(--danger-line);
   background: var(--danger-bg);
-  color: var(--danger-text);
+  color: var(--danger-text) !important;
 }
 .lab-free-inputs {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
+  margin-top: 12px;
 }
 .lab-free-inputs label {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 0.85rem;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.lab-card > p {
+  margin: 0;
 }
 .lab-log ul {
   list-style: none;
   padding: 0;
   margin: 0;
-  font-size: 0.85rem;
+  max-height: 240px;
+  overflow: auto;
+  font-size: 0.82rem;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
 }
-.lab-log li.lab-result--bad {
-  background: none;
+.lab-log li {
+  display: flex;
+  gap: 10px;
+  padding-left: 10px;
+  border-left: 2px solid var(--success-line);
+}
+.lab-log li.is-bad {
+  border-left-color: var(--danger-line);
+  color: var(--danger-text);
+}
+.lab-log time {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.lab-diagram-card {
+  padding-bottom: 8px;
 }
 .lab-connections {
   list-style: none;
@@ -425,17 +570,33 @@ onUnmounted(() => clearTimeout(timer))
   margin: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
 }
 .lab-connections li {
-  display: flex;
+  display: grid;
+  grid-template-columns: 84px 1fr auto;
   align-items: center;
   gap: 8px;
-  font-size: 0.85rem;
-  flex-wrap: wrap;
+  padding: 4px 4px 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  font-size: 0.82rem;
+}
+.lab-conn-node {
+  font-weight: 600;
 }
 .lab-connections code {
-  word-break: break-all;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--code);
+}
+.lab-password {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px !important;
+  font-size: 0.82rem;
 }
 .muted {
   color: var(--muted);
