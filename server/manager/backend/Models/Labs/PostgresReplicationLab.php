@@ -30,7 +30,7 @@ final class PostgresReplicationLab extends BaseLab
             'id' => self::ID,
             'version' => 1,
             'difficulty' => 'easy',
-            'ram_mb' => 600,
+            'ram_mb' => 200,
             'containers' => 3,
             'nodes' => $nodes,
             'links' => [

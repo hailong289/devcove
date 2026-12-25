@@ -77,12 +77,15 @@ $calls = [];
 $replies = ['SHOW REPLICA STATUS' => ['stdout' => "Replica_IO_Running: Yes\nReplica_SQL_Running: Yes\nSeconds_Behind_Source: 0\n", 'stderr' => '', 'exit_code' => 0]];
 assert_true($lab->setup($fakeExec) === true, 'mysql lab: setup reports wired when replicas run');
 assert_true(!str_contains(implode("\n", array_column($calls, 1)), 'CHANGE REPLICATION SOURCE'), 'mysql lab: setup does not re-point running replicas');
+$statusCalls = array_filter(array_column($calls, 1), static fn ($c) => str_contains($c, 'SHOW REPLICA STATUS'));
+assert_true($statusCalls !== [] && !array_filter($statusCalls, static fn ($c) => str_contains($c, ' -N ')), 'mysql lab: replica status keeps column names (no -N with \\G)');
 $replies = [];
 
 $down = $lab->runAction('write_row', [], static fn () => ['stdout' => '', 'stderr' => "ERROR 2002 (HY000): Can't connect to local MySQL server", 'exit_code' => 1]);
 assert_true($down === ['ok' => false, 'key' => 'labs.result.node_down', 'params' => ['node' => 'primary']], 'mysql lab: write to stopped primary = node_down');
 
-$rej = $lab->runAction('write_replica', [], static fn () => ['stdout' => '', 'stderr' => 'ERROR 1290 (HY000): The MySQL server is running with the --super-read-only option', 'exit_code' => 1]);
+$rej = $lab->runAction('write_replica', [], static fn () => ['stdout' => '', 'stderr' => "mysql: [Warning] Using a password on the command line interface can be insecure.\nERROR 1290 (HY000): The MySQL server is running with the --super-read-only option", 'exit_code' => 1]);
+assert_true(!str_contains($rej['params']['error'], 'Warning') && str_starts_with($rej['params']['error'], 'ERROR 1290'), 'mysql lab: password warning stripped from error text');
 assert_true($rej['ok'] === true && $rej['key'] === 'labs.mysql.result.replica_rejected', 'mysql lab: replica rejects writes (expected outcome = ok)');
 
 $replies = ['LAST_INSERT_ID' => ['stdout' => "42\n", 'stderr' => '', 'exit_code' => 0], 'WHERE id=42' => ['stdout' => "1\n", 'stderr' => '', 'exit_code' => 0]];

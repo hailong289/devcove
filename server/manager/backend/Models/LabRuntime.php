@@ -361,7 +361,19 @@ final class LabRuntime
             case 'start':
                 return in_array(DockerExec::startNamedContainer($args[0]), [204, 304], true);
             case 'stop':
-                return DockerExec::stopNamedContainer($args[0]);
+                if (DockerExec::stopNamedContainer($args[0])) {
+                    return true;
+                }
+                // Databases can take longer than the stop request's HTTP timeout; wait for the real state.
+                for ($i = 0; $i < 30; $i++) {
+                    usleep(500_000);
+                    DockerLiveState::resetCache();
+                    if (DockerLiveState::stateFor($args[0]) === 'stopped') {
+                        return true;
+                    }
+                }
+
+                return false;
             case 'remove_container':
                 return DockerExec::removeNamedContainer($args[0]);
             case 'remove_volume':

@@ -31,7 +31,7 @@ final class MongoShardingLab extends BaseLab
             'id' => self::ID,
             'version' => 1,
             'difficulty' => 'medium',
-            'ram_mb' => 2500,
+            'ram_mb' => 500,
             'containers' => 4,
             'nodes' => $nodes,
             'links' => [

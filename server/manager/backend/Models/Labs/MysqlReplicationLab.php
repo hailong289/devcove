@@ -30,7 +30,7 @@ final class MysqlReplicationLab extends BaseLab
             'id' => self::ID,
             'version' => 1,
             'difficulty' => 'easy',
-            'ram_mb' => 1200,
+            'ram_mb' => 1300,
             'containers' => 3,
             'nodes' => $nodes,
             'links' => [
@@ -211,7 +211,8 @@ final class MysqlReplicationLab extends BaseLab
     /** @return array{io: bool, sql: bool, behind: ?int} */
     private function replicaStatus(callable $exec, string $node): array
     {
-        $res = $this->sql($exec, $node, 'SHOW REPLICA STATUS\G');
+        // \G output needs column names, so no -N here.
+        $res = $exec($this->container($node), ['mysql', '-uroot', '-proot', '-e', 'SHOW REPLICA STATUS\G']);
 
         return self::parseReplicaStatus($res['exit_code'] === 0 ? $res['stdout'] : '');
     }
@@ -252,6 +253,10 @@ final class MysqlReplicationLab extends BaseLab
     /** @return array{stdout: string, stderr: string, exit_code: int} */
     private function sql(callable $exec, string $node, string $sql): array
     {
-        return $exec($this->container($node), ['mysql', '-uroot', '-proot', '-N', '-e', $sql]);
+        $res = $exec($this->container($node), ['mysql', '-uroot', '-proot', '-N', '-e', $sql]);
+        // The CLI always warns about -p on stderr; keep only the real error for the UI.
+        $res['stderr'] = trim((string) preg_replace('/^mysql: \[Warning\].*\R?/m', '', $res['stderr']));
+
+        return $res;
     }
 }
