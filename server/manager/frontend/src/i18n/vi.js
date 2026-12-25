@@ -2436,6 +2436,7 @@ export const vi = {
   'labs.action.insert_users': 'Chèn user qua Router',
   'labs.action.find_user': 'Tìm một user',
   'labs.action.query_both': 'Chạy thử truy vấn',
+  'labs.delete_failed': 'Không xoá được {node} — Docker từ chối. Lab vẫn được giữ lại, hãy thử xoá lại.',
   'labs.not_found': 'Không tìm thấy lab.',
   'labs.other_lab_active': 'Đang có lab khác được dựng. Xoá lab đó trước.',
   'labs.busy': 'Devcove đang bận việc khác, thử lại sau ít phút.',

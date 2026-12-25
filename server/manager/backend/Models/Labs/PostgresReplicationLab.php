@@ -209,7 +209,7 @@ final class PostgresReplicationLab extends BaseLab
     /** @return array{ok: bool, key: string, params: array<string, mixed>} */
     private function failure(array $res, string $node): array
     {
-        if (preg_match('/could not connect|Connection refused|starting up|shutting down|No such file or directory/', $res['stderr'])) {
+        if (preg_match('/could not connect|Connection refused|starting up|shutting down|No such file or directory|container not running/', $res['stderr'])) {
             return $this->result(false, 'labs.result.node_down', ['node' => $node]);
         }
 

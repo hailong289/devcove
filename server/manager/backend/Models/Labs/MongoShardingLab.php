@@ -198,7 +198,7 @@ final class MongoShardingLab extends BaseLab
     /** @return array{ok: bool, key: string, params: array<string, mixed>} */
     private function failure(array $res, string $node): array
     {
-        if (preg_match('/MongoNetworkError|MongoServerSelectionError|ECONNREFUSED|ENOTFOUND/', $res['stderr'] . $res['stdout'])) {
+        if (preg_match('/MongoNetworkError|MongoServerSelectionError|ECONNREFUSED|ENOTFOUND|container not running/', $res['stderr'] . $res['stdout'])) {
             return $this->result(false, 'labs.result.node_down', ['node' => $node]);
         }
 

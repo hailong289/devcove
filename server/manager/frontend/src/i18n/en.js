@@ -2436,6 +2436,7 @@ export const en = {
   'labs.action.insert_users': 'Insert users via Router',
   'labs.action.find_user': 'Find a user',
   'labs.action.query_both': 'Run test queries',
+  'labs.delete_failed': 'Could not remove {node} — Docker refused. The lab was kept, try deleting again.',
   'labs.not_found': 'Lab not found.',
   'labs.other_lab_active': 'Another lab is built. Delete it first.',
   'labs.busy': 'Devcove is busy with another task, try again in a moment.',

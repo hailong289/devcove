@@ -88,15 +88,26 @@ final class LabRuntime
         }
 
         $topology = null;
-        if ($status === 'running' && !$state['setup_done'] && $driver->setup($this->exec)) {
-            $state['setup_done'] = true;
-            $this->saveState($state);
-        }
-        // Stopped/partial clusters still report per-node state so the diagram shows which node is down.
-        if (in_array($status, ['running', 'partial', 'stopped'], true)) {
-            $topology = $driver->topology($this->exec, $live);
-            if ($state['setup_done']) {
-                $state = $this->advance($driver, $state, (string) ($state['last_action'] ?? ''), (array) ($state['last_result'] ?? []), $topology);
+        // Polls only write state while holding the action lock, so they never overwrite a step an action just saved.
+        $lock = $this->acquireLock(['lab' => $id, 'action' => 'poll']);
+        try {
+            if ($lock !== null) {
+                $state = $this->state();
+            }
+            if ($lock !== null && $status === 'running' && !$state['setup_done'] && $driver->setup($this->exec)) {
+                $state['setup_done'] = true;
+                $this->saveState($state);
+            }
+            // Stopped/partial clusters still report per-node state so the diagram shows which node is down.
+            if (in_array($status, ['running', 'partial', 'stopped'], true)) {
+                $topology = $driver->topology($this->exec, $live);
+                if ($lock !== null && $state['setup_done']) {
+                    $state = $this->advance($driver, $state, (string) ($state['last_action'] ?? ''), (array) ($state['last_result'] ?? []), $topology);
+                }
+            }
+        } finally {
+            if ($lock !== null) {
+                JobLock::release($lock);
             }
         }
 
@@ -152,8 +163,8 @@ final class LabRuntime
     public function action(string $id, string $action, array $params): array
     {
         $driver = $this->activeDriver($id);
-        $lock = JobLock::path($this->basePath, 'lab-action.json');
-        if (!JobLock::exclusiveCreate($lock, ['lab' => $id, 'action' => $action])) {
+        $lock = $this->acquireLock(['lab' => $id, 'action' => $action]);
+        if ($lock === null) {
             throw new HttpException('labs.busy', 409);
         }
 
@@ -197,8 +208,10 @@ final class LabRuntime
             throw new HttpException('labs.busy', 409);
         }
         foreach ($driver->definition()['nodes'] as $node) {
-            ($this->docker)('remove_container', [$node['container']]);
-            ($this->docker)('remove_volume', [$node['container'] . '-data']);
+            // Keep state and compose file when Docker refuses, so the user can retry instead of orphaning containers.
+            if (!($this->docker)('remove_container', [$node['container']]) || !($this->docker)('remove_volume', [$node['container'] . '-data'])) {
+                throw new HttpException('labs.delete_failed', 502, [], ['node' => $node['key']]);
+            }
         }
         (new ComposeInclude($this->projectPath))->removeIncluded($file);
         @unlink($this->projectPath . '/compose/' . $file);
@@ -221,7 +234,7 @@ final class LabRuntime
             $state['step'] = $step + 1;
             unset($state['last_action'], $state['last_result']);
             $this->saveState($state);
-        } elseif ($action !== '' && ($result['ok'] ?? false)) {
+        } elseif ($action !== '' && ($result['ok'] ?? false) && (($state['last_action'] ?? null) !== $action || ($state['last_result'] ?? null) !== $result)) {
             $state['last_action'] = $action;
             $state['last_result'] = $result;
             $this->saveState($state);
@@ -275,6 +288,30 @@ final class LabRuntime
         }
     }
 
+    /** Action/poll lock; a lock older than 120s belongs to a killed request and is reclaimed. */
+    private function acquireLock(array $payload): ?string
+    {
+        $path = JobLock::path($this->basePath, 'lab-action.json');
+        $payload['started_at'] = gmdate('Y-m-d\\TH:i:s\\Z');
+        if (JobLock::exclusiveCreate($path, $payload)) {
+            return $path;
+        }
+        $held = JobLock::read($path);
+        if ($held !== null && JobLock::ageSeconds($held) > 120) {
+            JobLock::release($path);
+
+            return JobLock::exclusiveCreate($path, $payload) ? $path : null;
+        }
+
+        return null;
+    }
+
+    /** compose/lab-<id>.yml for a known lab (user files that merely start with lab- are not ours). */
+    public static function isLabComposeFile(string $name): bool
+    {
+        return (bool) preg_match('/^lab-(.+)\\.ya?ml$/i', basename($name), $m) && isset(self::drivers()[strtolower($m[1])]);
+    }
+
     private function driver(string $id): LabDriver
     {
         return self::drivers()[$id] ?? throw new HttpException('labs.not_found', 404);
@@ -325,8 +362,9 @@ final class LabRuntime
     private static function dockerExec(string $container, array $cmd): array
     {
         $id = DockerExec::containerIdByName($container);
-        if ($id === null) {
-            return ['stdout' => '', 'stderr' => 'container not found', 'exit_code' => 127];
+        // Docker answers exec on a stopped container with 409, which DockerExec turns into a 502.
+        if ($id === null || DockerLiveState::stateFor($container) !== 'running') {
+            return ['stdout' => '', 'stderr' => 'container not running', 'exit_code' => 125];
         }
         $res = DockerExec::run($id, $cmd, '', 30);
 

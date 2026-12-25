@@ -285,7 +285,7 @@ try {
 } catch (HttpException $e) {
     assert_true($e->errorKey() === 'labs.invalid_node', 'labs: action node validated before docker');
 }
-JobLock::exclusiveCreate(JobLock::path($tmp . '/runtime', 'lab-action.json'), ['x' => 1]);
+JobLock::exclusiveCreate(JobLock::path($tmp . '/runtime', 'lab-action.json'), ['started_at' => gmdate('Y-m-d\TH:i:s\Z')]);
 try {
     $rt->action('mysql-replication', 'write_row', []);
     assert_true(false, 'labs: action lock');
@@ -330,6 +330,58 @@ try {
 }
 
 $ic = new InfraCompose($tmp . '/project');
-assert_true($ic->isHiddenInServicesList('lab-mysql-replication.yml') && $ic->isProtectedFile('lab-x.yml') && !$ic->isHiddenInServicesList('label.yml'), 'labs: lab files hidden and protected in Services');
+assert_true($ic->isHiddenInServicesList('lab-mysql-replication.yml') && $ic->isProtectedFile('lab-mongo-sharding.yml') && !$ic->isHiddenInServicesList('label.yml') && !$ic->isHiddenInServicesList('lab-mine.yml') && !$ic->isProtectedFile('lab-mine.yml'), 'labs: lab files hidden and protected in Services');
+
+
+// --- Final review fixes ---
+$notRunning = static fn () => ['stdout' => '', 'stderr' => 'container not running', 'exit_code' => 125];
+assert_true($lab->runAction('write_rows', ['count' => 5], $notRunning)['key'] === 'labs.result.node_down', 'fix: mysql exec on stopped container = node_down');
+assert_true($pg->runAction('write_rows', ['count' => 5], $notRunning)['key'] === 'labs.result.node_down', 'fix: pg exec on stopped container = node_down');
+assert_true($mongo->runAction('insert_users', ['count' => 5], $notRunning)['key'] === 'labs.result.node_down', 'fix: mongo exec on stopped container = node_down');
+
+$live = ['lab-mysql-replication-primary' => 'running', 'lab-mysql-replication-replica1' => 'running', 'lab-mysql-replication-replica2' => 'running'];
+$replies = ['SHOW REPLICA STATUS' => ['stdout' => "Replica_IO_Running: Yes\nReplica_SQL_Running: Yes\nSeconds_Behind_Source: 0\n", 'stderr' => '', 'exit_code' => 0]];
+$rt->build('mysql-replication');
+$statePath = $tmp . '/runtime/status/labs.json';
+file_put_contents($statePath, json_encode(['lab' => 'mysql-replication', 'version' => 1, 'step' => 3, 'setup_done' => true, 'last_action' => 'start_node', 'last_result' => ['ok' => true, 'key' => 'labs.result.node_started', 'params' => ['node' => 'primary']]]));
+$lockPath = JobLock::path($tmp . '/runtime', 'lab-action.json');
+JobLock::exclusiveCreate($lockPath, ['started_at' => gmdate('Y-m-d\TH:i:s\Z')]);
+$before = file_get_contents($statePath);
+$polled = $rt->show('mysql-replication');
+assert_true(file_get_contents($statePath) === $before && $polled['step'] === 3, 'fix: show() does not write state while an action holds the lock');
+JobLock::release($lockPath);
+
+file_put_contents($statePath, json_encode(['lab' => 'mysql-replication', 'version' => 1, 'step' => 1, 'setup_done' => true]));
+JobLock::exclusiveCreate($lockPath, ['started_at' => gmdate('Y-m-d\TH:i:s\Z', time() - 600)]);
+$r = $rt->action('mysql-replication', 'stop_node', ['node' => 'replica2']);
+assert_true($r['result']['key'] === 'labs.result.node_stopped' && !is_file($lockPath), 'fix: stale action lock (>120s) is reclaimed');
+JobLock::exclusiveCreate($lockPath, ['started_at' => gmdate('Y-m-d\TH:i:s\Z')]);
+try {
+    $rt->action('mysql-replication', 'write_row', []);
+    assert_true(false, 'fix: fresh lock still busy');
+} catch (HttpException $e) {
+    assert_true($e->errorKey() === 'labs.busy', 'fix: fresh lock still busy');
+}
+JobLock::release($lockPath);
+
+$mtimeBefore = filemtime($statePath);
+clearstatcache();
+$stateBefore = file_get_contents($statePath);
+$rt->show('mysql-replication');
+$rt->show('mysql-replication');
+assert_true(file_get_contents($statePath) === $stateBefore, 'fix: idle polling does not rewrite unchanged state');
+
+$failRemove = static function (string $op, array $a) use ($docker) {
+    return $op === 'remove_container' ? false : $docker($op, $a);
+};
+$rtFail = new LabRuntime($tmp . '/runtime', $tmp . '/project', $fakeExec, $failRemove);
+try {
+    $rtFail->delete('mysql-replication');
+    assert_true(false, 'fix: delete aborts on removal failure');
+} catch (HttpException $e) {
+    assert_true($e->errorKey() === 'labs.delete_failed' && $rt->list()['active'] === 'mysql-replication' && is_file($tmp . '/project/compose/lab-mysql-replication.yml'), 'fix: failed removal keeps state and compose file');
+}
+$rt->delete('mysql-replication');
+$replies = [];
 
 echo "All checks passed\n";

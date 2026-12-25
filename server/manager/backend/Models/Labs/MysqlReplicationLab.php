@@ -243,7 +243,7 @@ final class MysqlReplicationLab extends BaseLab
     /** @return array{ok: bool, key: string, params: array<string, mixed>} */
     private function failure(array $res, string $node): array
     {
-        if (preg_match("/\b(2002|2003|2013)\b|Can't connect|Lost connection/", $res['stderr'])) {
+        if (preg_match("/\b(2002|2003|2013)\b|Can't connect|Lost connection|container not running/", $res['stderr'])) {
             return $this->result(false, 'labs.result.node_down', ['node' => $node]);
         }
 

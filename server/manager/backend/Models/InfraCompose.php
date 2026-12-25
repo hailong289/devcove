@@ -65,7 +65,7 @@ final class InfraCompose
         }
         $lower = strtolower($name);
 
-        return (bool) preg_match('/^(php-[0-9]|supervisor|lab-).*\.(yml|yaml)$/', $lower);
+        return (bool) preg_match('/^(php-[0-9]|supervisor).*\.(yml|yaml)$/', $lower) || LabRuntime::isLabComposeFile($lower);
     }
 
     /** Map mysql.yml → mysql when it is a managed infra service. */
@@ -249,7 +249,7 @@ YAML;
     {
         $lower = strtolower(basename($name));
 
-        return (bool) preg_match('/^(php-|lab-).*\.(yml|yaml)$/', $lower);
+        return (bool) preg_match('/^php-.*\.(yml|yaml)$/', $lower) || LabRuntime::isLabComposeFile($lower);
     }
 
     /**
