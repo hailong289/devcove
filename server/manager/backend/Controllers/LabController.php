@@ -20,9 +20,14 @@ final class LabController extends Controller
         return Response::json((new LabRuntime())->show((string) ($params['id'] ?? '')));
     }
 
+    public function infra(Request $request, array $params = []): Response
+    {
+        return Response::json((new LabRuntime())->infra((string) ($params['id'] ?? '')));
+    }
+
     public function build(Request $request, array $params = []): Response
     {
-        return Response::json(['request_id' => (new LabRuntime())->build((string) ($params['id'] ?? ''))]);
+        return Response::json(['request_id' => (new LabRuntime())->build((string) ($params['id'] ?? ''), (array) $request->input('options', []))]);
     }
 
     public function start(Request $request, array $params = []): Response

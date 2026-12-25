@@ -223,6 +223,8 @@ $docker = static function (string $op, array $a) use (&$dockerLog, &$ports, &$li
         'live_states' => $live,
         'compose_busy' => $busy,
         'request_compose' => 'req123',
+        'image_size' => 690_000_000,
+        'container_mem' => ['lab-mysql-replication-primary' => 52_428_800],
         default => true,
     };
 };
@@ -318,6 +320,8 @@ $rt->delete('mysql-replication');
 $log = implode("\n", $dockerLog);
 assert_true(substr_count($log, 'remove_container:lab-mysql-replication-') === 3 && substr_count($log, 'remove_volume:lab-mysql-replication-') === 3, 'labs: delete removes only prefixed containers and volumes');
 assert_true(!str_contains($log, 'mysql_container') && !str_contains($log, ':mysql-data'), 'labs: delete never touches core');
+assert_true(str_contains($log, 'forget_stats:lab-mysql-replication-primary,lab-mysql-replication-replica1,lab-mysql-replication-replica2'), 'labs: delete drops the dashboard history of its containers');
+assert_true(substr_count($log, 'remove_image:public.ecr.aws/docker/library/mysql:8.0') === 1 && strpos($log, 'remove_image:') > strrpos($log, 'remove_container:'), 'labs: delete removes the lab image once, after its containers');
 assert_true(!is_file($tmp . '/project/compose/lab-mysql-replication.yml') && !(new ComposeInclude($tmp . '/project'))->isIncluded('lab-mysql-replication.yml') && $rt->list()['active'] === null, 'labs: delete clears file, include and state');
 $dockerLog = [];
 $rt->delete('mysql-replication');
@@ -383,5 +387,117 @@ try {
 }
 $rt->delete('mysql-replication');
 $replies = [];
+
+// --- Replica count option ---
+$one = new MysqlReplicationLab(1);
+$d1 = $one->definition();
+assert_true(array_column($d1['nodes'], 'host_port') === [33101, 33102] && $d1['containers'] === 2 && count($d1['links']) === 1, 'replicas: mysql with 1 replica has 2 nodes');
+assert_true($d1['options']['replicas'] === ['min' => 1, 'max' => 3, 'value' => 1] && $d1['ram_mb'] < $def['ram_mb'], 'replicas: definition exposes option and smaller RAM');
+assert_true(count(ComposeFileParser::services($one->composeYaml())) === 2, 'replicas: mysql 1 replica renders 2 services');
+assert_true($def['options']['replicas']['value'] === 2, 'replicas: default is 2');
+$pg3 = new PostgresReplicationLab(3);
+assert_true(array_column($pg3->definition()['nodes'], 'host_port') === [33301, 33302, 33303, 33304], 'replicas: postgres with 3 replicas uses next port');
+assert_true(count(ComposeFileParser::services($pg3->composeYaml())) === 4, 'replicas: postgres 3 replicas renders 4 services');
+$calls = [];
+$replies = ['LAST_INSERT_ID' => ['stdout' => "7\n", 'stderr' => '', 'exit_code' => 0], 'WHERE id=' => ['stdout' => "1\n", 'stderr' => '', 'exit_code' => 0]];
+$res = (new MysqlReplicationLab(3))->runAction('write_row', [], $fakeExec);
+assert_true(array_keys($res['params']['lag_ms']) === ['replica1', 'replica2', 'replica3'], 'replicas: lag measured on every replica');
+$calls = [];
+(new MysqlReplicationLab(3))->setup($fakeExec);
+assert_true(in_array('lab-mysql-replication-replica3', array_column($calls, 0), true), 'replicas: setup wires replica3');
+foreach ([0, 4, 'x'] as $bad) {
+    try {
+        $rt->build('mysql-replication', ['replicas' => $bad]);
+        assert_true(false, 'replicas: invalid count');
+    } catch (HttpException $e) {
+        assert_true($e->errorKey() === 'labs.invalid_option' && $e->status() === 422 && $rt->list()['active'] === null, 'replicas: refuses count ' . var_export($bad, true));
+    }
+}
+$replies = [];
+$dockerLog = [];
+$rt->build('postgres-replication', ['replicas' => 3]);
+assert_true(str_contains((string) file_get_contents($tmp . '/project/compose/lab-postgres-replication.yml'), 'lab-postgres-replication-replica3'), 'replicas: build writes chosen count');
+assert_true(count($rt->list()['labs'][1]['nodes']) === 4 && count($rt->show('postgres-replication')['definition']['nodes']) === 4, 'replicas: list/show use stored count');
+try {
+    $rt->build('postgres-replication', ['replicas' => 1]);
+    assert_true(false, 'replicas: rebuild with other count');
+} catch (HttpException $e) {
+    assert_true($e->errorKey() === 'labs.options_locked', 'replicas: changing count needs delete first');
+}
+$rt->delete('postgres-replication');
+assert_true(in_array('remove_container:lab-postgres-replication-replica3', $dockerLog, true), 'replicas: delete removes every chosen replica');
+file_put_contents($tmp . '/runtime/status/labs.json', json_encode(['lab' => 'mysql-replication', 'version' => 1, 'step' => 0, 'setup_done' => false]));
+assert_true(count($rt->show('mysql-replication')['definition']['nodes']) === 3, 'replicas: legacy state without options keeps 2 replicas');
+unlink($tmp . '/runtime/status/labs.json');
+
+// --- Version option ---
+assert_true($def['options']['version'] === ['choices' => ['8.0', '8.4'], 'value' => '8.0'], 'version: mysql offers 8.0/8.4, default 8.0');
+assert_true(str_contains((new MysqlReplicationLab(2, '8.4'))->composeYaml(), 'image: public.ecr.aws/docker/library/mysql:8.4') && (new MysqlReplicationLab(2, '8.4'))->definition()['options']['version']['value'] === '8.4', 'version: mysql 8.4 image');
+assert_true((new PostgresReplicationLab())->definition()['options']['version'] === ['choices' => ['15', '16', '17'], 'value' => '16'], 'version: postgres offers 15/16/17, default 16');
+assert_true(substr_count((new PostgresReplicationLab(1, '17'))->composeYaml(), 'image: public.ecr.aws/docker/library/postgres:17') === 2, 'version: postgres 17 on every node');
+foreach (['5.7', '', 'latest', 16] as $bad) {
+    try {
+        $rt->build('postgres-replication', ['version' => $bad]);
+        assert_true(false, 'version: invalid');
+    } catch (HttpException $e) {
+        assert_true($e->errorKey() === 'labs.invalid_version' && $e->status() === 422 && $rt->list()['active'] === null, 'version: refuses ' . var_export($bad, true));
+    }
+}
+$rt->build('mysql-replication', ['replicas' => 1, 'version' => '8.4']);
+assert_true(str_contains((string) file_get_contents($tmp . '/project/compose/lab-mysql-replication.yml'), 'mysql:8.4') && $rt->show('mysql-replication')['definition']['options']['version']['value'] === '8.4', 'version: build stores chosen version');
+assert_true($rt->build('mysql-replication') === 'req123', 'version: rebuild without options keeps stored version');
+try {
+    $rt->build('mysql-replication', ['replicas' => 1, 'version' => '8.0']);
+    assert_true(false, 'version: change while active');
+} catch (HttpException $e) {
+    assert_true($e->errorKey() === 'labs.options_locked', 'version: changing version needs delete first');
+}
+$rt->delete('mysql-replication');
+file_put_contents($tmp . '/runtime/status/labs.json', json_encode(['lab' => 'postgres-replication', 'version' => 1, 'options' => ['replicas' => 2], 'step' => 0, 'setup_done' => false]));
+assert_true($rt->show('postgres-replication')['definition']['options']['version']['value'] === '16', 'version: legacy state keeps postgres 16');
+unlink($tmp . '/runtime/status/labs.json');
+
+$calls = [];
+$replies = ['pg_last_wal_replay_lsn' => ['stdout' => "0\n", 'stderr' => '', 'exit_code' => 0]];
+$pgIdle = (new PostgresReplicationLab(1))->topology($fakeExec, ['lab-postgres-replication-primary' => 'running', 'lab-postgres-replication-replica1' => 'running']);
+assert_true($pgIdle['nodes'][1]['metrics']['behind'] === 0, 'pg lab: lag query treats a caught-up replica as 0s behind, not time since last write');
+$replies = [];
+
+// --- Infra + server recipe ---
+$recipes = [
+    'mysql' => (new MysqlReplicationLab(2, '8.4'))->recipe(),
+    'postgres' => (new PostgresReplicationLab(1, '17'))->recipe(),
+    'mongo' => (new MongoShardingLab())->recipe(),
+];
+foreach ($recipes as $family => $recipe) {
+    $shapeOk = $recipe !== [];
+    foreach ($recipe as $item) {
+        $shapeOk = $shapeOk && is_string($item['key']) && is_string($item['node']) && $item['blocks'] !== [];
+        foreach ($item['blocks'] as $block) {
+            $shapeOk = $shapeOk && in_array($block['lang'], ['ini', 'sql', 'bash', 'js', 'yaml'], true) && trim($block['code']) !== '';
+        }
+    }
+    $code = json_encode($recipe);
+    assert_true($shapeOk, "recipe: $family steps have key, node and code blocks");
+    assert_true(!str_contains($code, 'lab-' . $family) && !str_contains($code, "BY 'lab'") && !str_contains($code, "PASSWORD 'lab'"), "recipe: $family uses placeholders, not lab containers or lab passwords");
+}
+$mysqlCode = json_encode($recipes['mysql'], JSON_UNESCAPED_SLASHES);
+assert_true(str_contains($mysqlCode, 'gtid-mode = ON') && str_contains($mysqlCode, "SOURCE_HOST='<PRIMARY_IP>'") && str_contains($mysqlCode, 'server-id = 3'), 'recipe: mysql uses the lab server flags, primary placeholder and one server-id per replica');
+$pgCode = json_encode($recipes['postgres'], JSON_UNESCAPED_SLASHES);
+assert_true(str_contains($pgCode, '/etc/postgresql/17/main/postgresql.conf') && str_contains($pgCode, 'wal_level = replica') && str_contains($pgCode, 'pg_basebackup -h <PRIMARY_IP>'), 'recipe: postgres paths follow the chosen version');
+assert_true(str_contains(json_encode($recipes['mongo'], JSON_UNESCAPED_SLASHES), "sh.shardCollection('lab.users'"), 'recipe: mongo shards lab.users like the lab');
+
+$infra = $rt->infra('mysql-replication');
+assert_true($infra['compose'] === (new MysqlReplicationLab())->composeYaml() && $infra['containers'][0]['state'] === 'missing' && $infra['recipe'] === (new MysqlReplicationLab())->recipe(), 'infra: not built shows the would-be compose and recipe');
+$rt->build('mysql-replication', ['replicas' => 1]);
+$live = ['lab-mysql-replication-primary' => 'running', 'lab-mysql-replication-replica1' => 'stopped'];
+$infra = $rt->infra('mysql-replication');
+$primaryRow = $infra['containers'][0];
+assert_true($infra['compose'] === file_get_contents($tmp . '/project/compose/lab-mysql-replication.yml') && count($infra['containers']) === 2, 'infra: built shows the compose file on disk');
+assert_true($primaryRow['container'] === 'lab-mysql-replication-primary' && $primaryRow['state'] === 'running' && $primaryRow['host_port'] === 33101 && $primaryRow['volume'] === 'lab-mysql-replication-primary-data' && $primaryRow['mem_bytes'] === 52_428_800, 'infra: container row');
+assert_true($infra['containers'][1]['state'] === 'stopped' && $infra['containers'][1]['mem_bytes'] === null, 'infra: stopped container has no memory');
+assert_true($infra['image'] === ['ref' => 'public.ecr.aws/docker/library/mysql:8.0', 'size' => 690_000_000], 'infra: image size');
+$rt->delete('mysql-replication');
+$live = [];
 
 echo "All checks passed\n";

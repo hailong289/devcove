@@ -82,6 +82,14 @@ final class ContainerStats
         return $names;
     }
 
+    /** @param list<string> $names containers that were removed for good (e.g. a deleted lab) */
+    public function forget(array $names): void
+    {
+        $drop = array_flip($names);
+        AtomicFile::write($this->historyPath(), (string) json_encode(array_diff_key($this->readHistory(), $drop)));
+        AtomicFile::write($this->samplesPath(), (string) json_encode(array_diff_key(JsonFile::readObject($this->samplesPath()) ?? [], $drop)));
+    }
+
     /** @param array<string, array{cpu_percent: float|null, mem_bytes: int, mem_limit: int}> $result */
     public function record(array $result, int $now): void
     {

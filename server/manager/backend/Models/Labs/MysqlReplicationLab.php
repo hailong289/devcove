@@ -6,37 +6,38 @@ namespace Manager\Models\Labs;
 
 use Manager\Http\HttpException;
 
-final class MysqlReplicationLab extends BaseLab
+final class MysqlReplicationLab extends ReplicationLab
 {
     public const ID = 'mysql-replication';
 
-    private const IMAGE = 'public.ecr.aws/docker/library/mysql:8.0';
+    protected const DEFAULT_VERSION = '8.0';
 
-    private const NODES = ['primary' => 33101, 'replica1' => 33102, 'replica2' => 33103];
+    protected const VERSIONS = ['8.0', '8.4'];
+
+    /** Binary log + GTID settings every node runs with; the server recipe prints the same ones as my.cnf lines. */
+    private const SERVER_FLAGS = ['log-bin' => 'mysql-bin', 'gtid-mode' => 'ON', 'enforce-gtid-consistency' => 'ON'];
 
     protected function id(): string
     {
         return self::ID;
     }
 
+    protected function imageName(): string
+    {
+        return 'mysql';
+    }
+
+    protected function primaryPort(): int
+    {
+        return 33101;
+    }
+
     public function definition(): array
     {
-        $nodes = [];
-        foreach (self::NODES as $key => $port) {
-            $nodes[] = $this->nodeDef($key, $key === 'primary' ? 'primary' : 'replica', $port, 3306);
-        }
-
         return [
             'id' => self::ID,
             'version' => 1,
             'difficulty' => 'easy',
-            'ram_mb' => 1300,
-            'containers' => 3,
-            'nodes' => $nodes,
-            'links' => [
-                ['from' => 'primary', 'to' => 'replica1', 'kind' => 'replicates'],
-                ['from' => 'primary', 'to' => 'replica2', 'kind' => 'replicates'],
-            ],
             'steps' => [
                 ['key' => 'build', 'actions' => []],
                 ['key' => 'write_primary', 'actions' => ['write_row']],
@@ -44,28 +45,23 @@ final class MysqlReplicationLab extends BaseLab
                 ['key' => 'stop_primary', 'actions' => ['stop_node:primary', 'start_node:primary']],
             ],
             'free_actions' => ['write_rows', 'stop_node', 'start_node', 'pause_replication', 'resume_replication'],
-            'connections' => array_map(
-                static fn (string $key, int $port): array => ['node' => $key, 'uri' => "mysql://root:root@127.0.0.1:{$port}/lab"],
-                array_keys(self::NODES),
-                self::NODES,
-            ),
-        ];
+        ] + $this->replicationDefinition(3306, 100, 400, 'mysql://root:root@127.0.0.1:%d/lab');
     }
 
     public function composeYaml(): string
     {
         $services = [];
         $serverId = 1;
-        foreach (self::NODES as $key => $port) {
+        foreach ($this->ports() as $key => $port) {
             $services[] = [
                 'key' => $key,
-                'image' => self::IMAGE,
+                'image' => $this->image(),
                 'port' => $port,
                 'internal_port' => 3306,
                 'data_path' => '/var/lib/mysql',
                 'environment' => ['MYSQL_ROOT_PASSWORD' => 'root'],
                 // super_read_only is set by setup(): enabling it at boot breaks the image's init scripts.
-                'command' => ['--server-id=' . $serverId++, '--log-bin=mysql-bin', '--gtid-mode=ON', '--enforce-gtid-consistency=ON'],
+                'command' => ['--server-id=' . $serverId++, ...array_map(static fn (string $k, string $v): string => "--{$k}={$v}", array_keys(self::SERVER_FLAGS), self::SERVER_FLAGS)],
             ];
         }
 
@@ -74,8 +70,7 @@ final class MysqlReplicationLab extends BaseLab
 
     public function setup(callable $exec): bool
     {
-        $primary = $this->sql($exec, 'primary', "CREATE USER IF NOT EXISTS 'repl'@'%' IDENTIFIED BY 'lab'; "
-            . "GRANT REPLICATION SLAVE ON *.* TO 'repl'@'%'; "
+        $primary = $this->sql($exec, 'primary', self::replUserSql('%', 'lab') . ' '
             . 'CREATE DATABASE IF NOT EXISTS lab; '
             . 'CREATE TABLE IF NOT EXISTS lab.events (id BIGINT AUTO_INCREMENT PRIMARY KEY, note VARCHAR(64), created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP(3))');
         if ($primary['exit_code'] !== 0) {
@@ -83,13 +78,11 @@ final class MysqlReplicationLab extends BaseLab
         }
 
         $wired = true;
-        foreach (['replica1', 'replica2'] as $replica) {
+        foreach ($this->replicaKeys() as $replica) {
             $status = $this->replicaStatus($exec, $replica);
             if (!$status['io'] || !$status['sql']) {
                 // Short connect retry so replicas re-attach within seconds after the primary restarts.
-                $this->sql($exec, $replica, 'STOP REPLICA; '
-                    . "CHANGE REPLICATION SOURCE TO SOURCE_HOST='" . $this->container('primary') . "', SOURCE_USER='repl', SOURCE_PASSWORD='lab', "
-                    . 'SOURCE_AUTO_POSITION=1, GET_SOURCE_PUBLIC_KEY=1, SOURCE_CONNECT_RETRY=2; START REPLICA');
+                $this->sql($exec, $replica, 'STOP REPLICA; ' . self::changeSourceSql($this->container('primary'), 'lab', ', SOURCE_CONNECT_RETRY=2') . ' START REPLICA');
                 $status = $this->replicaStatus($exec, $replica);
             }
             $this->sql($exec, $replica, 'SET GLOBAL super_read_only=ON');
@@ -99,11 +92,46 @@ final class MysqlReplicationLab extends BaseLab
         return $wired;
     }
 
+    public function recipe(): array
+    {
+        $cnf = static fn (int $serverId, array $extra): string => "[mysqld]\nserver-id = {$serverId}\n"
+            . implode('', array_map(static fn (string $k, string $v): string => "{$k} = {$v}\n", array_keys($extra), $extra));
+        $restart = ['lang' => 'bash', 'code' => 'sudo systemctl restart mysql'];
+        $file = '/etc/mysql/mysql.conf.d/mysqld.cnf';
+        $replicaCnf = [];
+        foreach ($this->replicaKeys() as $i => $key) {
+            $replicaCnf[] = ['lang' => 'ini', 'file' => $file . '  (' . $key . ')', 'code' => $cnf($i + 2, self::SERVER_FLAGS + ['read_only' => 'ON', 'super_read_only' => 'ON'])];
+        }
+
+        return [
+            ['key' => 'config_primary', 'node' => 'primary', 'blocks' => [
+                ['lang' => 'ini', 'file' => $file, 'code' => $cnf(1, self::SERVER_FLAGS + ['bind-address' => '0.0.0.0'])],
+                $restart,
+            ]],
+            ['key' => 'repl_user', 'node' => 'primary', 'blocks' => [['lang' => 'sql', 'code' => self::replUserSql('<REPLICA_IP>', '<STRONG_PASSWORD>')]]],
+            ['key' => 'config_replica', 'node' => 'replica', 'blocks' => [...$replicaCnf, $restart]],
+            ['key' => 'copy_data', 'node' => 'replica', 'blocks' => [['lang' => 'bash', 'code' => "mysqldump -h <PRIMARY_IP> -u root -p --all-databases --single-transaction \\\n  --triggers --routines --events --set-gtid-purged=ON > primary.sql\nmysql -u root -p < primary.sql"]]],
+            ['key' => 'start_replica', 'node' => 'replica', 'blocks' => [['lang' => 'sql', 'code' => self::changeSourceSql('<PRIMARY_IP>', '<STRONG_PASSWORD>', ', SOURCE_SSL=1') . "\nSTART REPLICA;"]]],
+            ['key' => 'verify', 'node' => 'replica', 'blocks' => [['lang' => 'sql', 'code' => "SHOW REPLICA STATUS\\G\n-- Replica_IO_Running: Yes, Replica_SQL_Running: Yes"]]],
+        ];
+    }
+
+    private static function replUserSql(string $host, string $password): string
+    {
+        return "CREATE USER IF NOT EXISTS 'repl'@'{$host}' IDENTIFIED BY '{$password}';\nGRANT REPLICATION SLAVE ON *.* TO 'repl'@'{$host}';";
+    }
+
+    private static function changeSourceSql(string $host, string $password, string $extra = ''): string
+    {
+        return "CHANGE REPLICATION SOURCE TO SOURCE_HOST='{$host}', SOURCE_USER='repl', SOURCE_PASSWORD='{$password}', "
+            . "SOURCE_AUTO_POSITION=1, GET_SOURCE_PUBLIC_KEY=1{$extra};";
+    }
+
     public function topology(callable $exec, array $liveStates): array
     {
         $healthy = true;
         $nodes = [];
-        foreach (array_keys(self::NODES) as $key) {
+        foreach (array_keys($this->ports()) as $key) {
             $state = $liveStates[$this->container($key)] ?? null;
             $running = $state === 'running';
             $metrics = ['rows' => null];
@@ -221,7 +249,7 @@ final class MysqlReplicationLab extends BaseLab
     private function waitForRow(callable $exec, int $id): array
     {
         $start = hrtime(true);
-        $lag = ['replica1' => null, 'replica2' => null];
+        $lag = array_fill_keys($this->replicaKeys(), null);
         while (in_array(null, $lag, true) && (hrtime(true) - $start) < 5_000_000_000) {
             foreach ($lag as $replica => $ms) {
                 if ($ms !== null) {

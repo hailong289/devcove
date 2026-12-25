@@ -19,6 +19,17 @@ interface LabDriver
 
     public function composeYaml(): string;
 
+    /** The one image every node runs; deleting the lab removes it. */
+    public function image(): string;
+
+    /**
+     * The same cluster set up by hand on real servers, with <PLACEHOLDER> hosts and passwords.
+     * Titles and explanations live in i18n under labs.<family>.recipe.<key>.
+     *
+     * @return list<array{key: string, node: string, blocks: list<array{lang: string, file?: string, code: string}>}>
+     */
+    public function recipe(): array;
+
     /** True once the cluster is wired up (idempotent). */
     public function setup(callable $exec): bool;
 

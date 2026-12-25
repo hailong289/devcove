@@ -5,12 +5,18 @@ import Button from 'primevue/button'
 import InputNumber from 'primevue/inputnumber'
 import Message from 'primevue/message'
 import Select from 'primevue/select'
+import SelectButton from 'primevue/selectbutton'
+import Tab from 'primevue/tab'
+import TabList from 'primevue/tablist'
+import TabPanel from 'primevue/tabpanel'
+import TabPanels from 'primevue/tabpanels'
+import Tabs from 'primevue/tabs'
 import { useRoute, useRouter } from 'vue-router'
 import { apiGet, apiSend } from '../api'
 import LabDiagram from '../components/LabDiagram.vue'
 import { useManager } from '../composables/useManager'
 import { confirmDialog } from '../lib/confirm'
-import { labFamily, nodeActionEnabled, nodeLabel, parseStepAction, resultMessage } from '../lib/labs'
+import { appConnection, labFamily, nodeActionEnabled, nodeLabel, parseStepAction, resultMessage } from '../lib/labs'
 
 const NODE_ACTIONS = ['stop_node', 'start_node', 'pause_replication', 'resume_replication']
 const COUNT_ACTIONS = ['write_rows', 'insert_users']
@@ -30,7 +36,15 @@ const expanded = ref(new Set())
 const freeNode = ref('')
 const freeCount = ref(100)
 const freeUserId = ref(1)
+/** { replicas, version } picked before building */
+const choice = ref({})
+/** Step actions already run successfully in the current step */
+const doneActions = ref(new Set())
+const tab = ref(['infra', 'recipe'].includes(route.query.tab) ? route.query.tab : 'guide')
+/** GET /labs/:id/infra: containers, image, compose file, server recipe */
+const infra = ref(null)
 let timer = null
+let infraTimer = null
 
 const id = computed(() => String(route.params.id || ''))
 const family = computed(() => labFamily(id.value))
@@ -46,7 +60,12 @@ const nodes = computed(() => {
   return (def.value?.nodes || []).map((n) => ({ ...n, state: live[n.key]?.state || 'missing', metrics: live[n.key]?.metrics || {} }))
 })
 const nodeOptions = computed(() => nodes.value.map((n) => ({ label: nodeLabel(n.key), value: n.key })))
-const password = computed(() => (family.value === 'mongo' ? '' : 'root'))
+const replicaRange = computed(() => {
+  const opt = def.value?.options?.replicas
+  return opt ? Array.from({ length: opt.max - opt.min + 1 }, (_, i) => opt.min + i) : []
+})
+const connectWhere = ref('devcove')
+const connection = computed(() => appConnection(def.value, family.value, connectWhere.value))
 
 watch(nodeOptions, (options) => {
   if (!freeNode.value && options.length) freeNode.value = options[0].value
@@ -60,6 +79,22 @@ async function load() {
   }
   clearTimeout(timer)
   timer = setTimeout(load, 2000)
+}
+
+async function loadInfra() {
+  clearTimeout(infraTimer)
+  try {
+    infra.value = await apiGet(`/api/labs/${id.value}/infra`)
+  } catch (error) {
+    showToast('error', translateApiError(error))
+  }
+  // Memory comes from docker stats, so only the open Infra tab keeps refreshing it.
+  if (tab.value === 'infra') infraTimer = setTimeout(loadInfra, 5000)
+}
+
+function formatBytes(bytes) {
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`
+  return `${Math.round(bytes / 1024 ** 2)} MB`
 }
 
 function nodeState(key) {
@@ -93,11 +128,21 @@ async function run(action, params = {}) {
   }
 }
 
-function runStepAction(spec) {
+/** Index of the action to press next in the current multi-action step, -1 when all are done. */
+const nextAction = computed(() =>
+  (steps.value[step.value]?.actions || []).findIndex((spec) => {
+    const { action, params } = parseStepAction(spec)
+    // A stopped node counts as done so a page reload mid-step still points at the right button.
+    return !doneActions.value.has(spec) && !(action === 'stop_node' && nodeState(params.node) === 'stopped')
+  }),
+)
+
+async function runStepAction(spec) {
   const { action, params } = parseStepAction(spec)
   if (action === 'insert_users') params.count = 1000
   if (action === 'find_user') params.userId = freeUserId.value
-  return run(action, params)
+  await run(action, params)
+  if (lastResult.value?.ok) doneActions.value = new Set([...doneActions.value, spec])
 }
 
 function runFree(action) {
@@ -119,10 +164,10 @@ function toggle(index) {
   expanded.value = next
 }
 
-async function call(method, path, success) {
+async function call(method, path, success, body) {
   working.value = true
   try {
-    const data = await apiSend(method, path)
+    const data = await apiSend(method, path, body)
     if (success) showToast('success', success)
     return data
   } catch (error) {
@@ -133,8 +178,14 @@ async function call(method, path, success) {
   }
 }
 
+function picked(option) {
+  return choice.value[option] ?? def.value.options[option].value
+}
+
 async function build() {
-  if (await call('POST', `/api/labs/${id.value}/build`)) await load()
+  // Only a fresh build picks the count; a rebuild reuses what the lab was built with.
+  const body = lab.value.status === 'not_built' && def.value.options ? { options: { replicas: picked('replicas'), version: picked('version') } } : {}
+  if (await call('POST', `/api/labs/${id.value}/build`, undefined, body)) await load()
 }
 
 async function startCluster() {
@@ -169,14 +220,27 @@ async function copy(text) {
 
 watch(step, () => {
   lastResult.value = null
+  doneActions.value = new Set()
 })
 watch(id, () => {
   lab.value = null
   log.value = []
+  infra.value = null
   load()
+  if (tab.value !== 'guide') loadInfra()
+})
+watch(tab, (value) => {
+  clearTimeout(infraTimer)
+  if (value !== 'guide') loadInfra()
+})
+watch(() => lab.value?.status, () => {
+  if (tab.value !== 'guide') loadInfra()
 })
 onMounted(load)
-onUnmounted(() => clearTimeout(timer))
+onUnmounted(() => {
+  clearTimeout(timer)
+  clearTimeout(infraTimer)
+})
 </script>
 
 <template>
@@ -185,7 +249,10 @@ onUnmounted(() => clearTimeout(timer))
       <div class="panel-heading-row">
         <div>
           <RouterLink to="/labs" class="lab-back"><i class="pi pi-arrow-left" /> {{ t('labs.back') }}</RouterLink>
-          <h2>{{ t(`labs.${family}.title`) }}</h2>
+          <h2>
+            {{ t(`labs.${family}.title`) }}
+            <span v-if="built && def?.options" class="lab-version">v{{ def.options.version.value }}</span>
+          </h2>
         </div>
         <div class="panel-heading-actions">
           <Button v-if="built" :label="t('labs.delete')" severity="danger" outlined icon="pi pi-trash" :disabled="working" @click="remove" />
@@ -199,6 +266,28 @@ onUnmounted(() => clearTimeout(timer))
       <div v-if="lab.status === 'not_built'" class="lab-banner">
         <span class="lab-banner-icon"><i class="pi pi-play-circle" /></span>
         <p>{{ t('labs.not_built_hint') }}</p>
+        <template v-if="def.options">
+          <label class="lab-option">
+            {{ t('labs.version') }}
+            <SelectButton
+              :model-value="picked('version')"
+              :options="def.options.version.choices"
+              :allow-empty="false"
+              size="small"
+              @update:model-value="(v) => (choice = { ...choice, version: v })"
+            />
+          </label>
+          <label class="lab-option">
+            {{ t('labs.replicas') }}
+            <SelectButton
+              :model-value="picked('replicas')"
+              :options="replicaRange"
+              :allow-empty="false"
+              size="small"
+              @update:model-value="(n) => (choice = { ...choice, replicas: n })"
+            />
+          </label>
+        </template>
         <Button :label="t('labs.build')" icon="pi pi-play" :loading="working" @click="build" />
       </div>
       <Message v-else-if="lab.status === 'building'" severity="info" :closable="false">
@@ -218,6 +307,14 @@ onUnmounted(() => clearTimeout(timer))
         <i class="pi pi-spin pi-spinner" /> {{ t('labs.setting_up') }}
       </Message>
 
+      <Tabs v-model:value="tab" class="lab-tabs">
+        <TabList>
+          <Tab value="guide"><i class="pi pi-list-check" /> {{ t('labs.tab.guide') }}</Tab>
+          <Tab value="infra"><i class="pi pi-box" /> {{ t('labs.tab.infra') }}</Tab>
+          <Tab value="recipe"><i class="pi pi-server" /> {{ t('labs.tab.recipe') }}</Tab>
+        </TabList>
+        <TabPanels>
+          <TabPanel value="guide">
       <div v-if="built" class="lab-columns">
         <div class="lab-guide">
           <ol v-if="!freeMode" class="lab-steps">
@@ -236,19 +333,28 @@ onUnmounted(() => clearTimeout(timer))
                   <i v-if="index < step" :class="['pi', expanded.has(index) ? 'pi-chevron-up' : 'pi-chevron-down']" />
                 </button>
                 <div v-if="index === step || expanded.has(index)" class="lab-step-body">
-                  <p>{{ t(`labs.${family}.step.${s.key}.body`) }}</p>
-                  <div v-if="s.actions.length" class="lab-step-actions">
-                    <Button
-                      v-for="spec in s.actions"
+                  <p>{{ t(`labs.${family}.step.${s.key}.body`, { n: def.options?.replicas?.value }) }}</p>
+                  <ol v-if="s.actions.length" :class="['lab-step-actions', { 'is-sequence': s.actions.length > 1 }]">
+                    <li
+                      v-for="(spec, i) in s.actions"
                       :key="spec"
-                      :label="actionLabel(parseStepAction(spec).action, parseStepAction(spec).params.node)"
-                      size="small"
-                      :severity="index === step ? undefined : 'secondary'"
-                      :loading="pending === parseStepAction(spec).action + (parseStepAction(spec).params.node || '')"
-                      :disabled="stepButtonDisabled(spec)"
-                      @click="runStepAction(spec)"
-                    />
-                  </div>
+                      :class="{ 'is-next': index === step && i === nextAction, 'is-done': index === step && nextAction !== -1 && i < nextAction }"
+                    >
+                      <span v-if="s.actions.length > 1" class="lab-substep-mark" aria-hidden="true">
+                        <i v-if="index === step && nextAction !== -1 && i < nextAction" class="pi pi-check" />
+                        <template v-else>{{ i + 1 }}</template>
+                      </span>
+                      <Button
+                        :label="actionLabel(parseStepAction(spec).action, parseStepAction(spec).params.node)"
+                        size="small"
+                        :severity="index === step && (s.actions.length === 1 || i === nextAction) ? undefined : 'secondary'"
+                        :loading="pending === parseStepAction(spec).action + (parseStepAction(spec).params.node || '')"
+                        :disabled="stepButtonDisabled(spec)"
+                        @click="runStepAction(spec)"
+                      />
+                      <p v-if="s.actions.length > 1" class="lab-substep-text">{{ t(`labs.${family}.step.${s.key}.do${i + 1}`) }}</p>
+                    </li>
+                  </ol>
                   <p v-if="index === step && lastResult" :class="['lab-result', { 'is-bad': !lastResult.ok }]">
                     <i :class="['pi', lastResult.ok ? 'pi-check-circle' : 'pi-times-circle']" />
                     <span>{{ resultText(lastResult) }}</span>
@@ -306,19 +412,159 @@ onUnmounted(() => clearTimeout(timer))
             <h4><i class="pi pi-sitemap" /> {{ t('labs.diagram') }}</h4>
             <LabDiagram :nodes="nodes" :links="def.links" />
           </div>
-          <div class="lab-card">
-            <h4><i class="pi pi-link" /> {{ t('labs.connections') }}</h4>
+          <div class="lab-card lab-connect">
+            <h4><i class="pi pi-link" /> {{ t('labs.connect.title') }}</h4>
+            <p class="muted">{{ t('labs.connect.intro') }}</p>
+            <label class="lab-option">
+              {{ t('labs.connect.where') }}
+              <SelectButton
+                v-model="connectWhere"
+                :options="['devcove', 'host']"
+                :option-label="(v) => t(`labs.connect.where_${v}`)"
+                :allow-empty="false"
+                size="small"
+              />
+            </label>
+            <p class="muted lab-connect-hint">{{ t(`labs.connect.where_${connectWhere}_hint`) }}</p>
             <ul class="lab-connections">
-              <li v-for="c in def.connections" :key="c.node">
-                <span class="lab-conn-node">{{ nodeLabel(c.node) }}</span>
-                <code>{{ c.uri }}</code>
-                <Button icon="pi pi-copy" text rounded size="small" :aria-label="t('labs.copy')" @click="copy(c.uri)" />
+              <li v-for="c in connection.rows" :key="c.node">
+                <span class="lab-conn-node">
+                  {{ nodeLabel(c.node) }}
+                  <small :class="['lab-conn-role', `is-${c.role}`]">{{ t(`labs.connect.role.${c.role}`) }}</small>
+                </span>
+                <code>{{ c.address }}</code>
+                <Button icon="pi pi-copy" text rounded size="small" :aria-label="t('labs.copy')" @click="copy(c.address)" />
               </li>
             </ul>
-            <p v-if="password" class="muted lab-password"><i class="pi pi-key" /> {{ t('labs.passwords', { value: password }) }}</p>
+            <dl v-if="connection.user || connection.database" class="lab-conn-account">
+              <template v-if="connection.user">
+                <dt>{{ t('labs.connect.user') }}</dt>
+                <dd><code>{{ connection.user }}</code></dd>
+                <dt>{{ t('labs.connect.password') }}</dt>
+                <dd><code>{{ connection.password }}</code></dd>
+              </template>
+              <dt>{{ t('labs.connect.database') }}</dt>
+              <dd><code>{{ connection.database }}</code></dd>
+            </dl>
+            <details v-if="connection.laravel" class="lab-snippet">
+              <summary>{{ t('labs.connect.laravel') }}</summary>
+              <p class="muted">{{ t('labs.connect.laravel_hint') }}</p>
+              <div class="lab-snippet-code">
+                <pre><code>{{ connection.laravel }}</code></pre>
+                <Button icon="pi pi-copy" text rounded size="small" :aria-label="t('labs.copy')" @click="copy(connection.laravel)" />
+              </div>
+            </details>
+            <ul class="lab-connect-notes">
+              <li v-for="note in t(`labs.connect.notes_${family}`).split('\n')" :key="note">{{ note }}</li>
+            </ul>
           </div>
         </div>
       </div>
+          </TabPanel>
+
+          <TabPanel value="infra">
+            <div v-if="infra" class="lab-infra">
+              <p class="muted lab-tab-intro">{{ t('labs.infra.intro') }}</p>
+              <p v-if="!built" class="lab-banner is-warn"><span class="lab-banner-icon"><i class="pi pi-info-circle" /></span>{{ t('labs.infra.not_built') }}</p>
+              <div class="lab-table-wrap">
+                <table class="lab-table">
+                  <thead>
+                    <tr>
+                      <th>{{ t('labs.infra.container') }}</th>
+                      <th>{{ t('labs.infra.state') }}</th>
+                      <th>{{ t('labs.infra.ports') }}</th>
+                      <th>{{ t('labs.infra.memory') }}</th>
+                      <th>{{ t('labs.infra.volume') }}</th>
+                      <th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="c in infra.containers" :key="c.container">
+                      <td>
+                        <strong>{{ nodeLabel(c.node) }}</strong>
+                        <code class="lab-table-sub">{{ c.container }}</code>
+                      </td>
+                      <td>
+                        <span :class="['lab-state-dot', `is-${c.state}`]" />
+                        {{ t(`labs.state.${c.state === 'running' || c.state === 'stopped' ? c.state : 'missing'}`) }}
+                      </td>
+                      <td><code>{{ c.host_port }} → {{ c.internal_port }}</code></td>
+                      <td>{{ c.mem_bytes === null ? '–' : formatBytes(c.mem_bytes) }}</td>
+                      <td><code class="lab-table-sub">{{ c.volume }}</code></td>
+                      <td class="lab-table-actions">
+                        <Button
+                          v-if="built && c.state !== 'missing'"
+                          :label="c.state === 'running' ? t('labs.infra.stop') : t('labs.infra.start')"
+                          :icon="c.state === 'running' ? 'pi pi-stop' : 'pi pi-play'"
+                          size="small"
+                          severity="secondary"
+                          outlined
+                          :loading="pending === (c.state === 'running' ? 'stop_node' : 'start_node') + c.node"
+                          :disabled="Boolean(pending) || !ready"
+                          @click="run(c.state === 'running' ? 'stop_node' : 'start_node', { node: c.node }).then(loadInfra)"
+                        />
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="lab-infra-image">
+                <i class="pi pi-images" />
+                <span>{{ t('labs.infra.image') }}</span>
+                <code>{{ infra.image.ref }}</code>
+                <span v-if="infra.image.size" class="muted">· {{ formatBytes(infra.image.size) }}</span>
+                <span class="muted">· {{ t('labs.infra.image_used', { n: infra.containers.length }) }}</span>
+              </div>
+              <RouterLink v-if="built" :to="`/services/compose-files/lab-${id}.yml/logs`" class="lab-infra-logs">
+                <i class="pi pi-align-left" /> {{ t('labs.infra.logs') }}
+              </RouterLink>
+              <div class="lab-card">
+                <h4><i class="pi pi-file" /> docker-compose.yml</h4>
+                <p class="muted">{{ t('labs.infra.compose_hint') }}</p>
+                <div class="lab-snippet-code">
+                  <pre><code>{{ infra.compose }}</code></pre>
+                  <Button icon="pi pi-copy" text rounded size="small" :aria-label="t('labs.copy')" @click="copy(infra.compose)" />
+                </div>
+              </div>
+            </div>
+            <p v-else class="muted"><i class="pi pi-spin pi-spinner" /></p>
+          </TabPanel>
+
+          <TabPanel value="recipe">
+            <div v-if="infra" class="lab-recipe">
+              <p class="muted lab-tab-intro">{{ t('labs.recipe.intro') }}</p>
+              <p class="lab-recipe-legend">{{ t('labs.recipe.placeholders') }}</p>
+              <ol class="lab-recipe-steps">
+                <li v-for="(r, i) in infra.recipe" :key="r.key">
+                  <span class="lab-step-mark" aria-hidden="true">{{ i + 1 }}</span>
+                  <div class="lab-recipe-main">
+                    <span :class="['lab-recipe-node', `is-${r.node}`]">{{ t(`labs.recipe.node.${r.node}`) }}</span>
+                    <h4>{{ t(`labs.${family}.recipe.${r.key}.title`) }}</h4>
+                    <p>{{ t(`labs.${family}.recipe.${r.key}.why`) }}</p>
+                    <div v-for="(b, j) in r.blocks" :key="j" class="lab-recipe-block">
+                      <span v-if="b.file" class="lab-recipe-file"><i class="pi pi-file-edit" /> {{ b.file }}</span>
+                      <div class="lab-snippet-code">
+                        <pre><code>{{ b.code }}</code></pre>
+                        <Button icon="pi pi-copy" text rounded size="small" :aria-label="t('labs.copy')" @click="copy(b.code)" />
+                      </div>
+                    </div>
+                  </div>
+                </li>
+              </ol>
+              <div class="lab-banner is-warn lab-recipe-warn">
+                <span class="lab-banner-icon"><i class="pi pi-exclamation-triangle" /></span>
+                <div>
+                  <strong>{{ t('labs.recipe.warnings_title') }}</strong>
+                  <ul>
+                    <li v-for="w in t(`labs.${family}.recipe_warnings`).split('\n')" :key="w">{{ w }}</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+            <p v-else class="muted"><i class="pi pi-spin pi-spinner" /></p>
+          </TabPanel>
+        </TabPanels>
+      </Tabs>
     </div>
   </section>
 </template>
@@ -355,6 +601,24 @@ onUnmounted(() => clearTimeout(timer))
   flex: 1;
   min-width: 200px;
   margin: 0;
+}
+.lab-version {
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  vertical-align: middle;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--badge-text);
+  background: var(--badge-bg);
+  border: 1px solid var(--badge-line);
+}
+.lab-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  color: var(--muted);
 }
 .lab-banner-icon {
   font-size: 1.3rem;
@@ -412,7 +676,7 @@ onUnmounted(() => clearTimeout(timer))
 .lab-step {
   position: relative;
   display: grid;
-  grid-template-columns: 32px 1fr;
+  grid-template-columns: 32px minmax(0, 1fr);
   gap: 12px;
   padding-bottom: 14px;
 }
@@ -499,6 +763,57 @@ onUnmounted(() => clearTimeout(timer))
   flex-wrap: wrap;
   gap: 8px;
   margin: 12px 0 4px;
+  padding: 0;
+  list-style: none;
+}
+/* Multi-action steps read as a numbered to-do list, the next button highlighted. */
+.lab-step-actions.is-sequence {
+  flex-direction: column;
+  gap: 10px;
+}
+.lab-step-actions.is-sequence li {
+  display: grid;
+  grid-template-columns: 24px 1fr;
+  column-gap: 10px;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.lab-step-actions.is-sequence li > .p-button {
+  justify-self: start;
+}
+.lab-step-actions.is-sequence li.is-next {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 6%, transparent);
+}
+.lab-step-actions.is-sequence li.is-done {
+  opacity: 0.7;
+}
+.lab-substep-mark {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.is-next .lab-substep-mark {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--p-primary-contrast-color, #fff);
+}
+.is-done .lab-substep-mark {
+  border-color: var(--success-line);
+  color: var(--success-text);
+}
+.lab-step-body .lab-substep-text {
+  grid-column: 2;
+  margin: 6px 0 0;
+  font-size: 0.85rem;
 }
 .lab-result {
   display: flex;
@@ -591,14 +906,249 @@ onUnmounted(() => clearTimeout(timer))
   overflow-wrap: anywhere;
   color: var(--code);
 }
-.lab-password {
+.lab-connect > p {
+  margin: 0 0 10px;
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+.lab-connect .lab-option {
+  margin-bottom: 6px;
+}
+.lab-connect .lab-connect-hint {
+  font-size: 0.8rem;
+}
+.lab-connections li {
+  grid-template-columns: 110px 1fr auto;
+}
+.lab-conn-node {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 10px !important;
+  flex-direction: column;
+  gap: 2px;
+}
+.lab-conn-role {
+  font-weight: 500;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+.lab-conn-role.is-primary,
+.lab-conn-role.is-router {
+  color: var(--primary);
+}
+.lab-conn-account {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 12px 0 0;
   font-size: 0.82rem;
+}
+.lab-conn-account dt {
+  color: var(--muted);
+}
+.lab-conn-account dd {
+  margin: 0;
+}
+.lab-conn-account code,
+.lab-snippet-code code {
+  color: var(--code);
+}
+.lab-snippet {
+  margin-top: 12px;
+  font-size: 0.82rem;
+}
+.lab-snippet summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.lab-snippet p {
+  margin: 6px 0;
+}
+.lab-snippet-code {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+.lab-snippet-code pre {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 10px;
+  overflow-x: auto;
+  font-size: 0.78rem;
+}
+.lab-connect-notes {
+  margin: 12px 0 0;
+  padding-left: 18px;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  color: var(--label);
 }
 .muted {
   color: var(--muted);
+}
+.lab-tabs {
+  min-width: 0;
+}
+/* Long code lines and wide tables scroll inside their box instead of widening the page. */
+.lab-tabs :deep(.p-tabpanels) {
+  min-width: 0;
+  padding-inline: 0;
+}
+.lab-tab-intro {
+  margin: 4px 0 12px;
+  font-size: 0.88rem;
+  line-height: 1.55;
+}
+.lab-infra,
+.lab-recipe {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.lab-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.lab-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+.lab-table th,
+.lab-table td {
+  padding: 10px 12px;
+  text-align: left;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.lab-table tr:last-child td {
+  border-bottom: none;
+}
+.lab-table th {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.lab-table code {
+  color: var(--code);
+}
+.lab-table-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.76rem;
+}
+.lab-table-actions {
+  text-align: right !important;
+}
+.lab-state-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.lab-state-dot.is-running {
+  background: var(--success-text);
+}
+.lab-state-dot.is-stopped {
+  background: var(--danger-text);
+}
+.lab-infra-image {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+}
+.lab-infra-image code {
+  color: var(--code);
+}
+.lab-infra-logs {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+}
+.lab-recipe-legend {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--primary) 6%, transparent);
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+.lab-recipe-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.lab-recipe-steps > li {
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  gap: 12px;
+}
+.lab-recipe-main {
+  min-width: 0;
+}
+.lab-recipe-main h4 {
+  margin: 4px 0 4px;
+}
+.lab-recipe-main > p {
+  margin: 0 0 8px;
+  font-size: 0.86rem;
+  line-height: 1.55;
+  color: var(--label);
+}
+.lab-recipe-node {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: var(--line);
+  color: var(--label);
+}
+.lab-recipe-node.is-primary,
+.lab-recipe-node.is-router {
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  color: var(--primary);
+}
+.lab-recipe-node.is-replica,
+.lab-recipe-node.is-shard {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+.lab-recipe-block {
+  margin-top: 8px;
+}
+.lab-recipe-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.lab-recipe-warn {
+  align-items: flex-start;
+  margin-bottom: 0;
+}
+.lab-recipe-warn ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 0.84rem;
+  line-height: 1.5;
 }
 </style>

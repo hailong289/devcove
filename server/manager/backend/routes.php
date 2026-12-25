@@ -82,6 +82,7 @@ return [
     ['DELETE', '/domains/(?P<key>SERVER_NAME\d+)', [DomainController::class, 'destroy']],
     ['GET', '/labs', [LabController::class, 'index']],
     ['GET', '/labs/(?P<id>[a-z0-9-]{1,40})', [LabController::class, 'show']],
+    ['GET', '/labs/(?P<id>[a-z0-9-]{1,40})/infra', [LabController::class, 'infra']],
     ['POST', '/labs/(?P<id>[a-z0-9-]{1,40})/build', [LabController::class, 'build']],
     ['POST', '/labs/(?P<id>[a-z0-9-]{1,40})/start', [LabController::class, 'start']],
     ['POST', '/labs/(?P<id>[a-z0-9-]{1,40})/actions/(?P<action>[a-z_]{1,40})', [LabController::class, 'action']],

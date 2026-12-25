@@ -2,11 +2,12 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Button from 'primevue/button'
+import SelectButton from 'primevue/selectbutton'
 import { useRouter } from 'vue-router'
 import { apiGet, apiSend } from '../api'
 import { useManager } from '../composables/useManager'
 import { confirmDialog } from '../lib/confirm'
-import { cardState, labFamily, nodeLabel } from '../lib/labs'
+import { cardState, labFamily, nodeLabel, replicaKeys } from '../lib/labs'
 
 const { t } = useI18n()
 const router = useRouter()
@@ -16,6 +17,8 @@ const ICONS = { 'mysql-replication': 'pi-database', 'postgres-replication': 'pi-
 const SOON = ['sentinel', 'cdc', 'citus']
 
 const labs = ref([])
+/** lab id → { replicas, version } picked before building */
+const choice = ref({})
 const active = ref(null)
 const loading = ref(true)
 const working = ref('')
@@ -44,7 +47,7 @@ function schedule() {
 async function build(lab) {
   working.value = lab.id
   try {
-    await apiSend('POST', `/api/labs/${lab.id}/build`)
+    await apiSend('POST', `/api/labs/${lab.id}/build`, lab.options ? { options: { replicas: replicas(lab), version: version(lab) } } : {})
     await load()
   } catch (error) {
     showToast('error', translateApiError(error))
@@ -87,12 +90,40 @@ function topRow(lab) {
   return lab.nodes.filter((n) => n.role === 'primary' || n.role === 'router')
 }
 
+/** Before building, a replication lab previews the picked count; afterwards it shows what was built. */
+function picked(lab, option) {
+  return (lab.status === 'not_built' && choice.value[lab.id]?.[option]) || lab.options[option].value
+}
+
+function replicas(lab) {
+  return picked(lab, 'replicas')
+}
+
+function version(lab) {
+  return picked(lab, 'version')
+}
+
+function pick(lab, option, value) {
+  choice.value[lab.id] = { ...choice.value[lab.id], [option]: value }
+}
+
+function replicaRange(lab) {
+  const { min, max } = lab.options.replicas
+  return Array.from({ length: max - min + 1 }, (_, i) => min + i)
+}
+
 function bottomRow(lab) {
+  if (lab.options) return replicaKeys(replicas(lab)).map((key) => ({ key }))
   return lab.nodes.filter((n) => n.role !== 'primary' && n.role !== 'router')
 }
 
+function containers(lab) {
+  return lab.options ? replicas(lab) + 1 : lab.containers
+}
+
 function ramGb(lab) {
-  return (Math.ceil(lab.ram_mb / 100) / 10).toFixed(1)
+  const mb = lab.ram_mb + (lab.options ? (replicas(lab) - lab.options.replicas.value) * lab.ram_node_mb : 0)
+  return (Math.ceil(mb / 100) / 10).toFixed(1)
 }
 
 onMounted(load)
@@ -126,7 +157,8 @@ onUnmounted(() => clearTimeout(timer))
                 <h3>{{ t(`labs.${labFamily(lab.id)}.title`) }}</h3>
                 <div class="lab-meta">
                   <span class="lab-tag" :class="`lab-tag--${lab.difficulty}`">{{ t(`labs.difficulty.${lab.difficulty}`) }}</span>
-                  <span><i class="pi pi-box" /> {{ t('labs.containers', { n: lab.containers }) }}</span>
+                  <span v-if="lab.options"><i class="pi pi-tag" /> v{{ version(lab) }}</span>
+                  <span><i class="pi pi-box" /> {{ t('labs.containers', { n: containers(lab) }) }}</span>
                   <span><i class="pi pi-microchip" /> {{ t('labs.ram', { gb: ramGb(lab) }) }}</span>
                 </div>
               </div>
@@ -146,6 +178,30 @@ onUnmounted(() => clearTimeout(timer))
 
             <footer class="lab-card-foot">
               <template v-if="cardState(lab, active) === 'build'">
+                <template v-if="lab.options">
+                  <div class="lab-option">
+                    <span>{{ t('labs.version') }}</span>
+                    <SelectButton
+                      :model-value="version(lab)"
+                      :options="lab.options.version.choices"
+                      :allow-empty="false"
+                      size="small"
+                      :aria-label="t('labs.version')"
+                      @update:model-value="(v) => pick(lab, 'version', v)"
+                    />
+                  </div>
+                  <div class="lab-option">
+                    <span>{{ t('labs.replicas') }}</span>
+                    <SelectButton
+                      :model-value="replicas(lab)"
+                      :options="replicaRange(lab)"
+                      :allow-empty="false"
+                      size="small"
+                      :aria-label="t('labs.replicas')"
+                      @update:model-value="(n) => pick(lab, 'replicas', n)"
+                    />
+                  </div>
+                </template>
                 <Button :label="t('labs.build')" icon="pi pi-play" :loading="working === lab.id" @click="build(lab)" />
               </template>
               <template v-else-if="cardState(lab, active) === 'blocked'">
@@ -335,6 +391,14 @@ onUnmounted(() => clearTimeout(timer))
 }
 .lab-topo-arrow {
   font-size: 0.75rem;
+  color: var(--muted);
+}
+.lab-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.85rem;
   color: var(--muted);
 }
 .lab-card-foot {

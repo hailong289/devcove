@@ -21,8 +21,9 @@ export function resultMessage(result) {
   const params = {}
   for (const [k, v] of Object.entries(p)) {
     if (k === 'lag_ms') {
-      params.lag1 = lag(v.replica1)
-      params.lag2 = lag(v.replica2)
+      params.lags = Object.entries(v)
+        .map(([node, ms]) => `${nodeLabel(node)}: ${lag(ms)}`)
+        .join(', ')
     } else if (k === 'per_shard') {
       params.a = v['shard-a']
       params.b = v['shard-b']
@@ -61,4 +62,47 @@ export function nodeLabel(key) {
     .split(/[-\s]/)
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join(' ')
+}
+
+/** Replica node keys a replication lab will create: 3 → ['replica1', 'replica2', 'replica3'] */
+export function replicaKeys(count) {
+  return Array.from({ length: count }, (_, i) => `replica${i + 1}`)
+}
+
+const LARAVEL_DRIVERS = { mysql: 'mysql', postgres: 'pgsql' }
+
+/**
+ * How an app reaches the lab: from a Devcove container (container name, internal port)
+ * or from the host machine (127.0.0.1, published port), plus a Laravel read/write config.
+ */
+export function appConnection(def, family, where) {
+  const rows = def.connections.map((c) => {
+    const node = def.nodes.find((n) => n.key === c.node)
+    const address = where === 'devcove' ? `${node.container}:${node.internal_port}` : `127.0.0.1:${node.host_port}`
+    return { node: c.node, role: node.role, address, uri: c.uri.replace(`127.0.0.1:${node.host_port}`, address) }
+  })
+  // Browsers do not parse user/password/path of non-special schemes (postgresql://, mysql://) with URL.
+  const [, user = '', password = '', database = ''] = def.connections[0].uri.match(/^\w+:\/\/(?:([^:@/]*)(?::([^@/]*))?@)?[^/]*\/?(.*)$/) || []
+  const driver = LARAVEL_DRIVERS[family]
+  const hostPort = (row) => {
+    const [host, port] = row.address.split(':')
+    return `['host' => '${host}', 'port' => ${port}]`
+  }
+  // Laravel picks one entry of a list-shaped "read" at random per request.
+  const laravel = driver
+    ? [
+        `'${driver}' => [`,
+        `    'driver' => '${driver}',`,
+        `    'write' => ${hostPort(rows.find((r) => r.role === 'primary'))},`,
+        `    'read' => [`,
+        ...rows.filter((r) => r.role === 'replica').map((r) => `        ${hostPort(r)},`),
+        `    ],`,
+        `    'sticky' => true,`,
+        `    'database' => '${database}',`,
+        `    'username' => '${user}',`,
+        `    'password' => '${password}',`,
+        `],`,
+      ].join('\n')
+    : ''
+  return { rows, user, password, database, laravel }
 }

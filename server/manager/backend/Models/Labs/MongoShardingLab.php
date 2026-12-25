@@ -12,6 +12,8 @@ final class MongoShardingLab extends BaseLab
 
     private const NODES = ['router' => 33201, 'config' => 33202, 'shard-a' => 33203, 'shard-b' => 33204];
 
+    private const SHARD_COLLECTION = "sh.enableSharding('lab'); sh.shardCollection('lab.users', { userId: 'hashed' })";
+
     /** node => replica set name */
     private const REPLICA_SETS = ['config' => 'cfg', 'shard-a' => 'shA', 'shard-b' => 'shB'];
 
@@ -47,6 +49,42 @@ final class MongoShardingLab extends BaseLab
             ],
             'free_actions' => ['insert_users', 'find_user', 'stop_node', 'start_node'],
             'connections' => [['node' => 'router', 'uri' => 'mongodb://127.0.0.1:33201/lab']],
+        ];
+    }
+
+    public function image(): string
+    {
+        return self::IMAGE;
+    }
+
+    public function recipe(): array
+    {
+        $mongod = static fn (string $role, string $set): string => "sharding:\n  clusterRole: {$role}\nreplication:\n  replSetName: {$set}\nnet:\n  bindIp: 0.0.0.0\n  port: 27017\n";
+        $initiate = static fn (string $set, string $ip, bool $configsvr = false): string => 'rs.initiate(' . json_encode(
+            ['_id' => $set] + ($configsvr ? ['configsvr' => true] : []) + ['members' => [['_id' => 0, 'host' => $ip . ':27017']]],
+            JSON_UNESCAPED_SLASHES,
+        ) . ')';
+        $shards = [];
+        foreach (['shard-a' => 'SHARD_A_IP', 'shard-b' => 'SHARD_B_IP'] as $node => $ip) {
+            $set = self::REPLICA_SETS[$node];
+            $shards[] = ['lang' => 'yaml', 'file' => "/etc/mongod.conf  ({$node})", 'code' => $mongod('shardsvr', $set)];
+            $shards[] = ['lang' => 'js', 'code' => $initiate($set, "<{$ip}>")];
+        }
+
+        return [
+            ['key' => 'config_server', 'node' => 'config', 'blocks' => [
+                ['lang' => 'yaml', 'file' => '/etc/mongod.conf', 'code' => $mongod('configsvr', self::REPLICA_SETS['config'])],
+                ['lang' => 'bash', 'code' => 'sudo systemctl restart mongod'],
+                ['lang' => 'js', 'code' => $initiate(self::REPLICA_SETS['config'], '<CONFIG_IP>', true)],
+            ]],
+            ['key' => 'shards', 'node' => 'shard', 'blocks' => $shards],
+            ['key' => 'router', 'node' => 'router', 'blocks' => [
+                ['lang' => 'yaml', 'file' => '/etc/mongos.conf', 'code' => "sharding:\n  configDB: " . self::REPLICA_SETS['config'] . "/<CONFIG_IP>:27017\nnet:\n  bindIp: 0.0.0.0\n  port: 27017\n"],
+                ['lang' => 'bash', 'code' => 'mongos --config /etc/mongos.conf'],
+            ]],
+            ['key' => 'add_shards', 'node' => 'router', 'blocks' => [['lang' => 'js', 'code' => "sh.addShard('" . self::REPLICA_SETS['shard-a'] . "/<SHARD_A_IP>:27017')\nsh.addShard('" . self::REPLICA_SETS['shard-b'] . "/<SHARD_B_IP>:27017')"]]],
+            ['key' => 'shard_collection', 'node' => 'router', 'blocks' => [['lang' => 'js', 'code' => self::SHARD_COLLECTION]]],
+            ['key' => 'verify', 'node' => 'router', 'blocks' => [['lang' => 'js', 'code' => 'sh.status()']]],
         ];
     }
 
@@ -90,7 +128,7 @@ final class MongoShardingLab extends BaseLab
                 $this->js($exec, 'router', "sh.addShard('" . self::REPLICA_SETS[$shard] . '/' . $this->container($shard) . ":27017')");
             }
         }
-        $this->js($exec, 'router', "sh.enableSharding('lab'); sh.shardCollection('lab.users', { userId: 'hashed' })");
+        $this->js($exec, 'router', self::SHARD_COLLECTION);
 
         return $this->shardCount($exec) === 2;
     }

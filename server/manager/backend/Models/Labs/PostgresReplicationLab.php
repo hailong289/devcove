@@ -4,39 +4,38 @@ declare(strict_types=1);
 
 namespace Manager\Models\Labs;
 
-final class PostgresReplicationLab extends BaseLab
+final class PostgresReplicationLab extends ReplicationLab
 {
     public const ID = 'postgres-replication';
 
-    private const IMAGE = 'public.ecr.aws/docker/library/postgres:16';
+    protected const DEFAULT_VERSION = '16';
 
-    private const NODES = ['primary' => 33301, 'replica1' => 33302, 'replica2' => 33303];
+    protected const VERSIONS = ['15', '16', '17'];
 
-    private const REPLICAS = ['replica1', 'replica2'];
+    /** Primary settings for streaming replication; the server recipe prints the same ones as postgresql.conf lines. */
+    private const PRIMARY_SETTINGS = ['wal_level' => 'replica', 'max_wal_senders' => '10', 'hot_standby' => 'on'];
 
     protected function id(): string
     {
         return self::ID;
     }
 
+    protected function imageName(): string
+    {
+        return 'postgres';
+    }
+
+    protected function primaryPort(): int
+    {
+        return 33301;
+    }
+
     public function definition(): array
     {
-        $nodes = [];
-        foreach (self::NODES as $key => $port) {
-            $nodes[] = $this->nodeDef($key, $key === 'primary' ? 'primary' : 'replica', $port, 5432);
-        }
-
         return [
             'id' => self::ID,
             'version' => 1,
             'difficulty' => 'easy',
-            'ram_mb' => 200,
-            'containers' => 3,
-            'nodes' => $nodes,
-            'links' => [
-                ['from' => 'primary', 'to' => 'replica1', 'kind' => 'replicates'],
-                ['from' => 'primary', 'to' => 'replica2', 'kind' => 'replicates'],
-            ],
             'steps' => [
                 ['key' => 'build', 'actions' => []],
                 ['key' => 'write_primary', 'actions' => ['write_row']],
@@ -44,12 +43,7 @@ final class PostgresReplicationLab extends BaseLab
                 ['key' => 'stop_primary', 'actions' => ['stop_node:primary', 'start_node:primary']],
             ],
             'free_actions' => ['write_rows', 'stop_node', 'start_node'],
-            'connections' => array_map(
-                static fn (string $key, int $port): array => ['node' => $key, 'uri' => "postgresql://postgres:root@127.0.0.1:{$port}/postgres"],
-                array_keys(self::NODES),
-                self::NODES,
-            ),
-        ];
+        ] + $this->replicationDefinition(5432, 50, 50, 'postgresql://postgres:root@127.0.0.1:%d/postgres');
     }
 
     public function composeYaml(): string
@@ -62,17 +56,20 @@ final class PostgresReplicationLab extends BaseLab
             . 'fi; exec gosu postgres postgres -c hot_standby=on';
 
         $services = [];
-        foreach (array_keys(self::NODES) as $key) {
+        foreach ($this->ports() as $key => $port) {
             $service = [
                 'key' => $key,
-                'image' => self::IMAGE,
-                'port' => self::NODES[$key],
+                'image' => $this->image(),
+                'port' => $port,
                 'internal_port' => 5432,
                 'data_path' => '/var/lib/postgresql/data',
                 'environment' => ['POSTGRES_PASSWORD' => 'root'],
             ];
             if ($key === 'primary') {
-                $service['command'] = ['postgres', '-c', 'wal_level=replica', '-c', 'max_wal_senders=10', '-c', 'hot_standby=on'];
+                $service['command'] = ['postgres'];
+                foreach (self::PRIMARY_SETTINGS as $name => $value) {
+                    array_push($service['command'], '-c', "{$name}={$value}");
+                }
             } else {
                 $service['environment']['PGPASSWORD'] = 'lab';
                 $service['entrypoint'] = ['bash', '-c', $bootstrap];
@@ -86,15 +83,15 @@ final class PostgresReplicationLab extends BaseLab
     public function setup(callable $exec): bool
     {
         $res = $this->sql($exec, 'primary', "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'repl') THEN "
-            . "CREATE ROLE repl REPLICATION LOGIN PASSWORD 'lab'; END IF; END \$\$; "
+            . self::replRoleSql('lab') . " END IF; END \$\$; "
             . 'CREATE TABLE IF NOT EXISTS events (id BIGSERIAL PRIMARY KEY, note TEXT, created_at TIMESTAMPTZ DEFAULT now())');
         if ($res['exit_code'] !== 0) {
             return false;
         }
-        $exec($this->container('primary'), ['bash', '-c', 'grep -q "^host replication repl" "$PGDATA/pg_hba.conf" || echo "host replication repl all scram-sha-256" >> "$PGDATA/pg_hba.conf"']);
+        $exec($this->container('primary'), ['bash', '-c', 'grep -q "^host replication repl" "$PGDATA/pg_hba.conf" || echo "' . self::hbaLine('all') . '" >> "$PGDATA/pg_hba.conf"']);
         $this->sql($exec, 'primary', 'SELECT pg_reload_conf()');
 
-        foreach (self::REPLICAS as $replica) {
+        foreach ($this->replicaKeys() as $replica) {
             if (!$this->streaming($exec, $replica)) {
                 return false;
             }
@@ -103,11 +100,48 @@ final class PostgresReplicationLab extends BaseLab
         return true;
     }
 
+    public function recipe(): array
+    {
+        $etc = "/etc/postgresql/{$this->version}/main";
+        $data = "/var/lib/postgresql/{$this->version}/main";
+        $conf = "listen_addresses = '*'\n" . implode('', array_map(static fn (string $k, string $v): string => "{$k} = {$v}\n", array_keys(self::PRIMARY_SETTINGS), self::PRIMARY_SETTINGS));
+
+        return [
+            ['key' => 'config_primary', 'node' => 'primary', 'blocks' => [
+                ['lang' => 'ini', 'file' => $etc . '/postgresql.conf', 'code' => $conf],
+                ['lang' => 'bash', 'code' => 'sudo systemctl restart postgresql'],
+            ]],
+            ['key' => 'repl_role', 'node' => 'primary', 'blocks' => [['lang' => 'sql', 'code' => self::replRoleSql('<STRONG_PASSWORD>')]]],
+            ['key' => 'hba', 'node' => 'primary', 'blocks' => [
+                ['lang' => 'ini', 'file' => $etc . '/pg_hba.conf', 'code' => self::hbaLine('<REPLICA_IP>/32')],
+                ['lang' => 'bash', 'code' => 'sudo systemctl reload postgresql'],
+            ]],
+            ['key' => 'basebackup', 'node' => 'replica', 'blocks' => [['lang' => 'bash', 'code' => "sudo systemctl stop postgresql\n"
+                . "sudo -u postgres rm -rf {$data}/*\n"
+                . "sudo -u postgres pg_basebackup -h <PRIMARY_IP> -U repl -D {$data} -R -X stream -P\n"
+                . 'sudo systemctl start postgresql']]],
+            ['key' => 'verify', 'node' => 'primary', 'blocks' => [
+                ['lang' => 'sql', 'code' => "-- Primary\nSELECT client_addr, state FROM pg_stat_replication;"],
+                ['lang' => 'sql', 'code' => "-- Replica\nSELECT status FROM pg_stat_wal_receiver;  -- streaming"],
+            ]],
+        ];
+    }
+
+    private static function replRoleSql(string $password): string
+    {
+        return "CREATE ROLE repl REPLICATION LOGIN PASSWORD '{$password}';";
+    }
+
+    private static function hbaLine(string $from): string
+    {
+        return "host replication repl {$from} scram-sha-256";
+    }
+
     public function topology(callable $exec, array $liveStates): array
     {
         $healthy = true;
         $nodes = [];
-        foreach (array_keys(self::NODES) as $key) {
+        foreach (array_keys($this->ports()) as $key) {
             $state = $liveStates[$this->container($key)] ?? null;
             $running = $state === 'running';
             $metrics = ['rows' => null];
@@ -119,7 +153,9 @@ final class PostgresReplicationLab extends BaseLab
                 $metrics['rows'] = $count['exit_code'] === 0 ? (int) $this->firstLine($count) : null;
                 if ($key !== 'primary') {
                     $metrics['streaming'] = $this->streaming($exec, $key);
-                    $lag = $this->sql($exec, $key, 'SELECT EXTRACT(EPOCH FROM now() - pg_last_xact_replay_timestamp())::int');
+                    // Time since the last replayed write grows while the primary is idle, so a caught-up replica reports 0.
+                    $lag = $this->sql($exec, $key, 'SELECT CASE WHEN pg_last_wal_receive_lsn() = pg_last_wal_replay_lsn() THEN 0 '
+                        . 'ELSE EXTRACT(EPOCH FROM now() - pg_last_xact_replay_timestamp())::int END');
                     $metrics['behind'] = is_numeric($this->firstLine($lag)) ? (int) $this->firstLine($lag) : null;
                 }
             }
@@ -191,7 +227,7 @@ final class PostgresReplicationLab extends BaseLab
     private function waitForRow(callable $exec, int $id): array
     {
         $start = hrtime(true);
-        $lag = array_fill_keys(self::REPLICAS, null);
+        $lag = array_fill_keys($this->replicaKeys(), null);
         while (in_array(null, $lag, true) && (hrtime(true) - $start) < 5_000_000_000) {
             foreach ($lag as $replica => $ms) {
                 if ($ms === null && $this->firstLine($this->sql($exec, $replica, 'SELECT count(*) FROM events WHERE id=' . $id)) === '1') {

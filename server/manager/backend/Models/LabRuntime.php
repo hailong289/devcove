@@ -10,6 +10,7 @@ use Manager\Models\Labs\LabDriver;
 use Manager\Models\Labs\MongoShardingLab;
 use Manager\Models\Labs\MysqlReplicationLab;
 use Manager\Models\Labs\PostgresReplicationLab;
+use Manager\Models\Labs\ReplicationLab;
 use Manager\Support\AtomicFile;
 use Manager\Support\Config;
 use Manager\Support\DockerEndpoint;
@@ -57,7 +58,8 @@ final class LabRuntime
     {
         $state = $this->state();
         $labs = [];
-        foreach (self::drivers() as $id => $driver) {
+        foreach (array_keys(self::drivers()) as $id) {
+            $driver = $this->driver($id);
             $active = ($state['lab'] ?? null) === $id;
             $labs[] = $driver->definition() + [
                 'status' => $active ? $this->status($driver, $this->liveStates()) : 'not_built',
@@ -121,14 +123,54 @@ final class LabRuntime
         ];
     }
 
-    public function build(string $id): string
+    /**
+     * Containers, image and compose file behind a lab, plus the by-hand recipe for real servers.
+     *
+     * @return array{compose: string, image: array{ref: string, size: ?int}, containers: list<array<string, mixed>>, recipe: list<array<string, mixed>>}
+     */
+    public function infra(string $id): array
     {
         $driver = $this->driver($id);
-        $definition = $driver->definition();
-        $active = $this->state()['lab'] ?? null;
+        $built = ($this->state()['lab'] ?? null) === $id;
+        $live = $built ? $this->liveStates() : [];
+        $nodes = $driver->definition()['nodes'];
+        $running = array_values(array_filter(array_column($nodes, 'container'), static fn (string $c): bool => ($live[$c] ?? null) === 'running'));
+        $mem = $running === [] ? [] : (array) ($this->docker)('container_mem', [$running]);
+        $size = $built ? ($this->docker)('image_size', [$driver->image()]) : null;
+        $file = $this->projectPath . '/compose/' . $this->composeFile($id);
+
+        return [
+            'compose' => $built && is_file($file) ? (string) file_get_contents($file) : $driver->composeYaml(),
+            'image' => ['ref' => $driver->image(), 'size' => is_int($size) ? $size : null],
+            'containers' => array_map(static fn (array $node): array => [
+                'node' => $node['key'],
+                'container' => $node['container'],
+                'image' => $driver->image(),
+                'state' => $live[$node['container']] ?? 'missing',
+                'host_port' => $node['host_port'],
+                'internal_port' => $node['internal_port'],
+                'volume' => $node['container'] . '-data',
+                'mem_bytes' => isset($mem[$node['container']]) ? (int) $mem[$node['container']] : null,
+            ], $nodes),
+            'recipe' => $driver->recipe(),
+        ];
+    }
+
+    /** @param array<string, mixed> $options e.g. ['replicas' => 1..3] for replication labs */
+    public function build(string $id, array $options = []): string
+    {
+        $state = $this->state();
+        $active = $state['lab'] ?? null;
         if ($active !== null && $active !== $id) {
             throw new HttpException('labs.other_lab_active', 409, [], ['lab' => $active]);
         }
+        $driver = self::make($id, $active === $id && $options === [] ? $this->storedOptions($state) : $options);
+        $chosen = $driver instanceof ReplicationLab ? $driver->options() : [];
+        // Changing the node count would orphan the extra containers; the user deletes the lab first.
+        if ($active === $id && $chosen !== $this->storedOptions($state)) {
+            throw new HttpException('labs.options_locked', 409);
+        }
+        $definition = $driver->definition();
         if (($this->docker)('compose_busy', [$this->composeFile($id)])) {
             throw new HttpException('labs.busy', 409);
         }
@@ -144,7 +186,7 @@ final class LabRuntime
             throw new HttpException('labs.write_failed', 500);
         }
         (new ComposeInclude($this->projectPath))->ensureIncluded($file);
-        $this->saveState(['lab' => $id, 'version' => $definition['version'], 'step' => 0, 'setup_done' => false]);
+        $this->saveState(['lab' => $id, 'version' => $definition['version'], 'options' => $chosen, 'step' => 0, 'setup_done' => false]);
 
         try {
             return (string) ($this->docker)('request_compose', [$file]);
@@ -213,6 +255,10 @@ final class LabRuntime
                 throw new HttpException('labs.delete_failed', 502, [], ['node' => $node['key']]);
             }
         }
+        // Deleted containers would otherwise linger on the Dashboard as "stopped" for an hour.
+        ($this->docker)('forget_stats', array_column($driver->definition()['nodes'], 'container'));
+        // Best effort: Docker refuses (409) while any other container still uses the image, which keeps it for them.
+        ($this->docker)('remove_image', [$driver->image()]);
         (new ComposeInclude($this->projectPath))->removeIncluded($file);
         @unlink($this->projectPath . '/compose/' . $file);
         @unlink($this->basePath . '/status/' . ComposeFileRuntime::queueKey($file) . '.json');
@@ -312,9 +358,32 @@ final class LabRuntime
         return (bool) preg_match('/^lab-(.+)\\.ya?ml$/i', basename($name), $m) && isset(self::drivers()[strtolower($m[1])]);
     }
 
+    /** Driver for a lab, sized by the options it was built with when it is the active lab. */
     private function driver(string $id): LabDriver
     {
-        return self::drivers()[$id] ?? throw new HttpException('labs.not_found', 404);
+        $state = $this->state();
+
+        return self::make($id, ($state['lab'] ?? null) === $id ? $this->storedOptions($state) : []);
+    }
+
+    /** @param array<string, mixed> $options */
+    private static function make(string $id, array $options): LabDriver
+    {
+        return match ($id) {
+            MysqlReplicationLab::ID => new MysqlReplicationLab($options['replicas'] ?? ReplicationLab::DEFAULT_REPLICAS, $options['version'] ?? null),
+            PostgresReplicationLab::ID => new PostgresReplicationLab($options['replicas'] ?? ReplicationLab::DEFAULT_REPLICAS, $options['version'] ?? null),
+            MongoShardingLab::ID => new MongoShardingLab(),
+            default => throw new HttpException('labs.not_found', 404),
+        };
+    }
+
+    /** Labs built before the replica/version options existed ran the defaults. */
+    private function storedOptions(array $state): array
+    {
+        $id = (string) ($state['lab'] ?? '');
+        $driver = self::drivers()[$id] ?? null;
+
+        return $driver instanceof ReplicationLab ? self::make($id, (array) ($state['options'] ?? []))->options() : [];
     }
 
     private function activeDriver(string $id): LabDriver
@@ -338,7 +407,7 @@ final class LabRuntime
         return (array) ($this->docker)('live_states', []);
     }
 
-    /** @return array{lab?: string, version: int, step: int, setup_done: bool, last_action?: string, last_result?: array} */
+    /** @return array{lab?: string, version: int, options?: array, step: int, setup_done: bool, last_action?: string, last_result?: array} */
     private function state(): array
     {
         $state = JsonFile::readObject($this->statePath()) ?? [];
@@ -416,6 +485,18 @@ final class LabRuntime
                 return DockerExec::removeNamedContainer($args[0]);
             case 'remove_volume':
                 return DockerEndpoint::request('DELETE', '/volumes/' . rawurlencode($args[0]), null, null, [204, 404]) !== null;
+            case 'image_size':
+                $image = json_decode((string) DockerEndpoint::request('GET', '/images/' . rawurlencode($args[0]) . '/json'), true);
+
+                return is_array($image) && isset($image['Size']) ? (int) $image['Size'] : null;
+            case 'container_mem':
+                return array_map(static fn (array $s): int => $s['mem_bytes'], (new ContainerStats())->forNames($args[0]));
+            case 'forget_stats':
+                (new ContainerStats())->forget($args);
+
+                return true;
+            case 'remove_image':
+                return DockerEndpoint::request('DELETE', '/images/' . rawurlencode($args[0]), null, null, [200, 404, 409], null, 60.0) !== null;
         }
 
         throw new \LogicException('unknown docker op ' . $op);
