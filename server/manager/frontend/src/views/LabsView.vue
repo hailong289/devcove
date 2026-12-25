@@ -25,7 +25,7 @@ const anyBuilding = computed(() => labs.value.some((lab) => lab.status === 'buil
 
 async function load() {
   try {
-    const data = await apiGet('/labs')
+    const data = await apiGet('/api/labs')
     labs.value = data.labs || []
     active.value = data.active
   } catch (error) {
@@ -44,7 +44,7 @@ function schedule() {
 async function build(lab) {
   working.value = lab.id
   try {
-    await apiSend('POST', `/labs/${lab.id}/build`)
+    await apiSend('POST', `/api/labs/${lab.id}/build`)
     await load()
   } catch (error) {
     showToast('error', translateApiError(error))
@@ -61,7 +61,7 @@ async function remove(lab) {
   if (!ok) return
   working.value = lab.id
   try {
-    await apiSend('DELETE', `/labs/${lab.id}`)
+    await apiSend('DELETE', `/api/labs/${lab.id}`)
     showToast('success', t('labs.deleted'))
     await load()
   } catch (error) {

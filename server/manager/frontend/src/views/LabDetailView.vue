@@ -54,7 +54,7 @@ watch(nodeOptions, (options) => {
 
 async function load() {
   try {
-    lab.value = await apiGet(`/labs/${id.value}`)
+    lab.value = await apiGet(`/api/labs/${id.value}`)
   } catch (error) {
     showToast('error', translateApiError(error))
   }
@@ -82,7 +82,7 @@ function resultText(result) {
 async function run(action, params = {}) {
   pending.value = action + (params.node || '')
   try {
-    const data = await apiSend('POST', `/labs/${id.value}/actions/${action}`, { params })
+    const data = await apiSend('POST', `/api/labs/${id.value}/actions/${action}`, { params })
     lastResult.value = data.result
     log.value = [{ at: new Date().toLocaleTimeString(), ok: data.result.ok, text: resultText(data.result) }, ...log.value].slice(0, LOG_LIMIT)
     await load()
@@ -134,16 +134,16 @@ async function call(method, path, success) {
 }
 
 async function build() {
-  if (await call('POST', `/labs/${id.value}/build`)) await load()
+  if (await call('POST', `/api/labs/${id.value}/build`)) await load()
 }
 
 async function startCluster() {
-  const data = await call('POST', `/labs/${id.value}/start`)
+  const data = await call('POST', `/api/labs/${id.value}/start`)
   if (data) lab.value = data
 }
 
 async function resetGuide() {
-  const data = await call('POST', `/labs/${id.value}/reset-guide`)
+  const data = await call('POST', `/api/labs/${id.value}/reset-guide`)
   if (data) {
     lab.value = data
     lastResult.value = null
@@ -155,7 +155,7 @@ async function remove() {
     acceptSeverity: 'danger',
     acceptLabel: t('labs.delete'),
   })
-  if (ok && (await call('DELETE', `/labs/${id.value}`, t('labs.deleted')))) router.push({ name: 'labs' })
+  if (ok && (await call('DELETE', `/api/labs/${id.value}`, t('labs.deleted')))) router.push({ name: 'labs' })
 }
 
 async function copy(text) {
