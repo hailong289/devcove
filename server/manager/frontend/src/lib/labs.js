@@ -53,3 +53,12 @@ export function nodeActionEnabled(action, nodeState) {
   if (action === 'start_node') return nodeState !== 'running'
   return true
 }
+
+/** 'replica1' → 'Replica 1', 'shard-b' → 'Shard B' */
+export function nodeLabel(key) {
+  return String(key)
+    .replace(/(\D)(\d+)$/, '$1 $2')
+    .split(/[-\s]/)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ')
+}

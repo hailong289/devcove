@@ -88,11 +88,12 @@ final class LabRuntime
         }
 
         $topology = null;
-        if ($status === 'running') {
-            if (!$state['setup_done'] && $driver->setup($this->exec)) {
-                $state['setup_done'] = true;
-                $this->saveState($state);
-            }
+        if ($status === 'running' && !$state['setup_done'] && $driver->setup($this->exec)) {
+            $state['setup_done'] = true;
+            $this->saveState($state);
+        }
+        // Stopped/partial clusters still report per-node state so the diagram shows which node is down.
+        if (in_array($status, ['running', 'partial', 'stopped'], true)) {
             $topology = $driver->topology($this->exec, $live);
             if ($state['setup_done']) {
                 $state = $this->advance($driver, $state, (string) ($state['last_action'] ?? ''), (array) ($state['last_result'] ?? []), $topology);

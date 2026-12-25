@@ -265,6 +265,7 @@ $busy = false;
 
 $live = ['lab-mysql-replication-primary' => 'running'];
 assert_true($rt->show('mysql-replication')['status'] === 'partial', 'labs: missing containers = partial');
+assert_true($rt->show('mysql-replication')['topology']['nodes'][0]['state'] === 'running' && $rt->show('mysql-replication')['topology']['nodes'][1]['state'] === 'missing', 'labs: partial lab still reports per-node topology');
 
 // running + wired: setup happens, step 0 completes on poll
 $live = ['lab-mysql-replication-primary' => 'running', 'lab-mysql-replication-replica1' => 'running', 'lab-mysql-replication-replica2' => 'running'];

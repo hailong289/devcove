@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { cardState, labFamily, nodeActionEnabled, parseStepAction, resultMessage } from './labs.js'
+import { cardState, labFamily, nodeActionEnabled, nodeLabel, parseStepAction, resultMessage } from './labs.js'
 
 assert.deepEqual(parseStepAction('stop_node:primary'), { action: 'stop_node', params: { node: 'primary' } })
 assert.deepEqual(parseStepAction('write_row'), { action: 'write_row', params: {} })
@@ -36,5 +36,9 @@ assert.equal(nodeActionEnabled('stop_node', 'stopped'), false)
 assert.equal(nodeActionEnabled('start_node', 'running'), false)
 assert.equal(nodeActionEnabled('start_node', 'stopped'), true)
 assert.equal(nodeActionEnabled('write_row', 'stopped'), true)
+
+assert.equal(nodeLabel('replica1'), 'Replica 1')
+assert.equal(nodeLabel('shard-b'), 'Shard B')
+assert.equal(nodeLabel('primary'), 'Primary')
 
 console.log('labs checks passed')
