@@ -24,6 +24,7 @@ const ProjectsView = () => import('../views/ProjectsView.vue')
 const ProjectWizardView = () => import('../views/ProjectWizardView.vue')
 const MailView = () => import('../views/MailView.vue')
 const ServicesView = () => import('../views/ServicesView.vue')
+const LabsView = () => import('../views/LabsView.vue')
 const ComposeYamlView = () => import('../views/ComposeYamlView.vue')
 const PhpComposeYamlView = () => import('../views/PhpComposeYamlView.vue')
 const ComposerView = () => import('../views/ComposerView.vue')
@@ -156,6 +157,12 @@ const router = createRouter({
       name: 'services',
       component: ServicesView,
       meta: { titleKey: 'nav.services', manager: true },
+    },
+    {
+      path: '/labs',
+      name: 'labs',
+      component: LabsView,
+      meta: { titleKey: 'nav.labs', manager: true },
     },
     {
       path: '/services/compose',

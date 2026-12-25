@@ -159,6 +159,13 @@ const navItems = computed(() => [
       route.name === 'compose-file-logs',
   },
   {
+    label: t('nav.labs'),
+    group: 'infra',
+    icon: 'pi-sitemap',
+    route: '/labs',
+    active: route.name === 'labs' || route.name === 'lab-detail',
+  },
+  {
     label: t('nav.logs'),
     group: 'sites',
     icon: 'pi-align-left',
