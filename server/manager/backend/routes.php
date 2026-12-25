@@ -17,6 +17,7 @@ use Manager\Controllers\SslTrustController;
 use Manager\Controllers\HostsController;
 use Manager\Controllers\MailController;
 use Manager\Controllers\InfraController;
+use Manager\Controllers\LabController;
 use Manager\Controllers\NginxController;
 use Manager\Controllers\PhpControllerController;
 use Manager\Controllers\ProjectController;
@@ -79,6 +80,13 @@ return [
     ['DELETE', '/domains/extra/(?P<domain>[a-zA-Z0-9._-]+)', [DomainController::class, 'destroyExtra']],
     ['PUT', '/domains/(?P<key>SERVER_NAME\d+)', [DomainController::class, 'update']],
     ['DELETE', '/domains/(?P<key>SERVER_NAME\d+)', [DomainController::class, 'destroy']],
+    ['GET', '/labs', [LabController::class, 'index']],
+    ['GET', '/labs/(?P<id>[a-z0-9-]{1,40})', [LabController::class, 'show']],
+    ['POST', '/labs/(?P<id>[a-z0-9-]{1,40})/build', [LabController::class, 'build']],
+    ['POST', '/labs/(?P<id>[a-z0-9-]{1,40})/start', [LabController::class, 'start']],
+    ['POST', '/labs/(?P<id>[a-z0-9-]{1,40})/actions/(?P<action>[a-z_]{1,40})', [LabController::class, 'action']],
+    ['POST', '/labs/(?P<id>[a-z0-9-]{1,40})/reset-guide', [LabController::class, 'resetGuide']],
+    ['DELETE', '/labs/(?P<id>[a-z0-9-]{1,40})', [LabController::class, 'destroy']],
     ['GET', '/infra-services', [InfraController::class, 'index']],
     ['GET', '/infra-services/compose-files', [InfraController::class, 'composeFiles']],
     ['POST', '/infra-services/compose-files', [InfraController::class, 'composeFileCreate']],
