@@ -18,6 +18,7 @@ use Manager\Http\HttpException;
 use Manager\Models\ComposeFileParser;
 use Manager\Models\Labs\MongoShardingLab;
 use Manager\Models\Labs\MysqlReplicationLab;
+use Manager\Models\Labs\PostgresReplicationLab;
 
 function assert_true(bool $cond, string $msg): void
 {
@@ -159,5 +160,43 @@ $replies = [];
 $healthy = ['healthy' => true, 'nodes' => []];
 assert_true($mongo->completesStep(3, 'start_node', ['ok' => true, 'key' => 'labs.result.node_started', 'params' => ['node' => 'shard-b']], $healthy), 'mongo lab: restart shard-b finishes step 4');
 assert_true(!$mongo->completesStep(3, 'start_node', ['ok' => true, 'key' => 'labs.result.node_started', 'params' => ['node' => 'shard-a']], $healthy), 'mongo lab: wrong node does not finish step 4');
+
+// --- Postgres replication ---
+$pg = new PostgresReplicationLab();
+$pdef = $pg->definition();
+assert_true($pdef['id'] === 'postgres-replication' && $pdef['version'] === 1, 'pg lab: id/version');
+assert_true(array_column($pdef['nodes'], 'host_port') === [33301, 33302, 33303] && array_column($pdef['nodes'], 'container') === ['lab-postgres-replication-primary', 'lab-postgres-replication-replica1', 'lab-postgres-replication-replica2'], 'pg lab: nodes + ports');
+assert_true(array_column($pdef['steps'], 'key') === ['build', 'write_primary', 'write_replica', 'stop_primary'], 'pg lab: steps');
+$pyaml = $pg->composeYaml();
+$psvc = ComposeFileParser::services($pyaml);
+assert_true(count($psvc) === 3 && count(array_filter($psvc, static fn ($s) => $s['profile'] === 'lab-postgres-replication')) === 3, 'pg lab: 3 services in profile');
+assert_true(substr_count($pyaml, 'restart: "no"') === 3, 'pg lab: restart no');
+assert_true(str_contains($pyaml, 'wal_level=replica') && str_contains($pyaml, 'hot_standby=on'), 'pg lab: primary wal settings');
+assert_true(substr_count($pyaml, 'pg_basebackup') === 2 && substr_count($pyaml, ' -R -X stream') === 2, 'pg lab: replicas bootstrap from primary');
+assert_true(str_contains($pyaml, 'name: lab-postgres-replication-replica2-data'), 'pg lab: named volumes');
+
+$calls = [];
+$replies = [];
+$pg->setup($fakeExec);
+$pgAll = implode("\n", array_column($calls, 1));
+assert_true(str_contains($pgAll, "rolname = 'repl'") && str_contains($pgAll, 'pg_reload_conf()') && str_contains($pgAll, 'grep -q'), 'pg lab: setup idempotent sql + hba');
+$pg->setup($fakeExec);
+assert_true(true, 'pg lab: setup re-runs without throwing');
+$replies = ['pg_stat_wal_receiver' => ['stdout' => "streaming\n", 'stderr' => '', 'exit_code' => 0]];
+assert_true($pg->setup($fakeExec) === true, 'pg lab: setup true when both replicas stream');
+$replies = [];
+
+$pdown = $pg->runAction('write_row', [], static fn () => ['stdout' => '', 'stderr' => 'psql: error: could not connect to server: Connection refused', 'exit_code' => 2]);
+assert_true($pdown === ['ok' => false, 'key' => 'labs.result.node_down', 'params' => ['node' => 'primary']], 'pg lab: stopped primary = node_down');
+$prej = $pg->runAction('write_replica', [], static fn () => ['stdout' => '', 'stderr' => 'ERROR:  cannot execute INSERT in a read-only transaction', 'exit_code' => 1]);
+assert_true($prej['ok'] === true && $prej['key'] === 'labs.postgres.result.replica_rejected', 'pg lab: replica rejects writes');
+$calls = [];
+$pg->runAction('write_rows', ['count' => 999999], $fakeExec);
+assert_true(str_contains(implode("\n", array_column($calls, 1)), '10000'), 'pg lab: write_rows clamps count');
+
+$healthy = ['healthy' => true, 'nodes' => []];
+assert_true($pg->completesStep(0, '', [], $healthy) && $pg->completesStep(2, 'write_replica', $prej, $healthy), 'pg lab: build + write_replica steps');
+assert_true($pg->completesStep(3, 'start_node', ['ok' => true, 'key' => 'labs.result.node_started', 'params' => ['node' => 'primary']], $healthy), 'pg lab: restart primary finishes step 4');
+assert_true(!$pg->completesStep(3, 'start_node', ['ok' => true, 'key' => 'labs.result.node_started', 'params' => ['node' => 'primary']], ['healthy' => false, 'nodes' => []]), 'pg lab: step 4 waits for replicas');
 
 echo "All checks passed\n";
