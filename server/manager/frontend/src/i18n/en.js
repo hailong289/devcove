@@ -2493,10 +2493,10 @@ export const en = {
   'labs.mongo.result.inserted': 'Inserted {count} users. Shard A holds {a}, Shard B holds {b}.',
   'labs.mongo.result.targeted': 'Finding userId {userId} (found {found}): the router asked only {shard_count} shard ({shards}). Finding by name asked {scatter_count} shards ({scatter_shards}).',
   'labs.mongo.result.query_both': 'Query needing every shard: {all}. Query needing only Shard A: {a}.',
-  'labs.soon.sentinel.title': '🛟 Automatic failover (Redis Sentinel)',
+  'labs.soon.sentinel.title': 'Automatic failover (Redis Sentinel)',
   'labs.soon.sentinel.summary': 'Primary dies → the system elects a new one.',
-  'labs.soon.cdc.title': '📡 CDC: MySQL → Kafka',
+  'labs.soon.cdc.title': 'CDC: MySQL → Kafka',
   'labs.soon.cdc.summary': 'Every database change flows out as an event.',
-  'labs.soon.citus.title': '🐘 Sharding with PostgreSQL (Citus)',
+  'labs.soon.citus.title': 'Sharding with PostgreSQL (Citus)',
   'labs.soon.citus.summary': 'Split Postgres tables across servers with Citus.',
 }

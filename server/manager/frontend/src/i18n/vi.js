@@ -2493,10 +2493,10 @@ export const vi = {
   'labs.mongo.result.inserted': 'Đã chèn {count} user. Shard A giữ {a}, Shard B giữ {b}.',
   'labs.mongo.result.targeted': 'Tìm userId {userId} (thấy {found}): router chỉ hỏi {shard_count} shard ({shards}). Tìm theo tên phải hỏi {scatter_count} shard ({scatter_shards}).',
   'labs.mongo.result.query_both': 'Truy vấn cần mọi shard: {all}. Truy vấn chỉ cần Shard A: {a}.',
-  'labs.soon.sentinel.title': '🛟 Tự động failover (Redis Sentinel)',
+  'labs.soon.sentinel.title': 'Tự động failover (Redis Sentinel)',
   'labs.soon.sentinel.summary': 'Primary chết → hệ thống tự bầu primary mới.',
-  'labs.soon.cdc.title': '📡 CDC: MySQL → Kafka',
+  'labs.soon.cdc.title': 'CDC: MySQL → Kafka',
   'labs.soon.cdc.summary': 'Mỗi thay đổi trong database tự chảy thành sự kiện.',
-  'labs.soon.citus.title': '🐘 Sharding với PostgreSQL (Citus)',
+  'labs.soon.citus.title': 'Sharding với PostgreSQL (Citus)',
   'labs.soon.citus.summary': 'Chia bảng Postgres ra nhiều máy bằng Citus.',
 }
