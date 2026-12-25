@@ -1,0 +1,372 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Manager\Models;
+
+use Manager\Http\HttpException;
+use Manager\Models\Labs\BaseLab;
+use Manager\Models\Labs\LabDriver;
+use Manager\Models\Labs\MongoShardingLab;
+use Manager\Models\Labs\MysqlReplicationLab;
+use Manager\Models\Labs\PostgresReplicationLab;
+use Manager\Support\AtomicFile;
+use Manager\Support\Config;
+use Manager\Support\DockerEndpoint;
+use Manager\Support\DockerExec;
+use Manager\Support\DockerLiveState;
+use Manager\Support\JobLock;
+use Manager\Support\JsonFile;
+
+/**
+ * Guided database labs: one lab built at a time, state in status/labs.json,
+ * cluster created through the compose-file job path (compose/lab-<id>.yml).
+ */
+final class LabRuntime
+{
+    private readonly string $basePath;
+
+    private readonly string $projectPath;
+
+    /** @var callable(string, list<string>): array{stdout: string, stderr: string, exit_code: int} */
+    private $exec;
+
+    /** @var callable(string, array): mixed */
+    private $docker;
+
+    public function __construct(?string $basePath = null, ?string $projectPath = null, ?callable $exec = null, ?callable $docker = null)
+    {
+        $this->basePath = rtrim($basePath ?? Config::phpControllerPath(), '/');
+        $this->projectPath = rtrim($projectPath ?? Config::projectPath(), '/');
+        $this->exec = $exec ?? self::dockerExec(...);
+        $this->docker = $docker ?? $this->dockerOp(...);
+    }
+
+    /** @return array<string, LabDriver> card order */
+    public static function drivers(): array
+    {
+        return [
+            MysqlReplicationLab::ID => new MysqlReplicationLab(),
+            PostgresReplicationLab::ID => new PostgresReplicationLab(),
+            MongoShardingLab::ID => new MongoShardingLab(),
+        ];
+    }
+
+    /** @return array{active: ?string, labs: list<array<string, mixed>>} */
+    public function list(): array
+    {
+        $state = $this->state();
+        $labs = [];
+        foreach (self::drivers() as $id => $driver) {
+            $active = ($state['lab'] ?? null) === $id;
+            $labs[] = $driver->definition() + [
+                'status' => $active ? $this->status($driver, $this->liveStates()) : 'not_built',
+                'step' => $active ? (int) $state['step'] : 0,
+            ];
+        }
+
+        return ['active' => $state['lab'] ?? null, 'labs' => $labs];
+    }
+
+    /** @return array{definition: array, status: string, step: int, setup_done: bool, outdated: bool, topology: ?array} */
+    public function show(string $id): array
+    {
+        $driver = $this->driver($id);
+        $definition = $driver->definition();
+        $state = $this->state();
+        if (($state['lab'] ?? null) !== $id) {
+            return ['definition' => $definition, 'status' => 'not_built', 'step' => 0, 'setup_done' => false, 'outdated' => false, 'topology' => null];
+        }
+
+        $live = $this->liveStates();
+        $status = $this->status($driver, $live);
+        if (!$state['setup_done'] && in_array($status, ['stopped', 'partial'], true) && $this->allCreated($definition, $live)) {
+            // mongos can exit before its config server is initiated; bring stragglers back until setup succeeds.
+            $this->startNodes($definition, $live);
+            $live = $this->liveStates();
+            $status = $this->status($driver, $live);
+        }
+
+        $topology = null;
+        if ($status === 'running') {
+            if (!$state['setup_done'] && $driver->setup($this->exec)) {
+                $state['setup_done'] = true;
+                $this->saveState($state);
+            }
+            $topology = $driver->topology($this->exec, $live);
+            if ($state['setup_done']) {
+                $state = $this->advance($driver, $state, (string) ($state['last_action'] ?? ''), (array) ($state['last_result'] ?? []), $topology);
+            }
+        }
+
+        return [
+            'definition' => $definition,
+            'status' => $status,
+            'step' => (int) $state['step'],
+            'setup_done' => (bool) $state['setup_done'],
+            'outdated' => (int) $state['version'] !== $definition['version'],
+            'topology' => $topology,
+        ];
+    }
+
+    public function build(string $id): string
+    {
+        $driver = $this->driver($id);
+        $definition = $driver->definition();
+        $active = $this->state()['lab'] ?? null;
+        if ($active !== null && $active !== $id) {
+            throw new HttpException('labs.other_lab_active', 409, [], ['lab' => $active]);
+        }
+        if (($this->docker)('compose_busy', [$this->composeFile($id)])) {
+            throw new HttpException('labs.busy', 409);
+        }
+        $taken = ($this->docker)('published_ports', [BaseLab::PREFIX . $id]);
+        foreach ($definition['nodes'] as $node) {
+            if (in_array($node['host_port'], $taken, true)) {
+                throw new HttpException('labs.port_in_use', 409, [], ['port' => $node['host_port']]);
+            }
+        }
+
+        $file = $this->composeFile($id);
+        if (!AtomicFile::write($this->projectPath . '/compose/' . $file, $driver->composeYaml())) {
+            throw new HttpException('labs.write_failed', 500);
+        }
+        (new ComposeInclude($this->projectPath))->ensureIncluded($file);
+        $this->saveState(['lab' => $id, 'version' => $definition['version'], 'step' => 0, 'setup_done' => false]);
+
+        try {
+            return (string) ($this->docker)('request_compose', [$file]);
+        } catch (HttpException $e) {
+            throw $e->errorKey() === 'php_controller.busy' ? new HttpException('labs.busy', 409) : $e;
+        }
+    }
+
+    public function start(string $id): void
+    {
+        $definition = $this->activeDriver($id)->definition();
+        $this->startNodes($definition, $this->liveStates());
+    }
+
+    /** @return array{result: array, topology: array, step: int} */
+    public function action(string $id, string $action, array $params): array
+    {
+        $driver = $this->activeDriver($id);
+        $lock = JobLock::path($this->basePath, 'lab-action.json');
+        if (!JobLock::exclusiveCreate($lock, ['lab' => $id, 'action' => $action])) {
+            throw new HttpException('labs.busy', 409);
+        }
+
+        try {
+            $result = $driver->runAction($action, $params, $this->exec);
+            if ($result['ok'] && ($action === 'stop_node' || $action === 'start_node')) {
+                $container = $driver->node($result['params']['node'])['container'];
+                if (!($this->docker)($action === 'stop_node' ? 'stop' : 'start', [$container])) {
+                    $result = ['ok' => false, 'key' => 'labs.result.command_failed', 'params' => ['node' => $result['params']['node'], 'error' => '']];
+                }
+            }
+            $topology = $driver->topology($this->exec, $this->liveStates());
+            $state = $this->state();
+            if ($state['setup_done']) {
+                $state = $this->advance($driver, $state, $action, $result, $topology);
+            }
+
+            return ['result' => $result, 'topology' => $topology, 'step' => (int) $state['step']];
+        } finally {
+            JobLock::release($lock);
+        }
+    }
+
+    public function resetGuide(string $id): void
+    {
+        $this->activeDriver($id);
+        $state = $this->state();
+        $state['step'] = $state['setup_done'] ? 1 : 0;
+        unset($state['last_action'], $state['last_result']);
+        $this->saveState($state);
+    }
+
+    public function delete(string $id): void
+    {
+        $driver = $this->driver($id);
+        if (($this->state()['lab'] ?? null) !== $id) {
+            return;
+        }
+        $file = $this->composeFile($id);
+        if (($this->docker)('compose_busy', [$file])) {
+            throw new HttpException('labs.busy', 409);
+        }
+        foreach ($driver->definition()['nodes'] as $node) {
+            ($this->docker)('remove_container', [$node['container']]);
+            ($this->docker)('remove_volume', [$node['container'] . '-data']);
+        }
+        (new ComposeInclude($this->projectPath))->removeIncluded($file);
+        @unlink($this->projectPath . '/compose/' . $file);
+        @unlink($this->basePath . '/status/' . ComposeFileRuntime::queueKey($file) . '.json');
+        @unlink($this->statePath());
+    }
+
+    /**
+     * Steps complete on the action itself or on a later poll (e.g. replicas catching up after a restart).
+     *
+     * @return array<string, mixed>
+     */
+    private function advance(LabDriver $driver, array $state, string $action, array $result, array $topology): array
+    {
+        $step = (int) $state['step'];
+        if ($step >= count($driver->definition()['steps'])) {
+            return $state;
+        }
+        if ($driver->completesStep($step, $action, $result, $topology)) {
+            $state['step'] = $step + 1;
+            unset($state['last_action'], $state['last_result']);
+            $this->saveState($state);
+        } elseif ($action !== '' && ($result['ok'] ?? false)) {
+            $state['last_action'] = $action;
+            $state['last_result'] = $result;
+            $this->saveState($state);
+        }
+
+        return $state;
+    }
+
+    /** @param array<string, ?string> $live */
+    private function status(LabDriver $driver, array $live): string
+    {
+        $id = $driver->definition()['id'];
+        if (($this->docker)('compose_busy', [$this->composeFile($id)])) {
+            return 'building';
+        }
+        $states = array_map(static fn (array $n): ?string => $live[$n['container']] ?? null, $driver->definition()['nodes']);
+        $running = count(array_filter($states, static fn (?string $s): bool => $s === 'running'));
+        if ($running === count($states)) {
+            return 'running';
+        }
+        $job = JsonFile::readObject($this->basePath . '/status/' . ComposeFileRuntime::queueKey($this->composeFile($id)) . '.json');
+        if (($job['state'] ?? null) === 'error') {
+            return 'error';
+        }
+        if ($running === 0 && $this->allCreated($driver->definition(), $live)) {
+            return 'stopped';
+        }
+
+        return 'partial';
+    }
+
+    /** @param array<string, ?string> $live */
+    private function allCreated(array $definition, array $live): bool
+    {
+        foreach ($definition['nodes'] as $node) {
+            if (!in_array($live[$node['container']] ?? null, ['running', 'stopped', 'exited'], true)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /** @param array<string, ?string> $live */
+    private function startNodes(array $definition, array $live): void
+    {
+        foreach ($definition['nodes'] as $node) {
+            if (($live[$node['container']] ?? null) !== 'running') {
+                ($this->docker)('start', [$node['container']]);
+            }
+        }
+    }
+
+    private function driver(string $id): LabDriver
+    {
+        return self::drivers()[$id] ?? throw new HttpException('labs.not_found', 404);
+    }
+
+    private function activeDriver(string $id): LabDriver
+    {
+        $driver = $this->driver($id);
+        if (($this->state()['lab'] ?? null) !== $id) {
+            throw new HttpException('labs.not_built', 409);
+        }
+
+        return $driver;
+    }
+
+    private function composeFile(string $id): string
+    {
+        return BaseLab::PREFIX . $id . '.yml';
+    }
+
+    /** @return array<string, ?string> */
+    private function liveStates(): array
+    {
+        return (array) ($this->docker)('live_states', []);
+    }
+
+    /** @return array{lab?: string, version: int, step: int, setup_done: bool, last_action?: string, last_result?: array} */
+    private function state(): array
+    {
+        $state = JsonFile::readObject($this->statePath()) ?? [];
+
+        return $state + ['version' => 0, 'step' => 0, 'setup_done' => false];
+    }
+
+    private function saveState(array $state): void
+    {
+        if (!AtomicFile::write($this->statePath(), (string) json_encode($state, JSON_UNESCAPED_SLASHES))) {
+            throw new HttpException('labs.write_failed', 500);
+        }
+    }
+
+    private function statePath(): string
+    {
+        return $this->basePath . '/status/labs.json';
+    }
+
+    /** @return array{stdout: string, stderr: string, exit_code: int} */
+    private static function dockerExec(string $container, array $cmd): array
+    {
+        $id = DockerExec::containerIdByName($container);
+        if ($id === null) {
+            return ['stdout' => '', 'stderr' => 'container not found', 'exit_code' => 127];
+        }
+        $res = DockerExec::run($id, $cmd, '', 30);
+
+        return ['stdout' => $res['stdout'], 'stderr' => $res['stderr'], 'exit_code' => $res['timed_out'] ? 124 : $res['exit_code']];
+    }
+
+    private function dockerOp(string $op, array $args): mixed
+    {
+        switch ($op) {
+            case 'live_states':
+                return DockerLiveState::statesByName();
+            case 'compose_busy':
+                return (new ComposeFileRuntime($this->basePath, $this->projectPath))->hasBlockingRequests($args[0]);
+            case 'request_compose':
+                return (new ComposeFileRuntime($this->basePath, $this->projectPath))->request($args[0], 'recreate');
+            case 'published_ports':
+                // Ports published by anything except this lab's own containers.
+                $ports = [];
+                foreach ((array) json_decode((string) DockerLiveState::engineGet('/containers/json?all=1'), true) as $container) {
+                    $name = ltrim((string) ($container['Names'][0] ?? ''), '/');
+                    if (str_starts_with($name, $args[0] . '-')) {
+                        continue;
+                    }
+                    foreach ((array) ($container['Ports'] ?? []) as $port) {
+                        if (isset($port['PublicPort'])) {
+                            $ports[] = (int) $port['PublicPort'];
+                        }
+                    }
+                }
+
+                return $ports;
+            case 'start':
+                return in_array(DockerExec::startNamedContainer($args[0]), [204, 304], true);
+            case 'stop':
+                return DockerExec::stopNamedContainer($args[0]);
+            case 'remove_container':
+                return DockerExec::removeNamedContainer($args[0]);
+            case 'remove_volume':
+                return DockerEndpoint::request('DELETE', '/volumes/' . rawurlencode($args[0]), null, null, [204, 404]) !== null;
+        }
+
+        throw new \LogicException('unknown docker op ' . $op);
+    }
+}

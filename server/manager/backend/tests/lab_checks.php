@@ -16,6 +16,10 @@ spl_autoload_register(static function (string $class): void {
 
 use Manager\Http\HttpException;
 use Manager\Models\ComposeFileParser;
+use Manager\Models\ComposeInclude;
+use Manager\Models\InfraCompose;
+use Manager\Models\LabRuntime;
+use Manager\Support\JobLock;
 use Manager\Models\Labs\MongoShardingLab;
 use Manager\Models\Labs\MysqlReplicationLab;
 use Manager\Models\Labs\PostgresReplicationLab;
@@ -198,5 +202,130 @@ $healthy = ['healthy' => true, 'nodes' => []];
 assert_true($pg->completesStep(0, '', [], $healthy) && $pg->completesStep(2, 'write_replica', $prej, $healthy), 'pg lab: build + write_replica steps');
 assert_true($pg->completesStep(3, 'start_node', ['ok' => true, 'key' => 'labs.result.node_started', 'params' => ['node' => 'primary']], $healthy), 'pg lab: restart primary finishes step 4');
 assert_true(!$pg->completesStep(3, 'start_node', ['ok' => true, 'key' => 'labs.result.node_started', 'params' => ['node' => 'primary']], ['healthy' => false, 'nodes' => []]), 'pg lab: step 4 waits for replicas');
+
+// --- LabRuntime ---
+$tmp = sys_get_temp_dir() . '/labs-' . bin2hex(random_bytes(4));
+mkdir($tmp . '/runtime/status', 0777, true);
+mkdir($tmp . '/project/compose', 0777, true);
+file_put_contents($tmp . '/project/docker-compose.yml', "include:\n  - path: compose/redis.yml\n    project_directory: .\n");
+$dockerLog = [];
+$ports = [];
+$live = [];
+$busy = false;
+$docker = static function (string $op, array $a) use (&$dockerLog, &$ports, &$live, &$busy) {
+    $dockerLog[] = $op . ':' . implode(',', $a);
+
+    return match ($op) {
+        'published_ports' => $ports,
+        'live_states' => $live,
+        'compose_busy' => $busy,
+        'request_compose' => 'req123',
+        default => true,
+    };
+};
+$replies = [];
+$rt = new LabRuntime($tmp . '/runtime', $tmp . '/project', $fakeExec, $docker);
+assert_true(array_keys(LabRuntime::drivers()) === ['mysql-replication', 'postgres-replication', 'mongo-sharding'], 'labs: three drivers in card order');
+assert_true($rt->list()['active'] === null && count($rt->list()['labs']) === 3 && $rt->list()['labs'][0]['status'] === 'not_built', 'labs: empty list');
+
+try {
+    $rt->build('nope');
+    assert_true(false, 'labs: unknown lab');
+} catch (HttpException $e) {
+    assert_true($e->errorKey() === 'labs.not_found' && $e->status() === 404, 'labs: unknown lab 404');
+}
+
+$ports = [33102];
+try {
+    $rt->build('mysql-replication');
+    assert_true(false, 'labs: port conflict');
+} catch (HttpException $e) {
+    assert_true($e->errorKey() === 'labs.port_in_use' && !is_file($tmp . '/project/compose/lab-mysql-replication.yml') && $rt->list()['active'] === null, 'labs: port conflict refuses and writes nothing');
+}
+$ports = [];
+
+assert_true($rt->build('mysql-replication') === 'req123', 'labs: build returns request id');
+assert_true(is_file($tmp . '/project/compose/lab-mysql-replication.yml') && (new ComposeInclude($tmp . '/project'))->isIncluded('lab-mysql-replication.yml'), 'labs: build writes + includes compose file');
+try {
+    $rt->build('mongo-sharding');
+    assert_true(false, 'labs: one lab at a time');
+} catch (HttpException $e) {
+    assert_true($e->errorKey() === 'labs.other_lab_active', 'labs: one lab at a time');
+}
+
+$busy = true;
+assert_true($rt->show('mysql-replication')['status'] === 'building', 'labs: building while compose job runs');
+try {
+    $rt->delete('mysql-replication');
+    assert_true(false, 'labs: delete while building');
+} catch (HttpException $e) {
+    assert_true($e->errorKey() === 'labs.busy', 'labs: delete refused while build running');
+}
+$busy = false;
+
+$live = ['lab-mysql-replication-primary' => 'running'];
+assert_true($rt->show('mysql-replication')['status'] === 'partial', 'labs: missing containers = partial');
+
+// running + wired: setup happens, step 0 completes on poll
+$live = ['lab-mysql-replication-primary' => 'running', 'lab-mysql-replication-replica1' => 'running', 'lab-mysql-replication-replica2' => 'running'];
+$replies = ['SHOW REPLICA STATUS' => ['stdout' => "Replica_IO_Running: Yes\nReplica_SQL_Running: Yes\nSeconds_Behind_Source: 0\n", 'stderr' => '', 'exit_code' => 0]];
+$shown = $rt->show('mysql-replication');
+assert_true($shown['status'] === 'running' && $shown['setup_done'] === true && $shown['step'] === 1 && $shown['topology']['healthy'] === true, 'labs: running lab sets up and completes build step');
+
+$dockerLog = [];
+$act = $rt->action('mysql-replication', 'stop_node', ['node' => 'primary']);
+assert_true(in_array('stop:lab-mysql-replication-primary', $dockerLog, true) && $act['result']['key'] === 'labs.result.node_stopped', 'labs: stop_node stops the container');
+try {
+    $rt->action('mysql-replication', 'stop_node', ['node' => 'mysql_container']);
+    assert_true(false, 'labs: action node validated');
+} catch (HttpException $e) {
+    assert_true($e->errorKey() === 'labs.invalid_node', 'labs: action node validated before docker');
+}
+JobLock::exclusiveCreate(JobLock::path($tmp . '/runtime', 'lab-action.json'), ['x' => 1]);
+try {
+    $rt->action('mysql-replication', 'write_row', []);
+    assert_true(false, 'labs: action lock');
+} catch (HttpException $e) {
+    assert_true($e->errorKey() === 'labs.busy', 'labs: concurrent action refused');
+}
+JobLock::release(JobLock::path($tmp . '/runtime', 'lab-action.json'));
+
+// step 4 completes on a later poll once healthy again
+$state = json_decode((string) file_get_contents($tmp . '/runtime/status/labs.json'), true);
+$state['step'] = 3;
+file_put_contents($tmp . '/runtime/status/labs.json', json_encode($state));
+$live['lab-mysql-replication-primary'] = 'running';
+$replies['SHOW REPLICA STATUS'] = ['stdout' => "Replica_IO_Running: Connecting\nReplica_SQL_Running: Yes\n", 'stderr' => '', 'exit_code' => 0];
+assert_true($rt->action('mysql-replication', 'start_node', ['node' => 'primary'])['step'] === 3, 'labs: step 4 not done while replicas reconnect');
+$replies['SHOW REPLICA STATUS'] = ['stdout' => "Replica_IO_Running: Yes\nReplica_SQL_Running: Yes\nSeconds_Behind_Source: 0\n", 'stderr' => '', 'exit_code' => 0];
+assert_true($rt->show('mysql-replication')['step'] === 4, 'labs: step 4 completes on next poll');
+$rt->resetGuide('mysql-replication');
+assert_true($rt->show('mysql-replication')['step'] === 1, 'labs: reset guide back to step after build');
+
+$state = json_decode((string) file_get_contents($tmp . '/runtime/status/labs.json'), true);
+$state['version'] = 0;
+file_put_contents($tmp . '/runtime/status/labs.json', json_encode($state));
+$before = file_get_contents($tmp . '/project/compose/lab-mysql-replication.yml');
+assert_true($rt->show('mysql-replication')['outdated'] === true && file_get_contents($tmp . '/project/compose/lab-mysql-replication.yml') === $before, 'labs: outdated flagged, file untouched');
+$replies = [];
+
+$dockerLog = [];
+$rt->delete('mysql-replication');
+$log = implode("\n", $dockerLog);
+assert_true(substr_count($log, 'remove_container:lab-mysql-replication-') === 3 && substr_count($log, 'remove_volume:lab-mysql-replication-') === 3, 'labs: delete removes only prefixed containers and volumes');
+assert_true(!str_contains($log, 'mysql_container') && !str_contains($log, ':mysql-data'), 'labs: delete never touches core');
+assert_true(!is_file($tmp . '/project/compose/lab-mysql-replication.yml') && !(new ComposeInclude($tmp . '/project'))->isIncluded('lab-mysql-replication.yml') && $rt->list()['active'] === null, 'labs: delete clears file, include and state');
+$dockerLog = [];
+$rt->delete('mysql-replication');
+assert_true($dockerLog === [], 'labs: delete is idempotent');
+try {
+    $rt->action('mysql-replication', 'write_row', []);
+    assert_true(false, 'labs: action needs built lab');
+} catch (HttpException $e) {
+    assert_true($e->errorKey() === 'labs.not_built', 'labs: action needs built lab');
+}
+
+$ic = new InfraCompose($tmp . '/project');
+assert_true($ic->isHiddenInServicesList('lab-mysql-replication.yml') && $ic->isProtectedFile('lab-x.yml') && !$ic->isHiddenInServicesList('label.yml'), 'labs: lab files hidden and protected in Services');
 
 echo "All checks passed\n";
